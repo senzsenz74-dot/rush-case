@@ -2639,7 +2639,7 @@ function makeWorld(T, RB, RE, cv, PP) {
   const padTop = (s, b, o) => { const B = PD[s] && PD[s].btn[b]; if (!B) return o.set(0, TOP, 0); B.bg.updateMatrixWorld(); return o.set(0, PAD_CAP, 0).applyMatrix4(B.bg.matrixWorld); };   // верх кнопки (не утопленной), мир
   W.padPos = (s, b) => { padTop(s, b, _pv); return { x: _pv.x, y: _pv.y, z: _pv.z }; };
   const _sp = V(0, 0, 0);
-  W.scr = (x, y, z) => { _sp.set(x, y, z).project(cam); const r = cv.getBoundingClientRect(); return { x: r.left + (_sp.x + 1) / 2 * r.width, y: r.top + (1 - _sp.y) / 2 * r.height, on: _sp.z < 1 && Math.abs(_sp.x) < 1.02 && Math.abs(_sp.y) < 1.02 }; };   // точка стола → экран (обучение: кольцо на пульте, игроке)
+  W.scr = (x, y, z) => { _sp.set(x, y, z).project(cam); const r = cv.getBoundingClientRect(); return { x: r.left + (_sp.x + 1) / 2 * r.width, y: r.top + (1 - _sp.y) / 2 * r.height, on: _sp.z < 1 && Math.abs(_sp.x) < 1.02 && Math.abs(_sp.y) < 1.02, back: _sp.z > 1 }; };   // back — точка за спиной (координаты зеркальные)   // точка стола → экран (обучение: кольцо на пульте, игроке)
   W.padDbg = s => { const a = AV[s], M = a && a.M; if (!M || !M.fingl[0]) return null; const tp = M.tipl[0].clone().applyMatrix4(M.fingl[0][2].matrixWorld), b = a.pad ? a.pad.b : 0, top = padTop(s, b, V(0, 0, 0)), sh = wp(M.B.arm_upper_l, V(0, 0, 0));   // отладка: кончик пальца и кнопка
     return { tip: tp.toArray().map(v => +v.toFixed(3)), top: top.toArray().map(v => +v.toFixed(3)), err: +tp.distanceTo(top).toFixed(4), fix: a.padFix ? +a.padFix.length().toFixed(3) : 0, reach: +sh.distanceTo(top).toFixed(3), arm: M.L.arml.map(v => +v.toFixed(3)), idx: +M.idxl.toFixed(3), cap: +PD[s].btn[b].cap.position.y.toFixed(4) }; };
   W.pad = (s, b) => { const P = PD[s], a = AV[s], now = performance.now() / 1000; if (!P || !P.btn[b]) return; P.press = { b, at: now }; if (a) a.pad = { b, at: now }; };
@@ -3902,7 +3902,8 @@ async function rrPlayed() {   // играл до появления обучен
   if (!authed() || !sb) return false;
   try { const u = getUser(); const { data } = await sb.from('rr_points').select('games').eq('uid', u.id); return (data || []).some(r => r.games > 0); } catch (e) { return false; }
 }
-const TT = { on: false, i: 0, shown: false, fin: false, at: 0, look: 0, el: null, ln: null, sk: null, p: null, gone: 0, end: false };
+const TT = { on: false, i: 0, shown: false, fin: false, at: 0, look: 0, el: null, ln: null, sk: null, eg: null, p: null, gone: 0, end: false };
+const TT_FREE = { w: [0, TOP + .05, 0], free: true };   // шаг без предмета — плашка стоит над центром стола (тоже в комнате, владелец 23.11)
 const ttTouch = () => !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 const ttG = () => S && S.game, ttPh = () => S && S.room.phase;
 const ttMe = () => (myPlayer() || {}).seat || 0;
@@ -3984,9 +3985,9 @@ const TS = [
   { end: true, at: () => ttPh() === 'done' },
 ];
 function ttReset(on) {
-  for (const k of ['el', 'ln', 'sk']) if (TT[k]) TT[k].remove();
+  for (const k of ['el', 'ln', 'sk', 'eg']) if (TT[k]) TT[k].remove();
   const e = root && $('#ttEnd', root); if (e) e.remove();
-  Object.assign(TT, { on: !!on, i: 0, shown: false, fin: false, at: 0, look: 0, el: null, ln: null, sk: null, p: null, gone: 0, end: false });
+  Object.assign(TT, { on: !!on, i: 0, shown: false, fin: false, at: 0, look: 0, el: null, ln: null, sk: null, eg: null, p: null, gone: 0, end: false });
   if (root) { root.classList.toggle('tut', !!on); root.classList.remove('tt-bet'); }
 }
 function ttBuild() {
@@ -3994,7 +3995,9 @@ function ttBuild() {
   TT.ln.innerHTML = '<line pathLength="1"/><circle class="tt-dp" r="4"/><circle class="tt-dot" r="3.5"/>';
   TT.el = document.createElement('section'); TT.el.className = 'tt-co'; TT.el.id = 'ttCard'; TT.el.hidden = true; TT.el.setAttribute('aria-live', 'polite');
   TT.sk = document.createElement('button'); TT.sk.type = 'button'; TT.sk.className = 'tt-sk'; TT.sk.dataset.a = 'tt-skip'; TT.sk.textContent = 'Пропустить обучение';
-  root.append(TT.ln, TT.el, TT.sk); root.classList.add('tut');
+  TT.eg = document.createElement('i'); TT.eg.className = 'tt-edge'; TT.eg.hidden = true;   // подсказка вне кадра — стрелка у края: куда повернуться
+  TT.eg.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4.5 16 12l-8 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><b>Подсказка</b>';
+  root.append(TT.ln, TT.el, TT.sk, TT.eg); root.classList.add('tut');
 }
 const ttV = v => (typeof v === 'function' ? v() : v);
 function ttTick() {
@@ -4003,11 +4006,11 @@ function ttTick() {
   TT.sk.hidden = TT.end;
   const s = TS[TT.i]; if (!s) return;
   if (!TT.shown) {
-    if (Date.now() < TT.gone || (s.at && !s.at())) { TT.ln.classList.remove('on'); return; }
+    if (Date.now() < TT.gone || (s.at && !s.at())) { TT.ln.classList.remove('on'); TT.eg.hidden = true; return; }
     ttShow(s); if (s.end) return;
   }
   if (!TT.fin && s.until && s.until()) ttFinish(true);
-  ttPlace(s.ptr ? s.ptr() : null);
+  ttPlace(s.ptr ? s.ptr() : TT_FREE);
   if (s.chance) ttChance();
 }
 function ttShow(s) {
@@ -4033,7 +4036,7 @@ function ttFinish(skip) {   // шаг выполнен: галочка, мягк
 }
 function ttGo(i) {
   TT.i = i; TT.shown = false; TT.fin = false; TT.gone = Date.now() + 300;
-  if (TT.ln) TT.ln.classList.remove('on');
+  if (TT.ln) TT.ln.classList.remove('on'); if (TT.eg) TT.eg.hidden = true;
   if (TT.el && !TT.el.hidden) { TT.el.classList.remove('in', 'nudge'); TT.el.classList.add('out'); setTimeout(() => { if (TT.el && !TT.shown) TT.el.hidden = true; }, 280); }
 }
 function ttAct(kind) {   // действие игрока: если шаг его ждал — галочка (а если шаг ждёт ещё и события игры — ждём его)
@@ -4074,10 +4077,10 @@ function ttChance() {
   el.innerHTML = `<span class="tt-chl">Шанс выстрела</span><b class="tt-chv${c >= .5 ? ' hi' : c > .25 ? ' mid' : ''}${was ? ' up' : ''}">${pct(c)}</b>`
     + `<span class="tt-chc" title="Гнёзда барабана: уже щёлкнувшие пусто — погашены">${Array.from({ length: 6 }, (_, i) => `<i class="${i < k ? 'x' : ''}"></i>`).join('')}</span>`;
 }
-function ttPlace(t) {   // плашка над предметом + линия от точки на предмете; едет за предметом мягко
+function ttPlace(t) {   // плашка над предметом + линия от точки на предмете. 3D-предмет — плашка стоит в комнате (отвернулись — уходит из кадра, у края стрелка); кнопка — у кнопки
   const c = TT.el, ln = TT.ln; if (!c || c.hidden) return;
   const R = root.getBoundingClientRect(), W = R.width, H = R.height, w = c.offsetWidth, h = c.offsetHeight, M = 14, L = 74;
-  let A = null, dir = 'up', top = null;
+  let A = null, dir = 'up', top = null, world = false, back = false;
   if (t && t.el && t.el.isConnected) {
     const b = t.el.getBoundingClientRect();
     if (b.width > 2 && b.height > 2) {
@@ -4086,25 +4089,37 @@ function ttPlace(t) {   // плашка над предметом + линия �
       else { A = { x: b.left - R.left + b.width / 2, y: b.top - R.top }; if (A.y - L - h < M) { dir = 'down'; A.y = b.bottom - R.top; } }
     }
   } else if (t && t.w && G && G.scr) {
-    const p = G.scr(t.w[0], t.w[1], t.w[2]);
-    if (p.on) { A = { x: p.x - R.left, y: p.y - R.top }; if (t.top) { const q = G.scr(t.top[0], t.top[1], t.top[2]); if (q.on) top = q.y - R.top; } }
+    const p = G.scr(t.w[0], t.w[1], t.w[2]); world = true; back = !!p.back;
+    A = { x: p.x - R.left, y: p.y - R.top };
+    if (t.top) { const q = G.scr(t.top[0], t.top[1], t.top[2]); if (!q.back) top = q.y - R.top; }
   }
+  const free = !!(t && t.free);
   let x, y;
-  if (!A) { x = (W - w) / 2; y = Math.max(84, H * .16); }   // без предмета — по центру сверху
+  if (!A) { x = (W - w) / 2; y = Math.max(84, H * .16); }   // нет 3D — по центру сверху
+  else if (free) { x = A.x - w / 2; y = A.y - h - 34; }   // без предмета — над центром стола, без линии
   else if (dir === 'r') { x = A.x + L; y = A.y - h / 2; }
   else if (dir === 'down') { x = A.x - w / 2; y = A.y + L * .7; }
   else { let by = A.y - L; if (top != null) by = Math.min(by, top - 16); x = A.x - w / 2; y = by - h; }
-  x = clamp(x, M, Math.max(M, W - w - M)); y = clamp(y, M, Math.max(M, H - h - M));
-  const k = TT.p ? .28 : 1; TT.p = TT.p || { x, y }; TT.p.x += (x - TT.p.x) * k; TT.p.y += (y - TT.p.y) * k;
+  if (!world) { x = clamp(x, M, Math.max(M, W - w - M)); y = clamp(y, M, Math.max(M, H - h - M)); }   // к краю прижимаем только плашки у кнопок
+  const k = world || !TT.p ? 1 : .28; TT.p = TT.p || { x, y }; TT.p.x += (x - TT.p.x) * k; TT.p.y += (y - TT.p.y) * k;   // в комнате — без запаздывания, иначе «плывёт» при повороте
   const px = TT.p.x, py = TT.p.y;
-  c.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`; c.classList.toggle('free', !A);
+  c.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`; c.classList.toggle('free', free || !A); c.classList.toggle('back', back);
+  ttEdge(world && (back || px + w < 8 || px > W - 8 || py + h < 8 || py > H - 8), back, px + w / 2 - W / 2, py + h / 2 - H / 2, W, H);
   const inside = A && A.x > px - 4 && A.x < px + w + 4 && A.y > py - 4 && A.y < py + h + 4;
-  if (!A || TT.fin || inside) { ln.classList.remove('on'); return; }
+  if (!A || free || back || TT.fin || inside) { ln.classList.remove('on'); return; }
   const P = dir === 'r' ? { x: px, y: clamp(A.y, py + 12, py + h - 12) } : { x: clamp(A.x, px + 14, px + w - 14), y: dir === 'down' ? py : py + h };
   const [l, d1, d2] = ln.children;
   l.setAttribute('x1', A.x.toFixed(1)); l.setAttribute('y1', A.y.toFixed(1)); l.setAttribute('x2', P.x.toFixed(1)); l.setAttribute('y2', P.y.toFixed(1));
   for (const d of [d1, d2]) { d.setAttribute('cx', A.x.toFixed(1)); d.setAttribute('cy', A.y.toFixed(1)); }
   ln.classList.add('on');
+}
+function ttEdge(on, back, dx, dy, W, H) {   // стрелка у края экрана в сторону подсказки (за спиной — в обратную: координаты зеркальные)
+  const e = TT.eg; if (!e) return;
+  if (!on) { e.hidden = true; return; }
+  if (back) { dx = -dx; dy = -dy * .3; if (Math.abs(dx) < 1) dx = 1; }   // сзади — разворачиваться вбок
+  const m = 54, s = Math.min((W / 2 - m) / Math.max(Math.abs(dx), 1e-3), (H / 2 - m) / Math.max(Math.abs(dy), 1e-3));
+  e.hidden = false; e.style.transform = `translate(${(W / 2 + dx * s).toFixed(1)}px,${(H / 2 + dy * s).toFixed(1)}px)`;
+  e.firstChild.style.transform = `rotate(${Math.atan2(dy, dx).toFixed(3)}rad)`;
 }
 function ttTone(k) {   // тихие звуки подсказок: появилась — короткий «тик», выполнено — два мягких тона, конец — три
   try {

@@ -1100,6 +1100,12 @@ button.krl-s.free:hover .krl-tag,button.krl-s.free:hover .krl-av{color:#84d9fd}
 .tt-dot{fill:#fff;filter:drop-shadow(0 0 4px rgba(255,255,255,.85)) drop-shadow(0 0 1px #000)}
 .tt-dp{fill:none;stroke:#fff;stroke-width:1.4;transform-box:fill-box;transform-origin:center;animation:ttDp 1.7s ease-out infinite}
 @keyframes ttDp{from{opacity:.85;transform:scale(1)}to{opacity:0;transform:scale(3.4)}}
+.tt-co.back{visibility:hidden}   /* предмет за спиной — плашку не показываем (координаты зеркальные), у края — стрелка */
+.tt-edge{position:absolute;left:0;top:0;z-index:5;display:flex;flex-direction:column;align-items:center;gap:4px;margin:-22px 0 0 -40px;width:80px;pointer-events:none;color:#fff;will-change:transform;animation:ttUp .3s ease both}
+.tt-edge[hidden]{display:none}
+.tt-edge svg{width:30px;height:30px;filter:drop-shadow(0 0 6px rgba(255,255,255,.55)) drop-shadow(0 1px 2px #000);animation:ttEdgeB 1s ease-in-out infinite alternate}
+.tt-edge b{font:500 10.5px/1 'Oswald',var(--ff);letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.85);text-shadow:0 1px 3px #000}
+@keyframes ttEdgeB{from{opacity:.55}to{opacity:1}}
 .tt-sk{position:absolute;left:16px;top:66px;z-index:4;padding:4px 0;border:0;background:none;color:rgba(255,255,255,.45);font:500 11px/1 'Oswald',var(--ff);letter-spacing:.14em;text-transform:uppercase;text-shadow:0 1px 3px rgba(0,0,0,.9);cursor:pointer;transition:color .15s}
 .tt-sk:hover{color:#fff}
 .tt-sk[hidden]{display:none}
