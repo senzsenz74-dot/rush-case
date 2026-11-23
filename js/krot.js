@@ -3920,7 +3920,7 @@ function ttSeat(s, k, dir) {   // k-е живое место до (dir −1) и�
 // цели выноски: кнопка на экране (dir — куда вынести плашку: up / down / r) или точка в 3D (top — плашка не ниже этой точки, чтобы не закрыть ник)
 const ttDom = (sel, dir) => ({ el: root && $(sel, root), dir });
 const ttW = (x, y, z, top) => ({ w: [x, y, z], top });
-const ttBody = s => (SEAT[s] ? ttW(SEAT[s].x, EYE - .3, SEAT[s].z, [SEAT[s].x, EYE + .66, SEAT[s].z]) : null);
+const ttBody = s => (SEAT[s] ? { w: [SEAT[s].x, EYE - .3, SEAT[s].z], side: [SEAT[s].x, EYE - .02, SEAT[s].z] } : null);   // владелец 23.11: над игроком высоко — плашка сбоку, на уровне головы
 const ttPad = () => { const s = ttMe(); if (!G || !G.padPos || !s) return null; const p = G.padPos(s, 2); return ttW(p.x, p.y, p.z); };
 const ttGun = () => ttW(0, TOP + .05, 0);
 const ttHand = () => { const p = G && G.gunPos ? G.gunPos() : null; return p && typeof p.x === 'number' ? ttW(p.x, p.y, p.z) : ttGun(); };
@@ -4080,7 +4080,7 @@ function ttChance() {
 function ttPlace(t) {   // плашка над предметом + линия от точки на предмете. 3D-предмет — плашка стоит в комнате (отвернулись — уходит из кадра, у края стрелка); кнопка — у кнопки
   const c = TT.el, ln = TT.ln; if (!c || c.hidden) return;
   const R = root.getBoundingClientRect(), W = R.width, H = R.height, w = c.offsetWidth, h = c.offsetHeight, M = 14, L = 74;
-  let A = null, dir = 'up', top = null, world = false, back = false;
+  let A = null, dir = 'up', top = null, world = false, back = false, sy = null;
   if (t && t.el && t.el.isConnected) {
     const b = t.el.getBoundingClientRect();
     if (b.width > 2 && b.height > 2) {
@@ -4092,11 +4092,16 @@ function ttPlace(t) {   // плашка над предметом + линия �
     const p = G.scr(t.w[0], t.w[1], t.w[2]); world = true; back = !!p.back;
     A = { x: p.x - R.left, y: p.y - R.top };
     if (t.top) { const q = G.scr(t.top[0], t.top[1], t.top[2]); if (!q.back) top = q.y - R.top; }
+    if (t.side) { const q = G.scr(t.side[0], t.side[1], t.side[2]); if (!q.back) { sy = q.y - R.top; dir = 'side'; } }
   }
   const free = !!(t && t.free);
   let x, y;
   if (!A) { x = (W - w) / 2; y = Math.max(84, H * .16); }   // нет 3D — по центру сверху
   else if (free) { x = A.x - w / 2; y = A.y - h - 34; }   // без предмета — над центром стола, без линии
+  else if (dir === 'side') {   // сбоку от игрока, по центру — на уровне головы; сторона — к центру экрана (выбирается один раз на шаг)
+    if (TT.sd == null || !TT.p) TT.sd = A.x > W / 2 ? -1 : 1;
+    const gap = clamp((A.y - sy) * 1.8, 56, 170); x = TT.sd < 0 ? A.x - gap - w : A.x + gap; y = sy - h / 2;
+  }
   else if (dir === 'r') { x = A.x + L; y = A.y - h / 2; }
   else if (dir === 'down') { x = A.x - w / 2; y = A.y + L * .7; }
   else { let by = A.y - L; if (top != null) by = Math.min(by, top - 16); x = A.x - w / 2; y = by - h; }
@@ -4107,7 +4112,7 @@ function ttPlace(t) {   // плашка над предметом + линия �
   ttEdge(world && (back || px + w < 8 || px > W - 8 || py + h < 8 || py > H - 8), back, px + w / 2 - W / 2, py + h / 2 - H / 2, W, H);
   const inside = A && A.x > px - 4 && A.x < px + w + 4 && A.y > py - 4 && A.y < py + h + 4;
   if (!A || free || back || TT.fin || inside) { ln.classList.remove('on'); return; }
-  const P = dir === 'r' ? { x: px, y: clamp(A.y, py + 12, py + h - 12) } : { x: clamp(A.x, px + 14, px + w - 14), y: dir === 'down' ? py : py + h };
+  const P = dir === 'side' ? { x: TT.sd < 0 ? px + w : px, y: clamp(A.y, py + 12, py + h - 12) } : dir === 'r' ? { x: px, y: clamp(A.y, py + 12, py + h - 12) } : { x: clamp(A.x, px + 14, px + w - 14), y: dir === 'down' ? py : py + h };
   const [l, d1, d2] = ln.children;
   l.setAttribute('x1', A.x.toFixed(1)); l.setAttribute('y1', A.y.toFixed(1)); l.setAttribute('x2', P.x.toFixed(1)); l.setAttribute('y2', P.y.toFixed(1));
   for (const d of [d1, d2]) { d.setAttribute('cx', A.x.toFixed(1)); d.setAttribute('cy', A.y.toFixed(1)); }
