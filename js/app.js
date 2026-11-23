@@ -28,6 +28,660 @@ const pad = n => String(n).padStart(2, '0');
 
 /* ---------- icons ---------- */
 const sv = (p, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${p}</svg>`;
+/* =====================================================================
+   ПИКЕМ — PGL Major Singapore 2026 (страница #/pickem, владелец 23.11.2026). Сервер — supabase/pickem.sql.
+   Пропуск 499 ₽ (или билет из кейса MAJOR) → два вида прогнозов:
+   1) «Сетка»: команды этапа расставляются в «3:0», «3:1 / 3:2 прошли», «0:3 выбыли» (10 команд) и сохраняются кнопкой «Поставить PICK'EM»
+      до первого матча этапа; верно поставленная команда — скин 5–10 ₽ и очко;
+   2) «Матчи»: список матчей раунда карточками (как «Предикт лига» BetBoom) — победитель и счёт, сохраняется сразу при нажатии;
+      верный победитель — скин, верный счёт (BO3/BO5) — ещё один. Нажатие на матч в сетке открывает этот список.
+   Главный приз — тому, у кого больше всех очков (скин выбирает админ). Этап открывается, когда известны пары (админ добавил матчи).
+   Пропуск = медаль в инвентаре: её можно показывать — значок сверху справа у аватарки по всему сайту (ava()).
+   Раздел стоит в начале app.js: PKM нужен ava() уже при первой отрисовке шапки. Стили — css/pickem.css.
+   ===================================================================== */
+const PK_TICKET = 'Пропуск PIKEM · Major 2026';   // предмет из кейса MAJOR (SK — ниже, у подарка кейсов)
+const PK_TEAMS = {
+  heroic: 'HEROIC', imperial: 'Imperial', '9z': '9z Team', lynn: 'Lynn Vision', nip: 'Ninjas in Pyjamas', m80: 'M80', '100t': '100 Thieves',
+  chinggis: 'Chinggis Warriors', parivision: 'PARIVISION', dendele: 'DENDELE', liquid: 'Team Liquid', gosh: 'GOSH', faze: 'FaZe Clan',
+  wildcard: 'Wildcard', ef: 'Eternal Fire', flyquest: 'FlyQuest',
+  fut: 'FUT Esports', nemiga: 'Nemiga', g2: 'G2 Esports', theone: 'The One', navi: 'Natus Vincere', astralis: 'Astralis', mongolz: 'The MongolZ', mibr: 'MIBR',
+  mouz: 'MOUZ', vitality: 'Team Vitality', furia: 'FURIA', aurora: 'Aurora', spirit: 'Team Spirit', bb: 'BB Team', falcons: 'Team Falcons', legacy: 'Legacy',
+};
+// rd — даты раундов по расписанию (пока матчей нет); у раундов с матчами дата берётся из матчей
+const PK_STAGES = [
+  { n: 'Этап I', d: '24–27 нояб.', rd: ['24 нояб.', '24 нояб.', '25 нояб.', '26 нояб.', '27 нояб.'] },
+  { n: 'Этап II', d: '28 нояб. — 1 дек.', rd: ['28 нояб.', '28 нояб.', '29 нояб.', '30 нояб.', '1 дек.'] },
+  { n: 'Этап III', d: '2–6 дек.', rd: ['2 дек.', '3 дек.', '4 дек.', '5 дек.', '6 дек.'] },
+  { n: 'Плей-офф', d: '10–13 дек.', rd: ['10–11 дек.', '12 дек.', '13 дек.'] },
+];
+const PK_SLOTS = { 1: ['0-0', '1-0', '0-1', '2-0', '1-1', '0-2', '2-1', '1-2', '2-2'], 4: ['qf', 'sf', 'f'] };
+PK_SLOTS[2] = PK_SLOTS[3] = PK_SLOTS[1];
+const PK_SLOT_N = { qf: '1/4 финала', sf: '1/2 финала', f: 'Финал' };
+const PK_ROUNDS = { sw: [['0-0'], ['1-0', '0-1'], ['2-0', '1-1', '0-2'], ['2-1', '1-2'], ['2-2']], po: [['qf'], ['sf'], ['f']] };
+const PK_RN = { sw: ['Раунд 1', 'Раунд 2', 'Раунд 3', 'Раунд 4', 'Раунд 5'], po: ['1/4 финала', '1/2 финала', 'Финал'] };
+// таблица Swiss (как у BetBoom Stage 1), макет 802×532: [столбец, x, y, матчей]; ничего не перекрывается
+const PK_SW = [['0-0', 0, 92, 8], ['1-0', 128, 74, 4], ['0-1', 128, 276, 4], ['2-0', 256, 56, 2], ['1-1', 256, 176, 4], ['0-2', 256, 378, 2],
+  ['2-1', 384, 116, 3], ['1-2', 384, 278, 3], ['2-2', 512, 236, 3]];
+// боксы: [ключ, x, y, ширина, высота, надпись, мест, вид, ставят ли туда команды]
+const PK_BOX = [['30', 384, 14, 116, 90, '3:0 — прошли', 2, 'w', 1], ['3x', 512, 92, 290, 128, '3:1 3:2<br>прошли', 6, 'w', 1], ['03', 384, 436, 116, 90, '0:3 — выбыли', 2, 'l', 1],
+  ['23', 640, 300, 162, 90, '2:3 — выбыли', 3, 'l', 0], ['13', 512, 400, 162, 90, '1:3 — выбыли', 3, 'l', 0]];
+const PK_LIM = { '30': 2, '3x': 6, '03': 2 };
+const PK_ERR = {
+  'pickem no pass': 'Сначала купите пропуск пикема', 'pickem has pass': 'Пропуск уже есть', 'pickem balance': 'Недостаточно средств на балансе',
+  'pickem locked': 'Прогнозы на этот матч закрыты — он уже начался', 'pickem closed': 'Пикем завершён', 'pickem team': 'Выберите команду из этого этапа',
+  'pickem score': 'Выберите счёт', 'pickem match': 'Матч не найден — обновите страницу', 'pickem done': 'У матча уже есть результат',
+  'pickem has picks': 'На матч уже есть прогнозы — команды менять нельзя', 'pickem no skins': 'В каталоге нет скинов в диапазоне наград',
+  'pickem prize': 'Укажите главный приз (скин из каталога)', 'pickem no winner': 'Пока нет лидера с верными прогнозами', 'pickem final done': 'Главный приз уже выдан',
+  'pickem stage locked': 'Пикем этапа закрыт — этап уже начался', 'pickem stage closed': 'Пары этого этапа ещё неизвестны', 'pickem stage count': 'Слишком много команд в одном боксе',
+  'pickem stage': 'Неверный этап', 'pickem ticket': 'Билет не найден — обновите страницу',
+};
+const PK = { s: null, stage: 0, mode: 'grid', round: {}, draft: {}, dirty: {}, sel: null, loading: null };
+const PKM = { u: new Set(), p: new Set(), ok: false };   // у кого показывать медаль
+const pkName = id => PK_TEAMS[id] || id || '?';
+const pkLogo = (id, cls = '') => id && PK_TEAMS[id]
+  ? `<img class="pk-lg ${cls}" src="assets/pickem/${id}.webp" alt="${esc(pkName(id))}" title="${esc(pkName(id))}" loading="lazy" decoding="async" draggable="false">`
+  : id ? `<b class="pk-lg pk-lg-t ${cls}" title="${esc(id)}">${esc(String(id).slice(0, 2).toUpperCase())}</b>` : `<b class="pk-lg pk-lg-q ${cls}">?</b>`;
+const pkCfg = () => (PK.s && PK.s.cfg) || {};
+const pkPrice = () => +(pkCfg().price || 499);
+const pkRw = () => { const r = pkCfg().rw || [5, 10]; return [+r[0] || 5, +r[1] || 10]; };
+const pkNow = () => Date.now() + ((PK.s && PK.s.dt) || 0);
+const pkMine = id => PK.s && PK.s.me && PK.s.me.picks.find(p => p.m === id);
+const pkHasPass = () => !!(PK.s && PK.s.me && PK.s.me.pass);
+const pkStM = i => PK.s ? PK.s.matches.filter(m => m.st === i + 1) : [];
+const pkOpen = i => pkStM(i).length > 0;                                   // этап открыт, когда известны пары
+const pkT0 = i => { const M = pkStM(i); return M.length ? Math.min(...M.map(m => m.t)) : 0; };
+const pkStLocked = i => i > 2 || !pkOpen(i) || pkT0(i) <= pkNow() || pkStM(i).some(m => m.w);   // расстановка закрыта
+function pkLeft(ms) {
+  if (ms <= 0) return 'идёт';
+  const m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), mm = m % 60;
+  return d ? `${d} д ${h} ч` : h ? `${h} ч ${mm} мин` : `${Math.max(1, mm)} мин`;
+}
+const pkWhen = t => new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const pkDay = t => new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'short' });
+
+async function pkLoad() {
+  if (!sb) return null;
+  const { data, error } = await sb.rpc('pk_state');
+  if (error || !data) { PK.err = error ? error.message : 'нет данных'; return null; }
+  data.dt = (+data.now || Date.now()) - Date.now();
+  if (data.me) { data.me.sp = data.me.sp || []; if (PKM.ok && st.user) { if (data.me.pass && data.me.show) PKM.u.add(st.user.id); else PKM.u.delete(st.user.id); } }
+  PK.s = data; PK.err = null;
+  // черновик расстановки = сохранённая (если игрок не правит её прямо сейчас)
+  [0, 1, 2].forEach(i => { if (!PK.dirty[i]) PK.draft[i] = pkSaved(i); });
+  return data;
+}
+function pkSaved(i) {
+  const d = { '30': [], '3x': [], '03': [] };
+  ((PK.s && PK.s.me && PK.s.me.sp) || []).filter(x => x.st === i + 1).forEach(x => { if (d[x.b]) d[x.b].push(x.t); });
+  return d;
+}
+
+/* ---------- страница ---------- */
+function pagePickem() {
+  return `<section class="pk" id="pk">
+    <div class="pk-top">
+      <div class="pk-card pk-hero" id="pkHero"></div>
+      <div class="pk-card pk-prize" id="pkPrize"></div>
+    </div>
+    <div class="pk-main">
+      <aside class="pk-card pk-side" id="pkSide"></aside>
+      <div class="pk-card pk-board">
+        <div class="pk-bh"><nav class="pk-tabs" id="pkTabs"></nav>
+          <div class="pk-mode" id="pkMode"><button type="button" data-v="grid">Сетка</button><button type="button" data-v="list">Матчи</button></div>
+          <button class="pk-re" type="button" id="pkRe" title="Обновить" aria-label="Обновить">${PK_IC.re}</button></div>
+        <p class="pk-close" id="pkClose"></p>
+        <div class="pk-body" id="pkBody"><div class="pk-load"><span class="spinner"></span>Загружаем матчи…</div></div>
+        <div class="pk-bar" id="pkBar"></div>
+      </div>
+    </div>
+  </section>`;
+}
+async function mountPickem() {
+  if (/^(localhost|127\.)/.test(location.hostname)) window.PKDBG = { PK, PKM, draw: pkDraw, SK, ITEMS, buy: () => pkBuyWin(true) }; // проверка вида на локальной копии (пробные данные)
+  if (typeof SRV_ERR === 'object') Object.assign(SRV_ERR, PK_ERR);
+  pkHero(); pkPrize(); pkSide();
+  $('#pkRe').onclick = async e => { e.currentTarget.classList.add('spin'); await pkLoad(); pkDraw(); setTimeout(() => $('#pkRe') && $('#pkRe').classList.remove('spin'), 500); };
+  $$('#pkMode button').forEach(b => b.onclick = () => { PK.mode = b.dataset.v; pkBoard(); pkTick(); });
+  const s = await pkLoad();
+  if (!$('#pk')) return;
+  if (!s) { $('#pkBody').innerHTML = `<div class="pk-load">Пикем скоро откроется${st.user && st.user.admin ? ` <small>(${esc(PK.err || '')} — запустите supabase/pickem.sql)</small>` : ''}</div>`; return; }
+  PK.stage = pkAutoStage();
+  pkDraw();
+  every(() => { if ($('#pk')) pkTick(); }, 20000);
+  every(async () => { if (!$('#pk') || document.hidden) return; await pkLoad(); pkDraw(true); }, 120000);
+}
+// этап по умолчанию: где ближайший несыгранный матч; иначе последний этап с матчами
+function pkAutoStage() {
+  const M = PK.s.matches;
+  const next = M.filter(m => !m.w).sort((a, b) => a.t - b.t)[0];
+  if (next) return next.st - 1;
+  const last = M.slice().sort((a, b) => b.st - a.st)[0];
+  return last ? last.st - 1 : 0;
+}
+function pkDraw() {
+  if (!$('#pk') || !PK.s) return;
+  if (!pkOpen(PK.stage)) PK.stage = pkAutoStage();
+  pkHero(); pkPrize(); pkSide(); pkTabs(); pkBoard(); pkTick();
+}
+// вкладки этапов: будущий этап — под замком, пока неизвестны пары (даты видны)
+function pkTabs() {
+  const now = pkNow();
+  $('#pkTabs').innerHTML = PK_STAGES.map((s, i) => {
+    const open = pkOpen(i), live = pkStM(i).some(m => !m.w && m.t > now);
+    return `<button type="button" data-i="${i}" class="${i === PK.stage ? 'on' : ''}${open ? '' : ' lk'}"${open ? '' : ' disabled title="Откроется, когда станут известны пары этапа"'}>${open ? (live ? '<i class="pk-dot"></i>' : '') : `<i class="pk-lock">${PK_IC.lock}</i>`}${s.n}<small>${s.d}</small></button>`;
+  }).join('');
+  $$('#pkTabs button:not([disabled])').forEach(b => b.onclick = () => { PK.stage = +b.dataset.i; PK.sel = null; pkTabs(); pkBoard(); pkTick(); });
+}
+/* верх слева — как «Магазин» в пикеме CS2: монета, логотипы фаворитов, правила */
+function pkHero() {
+  const el = $('#pkHero'); if (!el) return;
+  const [lo, hi] = pkRw();
+  el.innerHTML = `<h6 class="pk-lbl">Пикем · PGL Major Singapore 2026</h6>
+    <div class="pk-hero-row"><img class="pk-coin-b" src="assets/pickem/coin.webp" alt="Медаль пикема">${['vitality', 'spirit', 'navi', 'mouz'].map(id => `<span class="pk-hero-t">${pkLogo(id)}</span>`).join('')}</div>
+    <h2 class="pk-h">Угадай исходы матчей Major</h2>
+    <p class="pk-t">Расставь команды этапа и угадывай победителей матчей. За каждый верный прогноз — случайный скин ${lo}–${hi} ₽,<br>за точный счёт в BO3 и финале — ещё один. Больше всех верных к концу Major — главный приз.</p>
+    <button class="c2-btn c2-green pk-how" type="button" id="pkHow">Как это работает</button>`;
+  $('#pkHow').onclick = pkRules;
+}
+/* верх справа — главный приз (скин выбирает админ) */
+function pkPrize() {
+  const el = $('#pkPrize'); if (!el) return;
+  const cfg = pkCfg(), s = cfg.prize && cfg.prize.n && SK[cfg.prize.n], fin = PK.s && PK.s.final;
+  el.innerHTML = `<h6 class="pk-lbl">Главный приз</h6>
+    <div class="pk-prize-pic">${s ? `<img src="${imgUrl(s, 'l')}" alt="${esc(s.name)}">` : `<img class="pk-prize-coin" src="assets/pickem/coin.webp" alt="">`}</div>
+    ${s ? `<div class="pk-prize-n"><span>${esc(s.w)}</span><b>${esc(s.f)}</b>${prc(s.p)}</div>` : `<div class="pk-prize-n"><b>Скин от 20 000 ₽</b></div>`}
+    <p class="pk-t">${fin ? `Главный приз получил <b>${plink(fin.pid, esc(fin.name || 'Игрок'))}</b>.` : 'Достанется игроку, который угадает больше всех исходов до конца Major.'}</p>
+    <button class="pk-link" type="button" id="pkTop">Таблица лидеров${PK_IC.arr}</button>`;
+  $('#pkTop').onclick = pkTopWin;
+}
+/* слева — пропуск и мои итоги */
+function pkSide() {
+  const el = $('#pkSide'); if (!el) return;
+  const me = PK.s && PK.s.me, has = pkHasPass(), M = (PK.s && PK.s.matches) || [], now = pkNow();
+  const live = M.some(m => !m.w && m.t <= now);
+  const picks = (me && me.picks) || [], sp = (me && me.sp) || [], done = picks.filter(p => p.ow != null);
+  const nOk = done.filter(p => p.ow).length, nSc = done.filter(p => p.os).length, nSp = sp.filter(x => x.ok).length;
+  const pz = [...picks.flatMap(p => p.pz || []), ...sp.flatMap(x => x.pz || [])], pzSum = pz.reduce((t, n) => t + ((SK[n] && SK[n].p) || 0), 0);
+  const byStage = i => { const ids = new Set(pkStM(i).map(m => m.id)); const d = done.filter(p => ids.has(p.m)), s2 = sp.filter(x => x.st === i + 1 && x.ok != null); return [d.filter(p => p.ow).length + s2.filter(x => x.ok).length, d.length + s2.length]; };
+  const row = (txt, val, ok) => `<li class="${has ? (ok ? 'ok' : '') : 'lk'}"><i>${has ? (ok ? ic.check : PK_IC.dot) : PK_IC.lock}</i><span>${txt}</span>${has && val != null ? `<b>${val}</b>` : ''}</li>`;
+  el.innerHTML = `<div class="pk-side-h"><h6 class="pk-lbl">Прогнозы</h6>${live ? '<span class="pk-live">В эфире</span>' : ''}</div>
+    <div class="pk-pass"><img src="assets/pickem/pass.webp" alt="Пропуск зрителя · Пикем Major 2026"></div>
+    ${has ? `<div class="pk-pass-ok">${ic.check}<span>Пропуск активирован${me.show ? ' · медаль у аватарки' : ''}</span></div>`
+      : `<button class="c2-btn c2-green pk-buy" type="button" id="pkBuy">Купить пропуск<small>${moneyN(pkPrice())} ₽</small></button>`}
+    <p class="pk-side-t">${has ? 'Расставьте команды этапа в «Сетке» и нажмите «Поставить PICK’EM». Победителей матчей выбирайте во вкладке «Матчи».'
+      : 'Пропуск открывает прогнозы на весь Major. Его можно купить или выбить в кейсе MAJOR. В инвентарь придёт медаль — её можно показывать у аватарки.'}</p>
+    <ul class="pk-list">
+      ${row('Пропуск на весь Major', null, has)}
+      ${row('Верно поставленных команд', fmt(nSp), nSp > 0)}
+      ${row('Верных победителей матчей', fmt(nOk), nOk > 0)}
+      ${row('Верных счетов (BO3, финал)', fmt(nSc), nSc > 0)}
+      ${row('Скинов получено', pz.length ? `${pz.length} · ${money(pzSum)}` : '0', pz.length > 0)}
+      ${PK_STAGES.map((s, i) => { const [a, b] = byStage(i); return row(`${s.n}: верных прогнозов`, b ? `${a} из ${b}` : '—', a > 0); }).join('')}
+      ${row('Место в таблице лидеров', me && me.pos ? '#' + me.pos : '—', me && me.pos && me.pos <= 10)}
+    </ul>`;
+  const b = $('#pkBuy'); if (b) b.onclick = pkBuyWin;
+}
+
+/* ---------- доска: «Сетка» или «Матчи» ---------- */
+function pkBoard() {
+  const body = $('#pkBody'); if (!body || !PK.s) return;
+  $$('#pkMode button').forEach(b => b.classList.toggle('on', b.dataset.v === PK.mode));
+  const i = PK.stage, M = pkStM(i);
+  body.innerHTML = PK.mode === 'list' ? pkList(M, i) : i === 3 ? pkPlayoff(M) : pkSwiss(M, i);
+  if (PK.mode === 'list') pkListBind(body, M, i); else { pkFit(); pkGridBind(body, M, i); }
+  pkBar(M, i);
+}
+// ячейка матча в сетке: логотип · vs / счёт · логотип (ничего не налезает); нажатие — список матчей
+function pkCell(m) {
+  if (!m) return `<div class="pk-m pk-q"><span class="pk-tm">${pkLogo(null)}</span><span class="pk-vs"><i>vs</i></span><span class="pk-tm">${pkLogo(null)}</span></div>`;
+  const my = pkMine(m.id), now = pkNow(), live = !m.w && m.t <= now;
+  const cls = t => [m.w ? (m.w === t ? 'w' : 'l') : '', my && my.w === t ? 'pick' + (m.w ? (my.ow ? ' ok' : ' bad') : '') : ''].join(' ');
+  const mid = m.w ? `<b>${esc(m.w === m.a ? m.s : (m.s || '').split(':').reverse().join(':'))}</b>` : '<i>vs</i>';   // формат BO — в подписи столбца, не в ячейке
+  return `<button type="button" class="pk-m${live ? ' pk-now' : ''}${m.w ? ' pk-fin' : ''}" data-m="${m.id}" title="${esc(pkName(m.a))} — ${esc(pkName(m.b))} · ${pkWhen(m.t)}">
+    <span class="pk-tm ${cls(m.a)}">${pkLogo(m.a)}</span><span class="pk-vs">${mid}</span><span class="pk-tm ${cls(m.b)}">${pkLogo(m.b)}</span>${live ? '<span class="pk-lv"></span>' : ''}</button>`;
+}
+function pkSwiss(M, i) {
+  const rec = {};
+  M.filter(m => m.w).forEach(m => { [m.a, m.b].forEach(t => rec[t] = rec[t] || [0, 0]); rec[m.w][0]++; rec[m.w === m.a ? m.b : m.a][1]++; });
+  const res = { '23': [], '13': [] };   // выбывшие 2:3 и 1:3 — по результатам
+  Object.entries(rec).forEach(([t, [w, l]]) => { if (l >= 3 && w === 2) res['23'].push(t); else if (l >= 3 && w === 1) res['13'].push(t); });
+  const teams = [...new Set(M.slice().sort((a, b) => a.o - b.o).flatMap(m => [m.a, m.b]))].slice(0, 16);
+  const d = PK.draft[i] || pkSaved(i), placed = new Set([...d['30'], ...d['3x'], ...d['03']]);
+  const spOk = {}; ((PK.s.me && PK.s.me.sp) || []).filter(x => x.st === i + 1).forEach(x => { spOk[x.t] = x.ok; });
+  const edit = !pkStLocked(i) && pkHasPass();
+  const grp = ([sl, x, y, n]) => {
+    const ms = M.filter(m => m.sl === sl).sort((a, b) => a.o - b.o || a.t - b.t);
+    const cells = Array.from({ length: Math.max(n, ms.length) }, (_, k) => pkCell(ms[k]));
+    const bo = ms.length ? ms[0].bo : (i === 2 || !['0-0', '1-0', '0-1'].includes(sl) ? 3 : 1);   // по расписанию: этапы I–II — раунды 1–2 BO1, дальше BO3; этап III — BO3
+    return `<div class="pk-g" style="left:${x}px;top:${y}px">${bo > 1 ? `<span class="pk-g-bo">BO${bo}</span>` : ''}<span class="pk-g-h">${sl}</span>${cells.join('')}<i class="pk-ar g"></i><i class="pk-ar r"></i></div>`;
+  };
+  const box = ([k, x, y, w, h, t, n, kind, pick]) => {
+    const list = pick ? d[k] : res[k];
+    const slot = j => {
+      const tm = list[j];
+      if (!tm) return `<span class="pk-slot${pick ? ' pk-drop' : ''}" data-box="${pick ? k : ''}">${pick ? '' : '?'}</span>`;
+      const st2 = pick && spOk[tm] != null && !PK.dirty[i] ? (spOk[tm] ? ' ok' : ' bad') : '';
+      return `<span class="pk-slot on${pick ? ' pk-drop' : ''}${st2}" data-box="${pick ? k : ''}" data-t="${tm}"${pick && edit ? ' draggable="true"' : ''} title="${esc(pkName(tm))}">${pkLogo(tm)}${pick && edit ? '<i class="pk-x">×</i>' : ''}</span>`;
+    };
+    return `<div class="pk-box ${kind} pk-box-${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><b>${t}</b><div class="pk-box-s">${Array.from({ length: n }, (_, j) => slot(j)).join('')}</div></div>`;
+  };
+  return `<div class="pk-sw-wrap"><div class="pk-sw" id="pkSw">
+    <div class="pk-pool"><span class="pk-pool-ic">${PK_IC.tap}</span><p>${edit ? 'Перетащите команды в «прошли» и «выбыли» или нажмите команду, потом место' : 'Нажмите на матч, чтобы сделать прогноз'}</p>
+      <div class="pk-pool-g">${teams.map(t => `<span class="pk-pt${placed.has(t) ? ' used' : ''}${PK.sel === t ? ' sel' : ''}" data-t="${t}"${edit ? ' draggable="true"' : ''}>${pkLogo(t)}</span>`).join('')}</div>
+      ${edit ? `<div class="pk-pool-b"><button type="button" id="pkRnd" title="Расставить оставшиеся места случайно">${PK_IC.rnd}</button><button type="button" id="pkClr" title="Очистить расстановку">${PK_IC.x}</button></div>` : ''}</div>
+    <div class="pk-grid">${PK_BOX.map(box).join('')}${PK_SW.map(grp).join('')}</div>
+  </div></div>`;
+}
+// плей-офф: сетка, соединённая линиями
+function pkPlayoff(M) {
+  const W = 172, X = [0, 236, 472], qfTop = [20, 140, 260, 380], H = 76, c = t => t + H / 2;
+  const sfTop = [(c(qfTop[0]) + c(qfTop[1])) / 2 - H / 2, (c(qfTop[2]) + c(qfTop[3])) / 2 - H / 2], fTop = (c(sfTop[0]) + c(sfTop[1])) / 2 - H / 2;
+  const one = (sl, k, x, y) => { const ms = M.filter(m => m.sl === sl).sort((a, b) => a.o - b.o || a.t - b.t); return `<div class="pk-g pk-po" style="left:${x}px;top:${y}px"><span class="pk-g-bo">BO${sl === 'f' ? 5 : 3}</span><span class="pk-g-h">${PK_SLOT_N[sl]}</span>${pkCell(ms[k])}</div>`; };
+  const lines = (ya, yb, x1, x2) => { const xm = (x1 + x2) / 2, ym = (ya + yb) / 2;
+    return `<i class="pk-ln" style="left:${x1}px;top:${ya}px;width:${xm - x1}px;height:${yb - ya}px"></i><i class="pk-ln pk-ln-o" style="left:${xm}px;top:${ym}px;width:${x2 - xm}px"></i>`; };
+  const f = M.find(m => m.sl === 'f' && m.w);
+  return `<div class="pk-sw-wrap"><div class="pk-sw pk-sw-po" id="pkSw"><div class="pk-grid">
+    ${lines(c(qfTop[0]), c(qfTop[1]), W, X[1])}${lines(c(qfTop[2]), c(qfTop[3]), W, X[1])}${lines(c(sfTop[0]), c(sfTop[1]), X[1] + W, X[2])}
+    <i class="pk-ln pk-ln-o" style="left:${X[2] + W}px;top:${c(fTop)}px;width:${708 - X[2] - W}px"></i>
+    ${qfTop.map((y, k) => one('qf', k, X[0], y)).join('')}${sfTop.map((y, k) => one('sf', k, X[1], y)).join('')}${one('f', 0, X[2], fTop)}
+    <div class="pk-champ" style="left:708px;top:${c(fTop) - 92}px"><img src="assets/pickem/coin.webp" alt=""><b>Чемпион Major</b><span>${f ? pkLogo(f.w) + esc(pkName(f.w)) : '?'}</span></div>
+  </div></div></div>`;
+}
+// таблица по ширине: от 0.62 (телефон — прокрутка вбок) до 1
+function pkFit() {
+  const sw = $('#pkSw'), wr = sw && sw.parentElement; if (!sw) return;
+  const pool = $('.pk-pool', sw), W = sw.classList.contains('pk-sw-po') ? 910 : pool && pool.offsetWidth ? 938 : 802, k = Math.max(0.62, Math.min(1, (wr.clientWidth - 4) / W));   // не крупнее натурального размера (владелец 23.11)
+  sw.style.zoom = k.toFixed(3);
+}
+addEventListener('resize', () => { if ($('#pkSw')) pkFit(); });
+function pkGridBind(body, M, i) {
+  $$('[data-m]', body).forEach(b => b.onclick = () => pkGoMatch(+b.dataset.m));
+  const edit = !pkStLocked(i) && pkHasPass();
+  const nudge = () => { if (!st.user) return openAuth('login'); if (!pkHasPass()) return pkBuyWin(); if (pkStLocked(i)) toast('Пикем этапа закрыт — этап уже начался', 'info'); };
+  $$('.pk-pt', body).forEach(p => {
+    p.onclick = () => { if (!edit) return nudge(); PK.sel = PK.sel === p.dataset.t ? null : p.dataset.t; pkBoard(); };
+    p.ondragstart = e => { e.dataTransfer.setData('text/plain', p.dataset.t); e.dataTransfer.effectAllowed = 'move'; };
+  });
+  $$('.pk-drop', body).forEach(s => {
+    s.onclick = e => {
+      if (!edit) return nudge();
+      if (e.target.closest('.pk-x') || (s.dataset.t && !PK.sel)) return pkUnplace(i, s.dataset.t);
+      if (PK.sel) pkPlace(i, PK.sel, s.dataset.box); else toast('Сначала нажмите команду слева', 'info');
+    };
+    if (s.dataset.t && edit) s.ondragstart = e => { e.dataTransfer.setData('text/plain', s.dataset.t); e.dataTransfer.effectAllowed = 'move'; };
+    s.ondragover = e => { if (!edit) return; e.preventDefault(); s.classList.add('hov'); };
+    s.ondragleave = () => s.classList.remove('hov');
+    s.ondrop = e => { e.preventDefault(); s.classList.remove('hov'); const t = e.dataTransfer.getData('text/plain'); if (edit && t) pkPlace(i, t, s.dataset.box); };
+  });
+  const rnd = $('#pkRnd', body); if (rnd) rnd.onclick = () => pkShuffle(i, M);
+  const clr = $('#pkClr', body); if (clr) clr.onclick = () => { PK.draft[i] = { '30': [], '3x': [], '03': [] }; PK.dirty[i] = true; PK.sel = null; pkBoard(); };
+}
+function pkPlace(i, t, bx) {
+  const d = PK.draft[i] = PK.draft[i] || pkSaved(i);
+  if (!PK_LIM[bx]) return;
+  Object.keys(d).forEach(k => { d[k] = d[k].filter(x => x !== t); });
+  if (d[bx].length >= PK_LIM[bx]) return toast(`В «${bx === '3x' ? '3:1 3:2' : bx === '30' ? '3:0' : '0:3'}» уже ${PK_LIM[bx]} ${plural(PK_LIM[bx], 'команда', 'команды', 'команд')} — уберите одну`, 'info'), pkBoard();
+  d[bx].push(t); PK.dirty[i] = true; PK.sel = null; pkBoard();
+}
+function pkUnplace(i, t) {
+  const d = PK.draft[i] = PK.draft[i] || pkSaved(i);
+  Object.keys(d).forEach(k => { d[k] = d[k].filter(x => x !== t); }); PK.dirty[i] = true; pkBoard();
+}
+function pkShuffle(i, M) {
+  const d = PK.draft[i] = PK.draft[i] || pkSaved(i), used = new Set([...d['30'], ...d['3x'], ...d['03']]);
+  const free = [...new Set(M.flatMap(m => [m.a, m.b]))].filter(t => !used.has(t)).sort(() => Math.random() - 0.5);
+  ['30', '3x', '03'].forEach(k => { while (d[k].length < PK_LIM[k] && free.length) d[k].push(free.pop()); });
+  PK.dirty[i] = true; pkBoard();
+}
+async function pkSaveStage(i) {
+  const d = PK.draft[i] || pkSaved(i);
+  const r = await srv('pk_stage_set', { p_stage: i + 1, p: d });
+  if (!r) return;
+  PK.s.me.sp = PK.s.me.sp.filter(x => x.st !== i + 1).concat(['30', '3x', '03'].flatMap(b => d[b].map(t => ({ st: i + 1, t, b, ok: null, pz: [] }))));
+  PK.dirty[i] = false; pkBoard(); pkSide();
+  toast(`PICK’EM ${PK_STAGES[i].n.toLowerCase()} поставлен: ${r.n} из 10 команд`);
+}
+// нажали матч в сетке — список матчей его раунда, карточка подсвечена
+function pkGoMatch(id) {
+  const m = PK.s.matches.find(x => x.id === id); if (!m) return;
+  const R = m.st === 4 ? PK_ROUNDS.po : PK_ROUNDS.sw;
+  PK.round[m.st - 1] = Math.max(0, R.findIndex(r => r.includes(m.sl)));
+  PK.mode = 'list'; pkBoard(); pkTick();
+  const c = $('#pkc-' + id); if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'center' }); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1600); }
+}
+
+/* ---------- «Матчи»: вкладки раундов и карточки (как «Предикт лига» BetBoom) ---------- */
+function pkRoundState(ms, now) {
+  if (!ms.length) return 'none';
+  if (ms.some(m => !m.w && m.t > now)) return 'open';
+  if (ms.some(m => !m.w)) return 'live';
+  return 'done';
+}
+function pkList(M, i) {
+  const now = pkNow(), R = i === 3 ? PK_ROUNDS.po : PK_ROUNDS.sw, RN = i === 3 ? PK_RN.po : PK_RN.sw;
+  const rs = R.map(sl => M.filter(m => sl.includes(m.sl)));
+  if (PK.round[i] == null) { const o = rs.findIndex(ms => pkRoundState(ms, now) === 'open'); PK.round[i] = o >= 0 ? o : Math.max(0, rs.map(ms => ms.length > 0).lastIndexOf(true)); }
+  const cur = PK.round[i], ms = rs[cur].slice().sort((a, b) => a.t - b.t || a.o - b.o);
+  const chip = (ms2, k) => { const s = pkRoundState(ms2, now); return s === 'open' ? '<em class="pk-rc open">Открыт</em>' : s === 'live' ? '<em class="pk-rc live">Идёт</em>' : s === 'done' ? '<em class="pk-rc">Сыгран</em>' : `<em class="pk-rc">${ms2.length ? pkDay(ms2[0].t) : PK_STAGES[i].rd[k]}</em>`; };
+  return `<div class="pk-rounds">${rs.map((ms2, k) => `<button type="button" data-r="${k}" class="${k === cur ? 'on' : ''}"><small>${PK_STAGES[i].n}</small><b>${RN[k]}</b>${chip(ms2, k)}</button>`).join('')}</div>
+    ${ms.length ? `<div class="pkc-grid">${ms.map(pkCard).join('')}</div>` : `<div class="pk-load">Пары этого раунда появятся после матчей предыдущего — ${PK_STAGES[i].rd[cur]}</div>`}`;
+}
+function pkCard(m) {
+  const my = pkMine(m.id), now = pkNow(), locked = !!m.w || m.t <= now;
+  const scores = m.bo === 5 ? ['3:0', '3:1', '3:2'] : m.bo === 3 ? ['2:0', '2:1'] : [];
+  const pa = m.n ? Math.round(m.na / m.n * 100) : null, [lo, hi] = pkRw();
+  const dw = PK.cw && PK.cw.m === m.id ? PK.cw.w : my ? my.w : null, ds = my && m.bo > 1 ? my.s : null;
+  const sc = m.w ? (m.w === m.a ? m.s : (m.s || '').split(':').reverse().join(':')).split(':') : ['-', '-'];
+  const when = m.w ? 'Сыгран' : locked ? 'Идёт матч' : 'Через ' + pkLeft(m.t - now);
+  const res = my && m.w ? (my.ow ? `<b class="ok">Победитель угадан${m.bo > 1 ? (my.os ? ' · счёт тоже' : ' · счёт нет') : ''}</b>` : '<b class="bad">Не угадан</b>') : '';
+  const btn = (t, lbl, on, dis) => `<button type="button" data-w="${t}" class="${on ? 'on' : ''}"${dis ? ' disabled' : ''}>${lbl}</button>`;
+  return `<div class="pkc${m.w ? ' done' : ''}${locked ? ' lock' : ''}" id="pkc-${m.id}" data-id="${m.id}">
+    <div class="pkc-h"><span class="pkc-bo">BO${m.bo}</span><span class="pkc-when">${when}</span><span class="pkc-n" title="Прогнозов игроков">${PK_IC.users}${fmt(m.n)}</span></div>
+    <div class="pkc-ts">
+      <div class="pkc-t${m.w ? (m.w === m.a ? ' w' : ' l') : ''}">${pkLogo(m.a)}<b>${esc(pkName(m.a))}</b><small>${pa != null ? pa + '%' : ''}</small></div>
+      <div class="pkc-mid"><div class="pkc-sc"><i>${esc(sc[0])}</i><i>${esc(sc[1])}</i></div><small>${my ? `Ваш прогноз:<br><b>${esc(pkName(my.w))}${m.bo > 1 ? ' ' + esc(my.s) : ''}</b>` : 'Прогноз не<br>поставлен'}</small></div>
+      <div class="pkc-t${m.w ? (m.w === m.b ? ' w' : ' l') : ''}">${pkLogo(m.b)}<b>${esc(pkName(m.b))}</b><small>${pa != null ? (100 - pa) + '%' : ''}</small></div>
+    </div>
+    <h6 class="pkc-q">${PK_IC.cup}Кто выиграет в матче?</h6>
+    <div class="pkc-opts">${btn(m.a, esc(pkName(m.a)), dw === m.a, locked)}${btn(m.b, esc(pkName(m.b)), dw === m.b, locked)}</div>
+    ${scores.length ? `<h6 class="pkc-q">${PK_IC.bars}Счёт по картам${dw ? ` · ${esc(pkName(dw))}` : ''}</h6>
+      <div class="pkc-opts">${scores.map(x => `<button type="button" data-s="${x}" class="${dw && ds === x && my && my.w === dw ? 'on' : ''}"${locked || !dw ? ' disabled' : ''}>${x}</button>`).join('')}</div>` : ''}
+    <div class="pkc-f">${m.w ? `${res}${my && my.pz && my.pz.length ? `<span class="pkc-pz">${my.pz.map(n => SK[n] ? `<img src="${imgUrl(SK[n], 's')}" alt="" title="${esc(SK[n].name)} · ${money(SK[n].p)}">` : '').join('')}</span>` : ''}`
+      : locked ? '<span>Прогнозы закрыты — матч начался</span>' : `<span>${PK_IC.gift}Победитель — скин ${lo}–${hi} ₽${scores.length ? ', счёт — ещё один' : ''}</span>`}</div>
+  </div>`;
+}
+function pkListBind(body, M, i) {
+  $$('.pk-rounds [data-r]', body).forEach(b => b.onclick = () => { PK.round[i] = +b.dataset.r; pkBoard(); });
+  $$('.pkc', body).forEach(card => {
+    const id = +card.dataset.id, m = M.find(x => x.id === id); if (!m) return;
+    const go = async (w, s) => {
+      if (!st.user) return openAuth('login');
+      if (!pkHasPass()) return pkBuyWin();
+      if (m.bo > 1 && !s) { PK.cw = { m: id, w }; return pkCardRedraw(card, m); }   // BO3/BO5: ждём счёт
+      card.classList.add('busy');
+      const r = await srv('pk_pick', { p_mid: id, p_win: w, p_score: m.bo > 1 ? s : null });
+      card.classList.remove('busy');
+      if (!r) return;
+      PK.cw = null; pkSetPick(id, r.w, r.s); pkCardRedraw(card, m);
+      toast(`Прогноз сохранён: <b>${esc(pkName(r.w))}</b>${m.bo > 1 ? ' · ' + esc(r.s) : ''}`);
+    };
+    $$('[data-w]', card).forEach(b => b.onclick = () => go(b.dataset.w, m.bo > 1 && pkMine(id) && pkMine(id).w === b.dataset.w ? pkMine(id).s : null));
+    $$('[data-s]', card).forEach(b => b.onclick = () => { const w = (PK.cw && PK.cw.m === id && PK.cw.w) || (pkMine(id) && pkMine(id).w); if (w) go(w, b.dataset.s); });
+  });
+}
+function pkCardRedraw(card, m) { card.outerHTML = pkCard(m); const b = $('#pkBody'); pkListBind(b, pkStM(PK.stage), PK.stage); pkBar(pkStM(PK.stage), PK.stage); }
+function pkSetPick(id, w, s) {
+  const me = PK.s.me, i = me.picks.findIndex(p => p.m === id), m = PK.s.matches.find(x => x.id === id), old = me.picks[i];
+  if (m) { if (old) { m.n--; if (old.w === m.a) m.na--; } if (w) { m.n++; if (w === m.a) m.na++; } }
+  if (i >= 0) me.picks.splice(i, 1);
+  if (w) me.picks.push({ m: id, w, s, ow: null, os: null, pz: [] });
+  pkSide();
+}
+// низ доски: в «Сетке» — расстановка и «Поставить PICK'EM», в «Матчах» — прогнозы на матчи этапа
+function pkBar(M, i) {
+  const el = $('#pkBar'); if (!el || !PK.s) return;
+  const me = PK.s.me, now = pkNow();
+  if (PK.mode === 'grid' && i < 3) {
+    const d = PK.draft[i] || pkSaved(i), n = d['30'].length + d['3x'].length + d['03'].length, saved = pkSaved(i), ns = saved['30'].length + saved['3x'].length + saved['03'].length;
+    const locked = pkStLocked(i), t0 = pkT0(i);
+    const btn = !st.user ? `<button class="c2-btn c2-green pk-bar-go" type="button" data-act="login">Войти</button>`
+      : !pkHasPass() ? `<button class="c2-btn c2-green pk-bar-go" type="button" id="pkBuy2">Купить пропуск · ${moneyN(pkPrice())} ₽</button>`
+      : locked ? `<button class="c2-btn pk-bar-go pk-off" type="button" disabled>Пикем этапа закрыт</button>`
+      : PK.dirty[i] ? `<button class="c2-btn c2-green pk-bar-go" type="button" id="pkSave">Поставить PICK’EM</button>`
+      : `<button class="c2-btn pk-bar-go pk-off" type="button" disabled>${ns ? 'PICK’EM поставлен ✓' : 'Поставить PICK’EM'}</button>`;
+    el.innerHTML = `<div class="pk-bar-l"><b>${n}/10 прогнозов сделано</b><span class="pk-prog"><i style="width:${n * 10}%"></i></span></div>
+      <div class="pk-bar-r"><span>${locked ? (pkOpen(i) ? 'Этап начался' : '') : `До закрытия этапа: ${pkLeft(t0 - now)}`}</span>${btn}</div>`;
+    const sv = $('#pkSave', el); if (sv) sv.onclick = async () => { sv.disabled = true; await pkSaveStage(i); };
+  } else {
+    const mine = M.filter(m => pkMine(m.id)).length;
+    el.innerHTML = `<div class="pk-bar-l"><b>${mine}/${M.length} ${plural(M.length, 'прогноз', 'прогноза', 'прогнозов')} на матчи этапа</b><span class="pk-prog"><i style="width:${M.length ? mine / M.length * 100 : 0}%"></i></span></div>
+      <div class="pk-bar-r">${me && me.pass ? `<span class="pk-pts">Очки: <b>${me.pts || 0}</b>${me.pos ? ` · место <b>#${me.pos}</b>` : ''}</span>` : st.user ? `<button class="c2-btn c2-green pk-bar-go" type="button" id="pkBuy2">Купить пропуск · ${moneyN(pkPrice())} ₽</button>` : `<button class="c2-btn c2-green pk-bar-go" type="button" data-act="login">Войти</button>`}</div>`;
+  }
+  const b = $('#pkBuy2', el); if (b) b.onclick = pkBuyWin;
+}
+// обратный отсчёт (раз в 20 с)
+function pkTick() {
+  if (!PK.s) return;
+  const now = pkNow(), i = PK.stage, M = pkStM(i), cl = $('#pkClose');
+  const next = M.filter(m => !m.w && m.t > now).sort((a, b) => a.t - b.t)[0];
+  if (cl) cl.innerHTML = PK.mode === 'grid' && i < 3 && !pkStLocked(i) ? `${ic.clock}<span>Расстановка команд этапа закроется через <b>${pkLeft(pkT0(i) - now)}</b> — с началом первого матча</span>`
+    : next ? `${ic.clock}<span>Прогноз на ближайший матч закроется через <b>${pkLeft(next.t - now)}</b> · ${esc(pkName(next.a))} — ${esc(pkName(next.b))}</span>`
+    : M.length && M.every(m => m.w) ? `${ic.check}<span>Все матчи этапа сыграны</span>` : M.length ? `${ic.clock}<span>Идут матчи — результаты появятся после игры</span>` : '';
+  $$('.pk-m[data-m]').forEach(b => { const m = PK.s.matches.find(x => x.id === +b.dataset.m); if (m && !m.w) b.classList.toggle('pk-now', m.t <= now); });
+}
+
+/* ---------- покупка пропуска ---------- */
+function pkBuyWin(demo) {   // demo — только показ окна на локальной копии (PKDBG.buy)
+  if (!st.user && demo !== true) { closeModal(); return openAuth('login'); }
+  const price = pkPrice(), [lo, hi] = pkRw(), low = st.balance < price;
+  // окно без рамки (владелец 23.11): заголовок, билет парит над затемнённым сайтом, ниже — скруглённое стекло с пунктами и кнопкой.
+  // При открытии билет вылетает снизу, монета докатывается, затем поднимается стекло и по очереди пункты (css/pickem.css, .m-pkb)
+  const md = modal(`<div class="pkb">
+    <header class="pkb-h"><small>PGL Major Singapore 2026</small><h3>Пропуск пикема</h3></header>
+    <div class="pkb-tk"><img class="pkb-ticket" src="assets/pickem/ticket.webp" alt="Пропуск зрителя · Пикем Major 2026"><img class="pkb-coin" src="assets/pickem/coin.webp" alt="Медаль пикема"></div>
+    <div class="pkb-glass">
+      <ol class="pkb-ol">
+        <li><i>1</i><span>Расстановка команд каждого этапа и прогнозы на все матчи Major: победитель и счёт.</span></li>
+        <li><i>2</i><span>За каждый верный прогноз — случайный скин ${lo}–${hi} ₽, за точный счёт — ещё один.</span></li>
+        <li><i>3</i><span>Медаль пикема в инвентарь: включите показ — она появится у вашей аватарки, её увидят все.</span></li>
+        <li><i>4</i><span>Больше всех верных прогнозов к концу Major — главный приз.</span></li>
+      </ol>
+      <footer class="pkb-f"><span class="pkb-bal">Баланс: ${prc(st.balance)}</span>${low
+        ? `<button class="c2-btn c2-green" type="button" data-act="deposit">Пополнить баланс</button>`
+        : `<button class="c2-btn c2-green" type="button" id="pkbGo">Купить за ${moneyN(price)} ₽</button>`}</footer>
+    </div>
+  </div>`, 'm-pkb');
+  const go = $('#pkbGo', md); if (!go) return;
+  go.onclick = async () => {
+    go.disabled = true;
+    const r = await srv('pk_buy');
+    if (!r) { go.disabled = false; return; }
+    pkPassOn();
+    closeModal(); toast('Пропуск активирован — медаль уже у вашей аватарки');
+    if ($('#pk')) { await pkLoad(); pkDraw(); }
+  };
+}
+function pkPassOn() {
+  if (PK.s && PK.s.me) { PK.s.me.pass = true; PK.s.me.show = true; }
+  PKM.u.add(st.user.id); if (st.user.pid) PKM.p.add(+st.user.pid); PKM.ok = true;
+  renderUser(); pkMedalPaint();
+}
+/* ---------- правила и таблица лидеров ---------- */
+function pkRules() {
+  const [lo, hi] = pkRw();
+  modal(`<div><header class="ga-mh" style="--gl:#84d9fd"><small>Пикем · PGL Major Singapore 2026</small><h3>Как это работает</h3></header>
+    <ol class="ga-ol">
+      <li><i>1</i><span>Купите пропуск за ${moneyN(pkPrice())} ₽ или выбейте его в кейсе MAJOR — он действует на весь Major (24 ноября — 13 декабря).</span></li>
+      <li><i>2</i><span>«Сетка»: перетащите команды этапа в «3:0», «3:1 3:2 прошли» и «0:3 выбыли» (10 команд) и нажмите «Поставить PICK’EM». Менять можно до первого матча этапа.</span></li>
+      <li><i>3</i><span>«Матчи»: выберите победителя каждого матча, в BO3 и финале — ещё и счёт. Прогноз сохраняется сразу, менять можно до начала матча.</span></li>
+      <li><i>4</i><span>За каждую верно поставленную команду и каждого верного победителя — случайный скин ${lo}–${hi} ₽, за верный счёт — ещё один. Скины приходят в инвентарь сразу после результата.</span></li>
+      <li><i>5</i><span>Очки: по 1 за каждый верный прогноз. У кого больше всех очков к концу Major, тот получает главный приз. При равенстве выше тот, у кого больше верных победителей, затем — кто раньше сделал свои прогнозы.</span></li>
+      <li><i>6</i><span>Следующий этап открывается, когда становятся известны его пары. Медаль пропуска лежит в инвентаре: показ у аватарки включается там же.</span></li>
+    </ol>
+    <footer class="ga-mf"><button class="c2-btn c2-green" type="button" onclick="closeModal()">Понятно</button></footer></div>`, 'm-ga m-pk');
+}
+function pkTopWin() {
+  const top = (PK.s && PK.s.top) || [], me = PK.s && PK.s.me;
+  modal(`<div><header class="ga-mh" style="--gl:#84d9fd"><small>Пикем · PGL Major Singapore 2026</small><h3>Таблица лидеров</h3></header>
+    <div class="pkt">${top.length ? top.map(p => `<div class="pkt-r${p.pos <= 3 ? ' t' + p.pos : ''}"><i>${p.pos}</i>${ava({ name: p.name, ava: p.ava, pid: p.pid })}<b>${plink(p.pid, esc(p.name))}</b><span>${p.ok} ${plural(p.ok, 'верный', 'верных', 'верных')}</span><em>${p.pts}</em></div>`).join('')
+      : '<p class="pkt-e">Таблица появится после первых сыгранных матчей.</p>'}</div>
+    ${me && me.pass ? `<p class="pkt-me">Ваши очки: <b>${me.pts || 0}</b>${me.pos ? ` · место <b>#${me.pos}</b>` : ''}</p>` : ''}</div>`, 'm-ga m-pk');
+}
+
+/* ---------- медаль у аватарки (по всему сайту) ---------- */
+function pkHasMedal(u) {
+  if (!u || !PKM.ok) return false;
+  return !!((u.id && PKM.u.has(u.id)) || (u.uid && PKM.u.has(u.uid)) || (u.pid && PKM.p.has(+u.pid)));
+}
+const pkMedalHtml = () => '<i class="ava-md" title="Медаль пикема · Major 2026" aria-hidden="true"></i>';
+// аватарки, нарисованные до загрузки списка, дорисовываем по data-u="uid|pid"
+function pkMedalPaint(root = document) {
+  $$('.ava[data-u]', root).forEach(el => {
+    const [id, pid] = el.dataset.u.split('|'), has = pkHasMedal({ id, pid: +pid || 0 }), cur = $('.ava-md', el);
+    el.classList.toggle('has-md', has);
+    if (has && !cur) el.insertAdjacentHTML('beforeend', pkMedalHtml()); else if (!has && cur) cur.remove();
+  });
+}
+async function pkMedalsLoad() {
+  if (typeof sb === 'undefined' || !sb) return;
+  const { data, error } = await sb.rpc('pk_medals');
+  if (error || !data) return;
+  PKM.u = new Set(data.u || []); PKM.p = new Set((data.p || []).map(Number)); PKM.ok = true;
+  pkMedalPaint();
+}
+addEventListener('load', () => setTimeout(pkMedalsLoad, 1200));
+setInterval(() => { if (!document.hidden) pkMedalsLoad(); }, 300000);
+
+/* ---------- инвентарь: медаль (показывать / скрыть) и билет из кейса MAJOR (активировать) ---------- */
+function pkInvCard() {
+  if (!st.user) return '';
+  const me = PK.s && PK.s.me;
+  if (!me) { if (!PK.loading) PK.loading = pkLoad().then(() => { PK.loading = null; if (PK.s && PK.s.me && PK.s.me.pass && $('#invGrid') && !$('.pk-inv')) { $('#invGrid').insertAdjacentHTML('afterbegin', pkInvCard()); pkInvBind(); } }); return ''; }
+  if (!me.pass) return '';
+  return `<div class="pf2-it pk-inv${me.show ? ' on' : ''}" title="Медаль пикема · PGL Major Singapore 2026">
+    <div class="pf2-it-pic"><img src="assets/pickem/coin.webp" alt=""><span class="pk-inv-st">${me.show ? 'У аватарки' : 'Скрыта'}</span>
+      <span class="pf2-it-acts"><button type="button" class="pf2-it-sell" data-pkshow>${me.show ? 'Скрыть' : 'Показывать'}</button></span></div>
+    <div class="pf2-it-tx"><span>Медаль</span><b>Пикем · Major 2026</b><em class="pk-inv-n">не продаётся</em></div>
+  </div>`;
+}
+function pkInvBind() {
+  const b = $('[data-pkshow]');
+  if (b) b.onclick = async e => {
+    e.stopPropagation();
+    const me = PK.s.me, on = !me.show; b.disabled = true;
+    const { error } = await sb.rpc('pk_show', { p_on: on });
+    b.disabled = false;
+    if (error) return toast('Не получилось: ' + esc(error.message), 'err');
+    me.show = on;
+    if (on) { PKM.u.add(st.user.id); if (st.user.pid) PKM.p.add(+st.user.pid); } else { PKM.u.delete(st.user.id); PKM.p.delete(+st.user.pid); }
+    PKM.ok = true;
+    const card = b.closest('.pk-inv'); if (card) card.outerHTML = pkInvCard();
+    pkInvBind(); renderUser(); pkMedalPaint();
+    toast(on ? 'Медаль показывается у аватарки' : 'Медаль скрыта', on ? 'ok' : 'info');
+  };
+  // билет из кейса MAJOR → пропуск
+  $$('[data-pkact]').forEach(a => a.onclick = async e => {
+    e.stopPropagation();
+    if (PK.s && PK.s.me && PK.s.me.pass) return toast('Пропуск уже есть — билет можно продать', 'info');
+    a.disabled = true;
+    const r = await srv('pk_activate', { p_id: a.dataset.pkact });
+    if (!r) { a.disabled = false; return; }
+    if (!PK.s) await pkLoad();
+    pkPassOn(); toast('Билет активирован: пропуск пикема открыт, медаль у аватарки');
+    if (typeof drawPf === 'function' && $('#pfBody')) drawPf();
+  });
+}
+
+/* ---------- админка: вкладка «Пикем» ---------- */
+async function admPickem(box) {
+  box.innerHTML = '<div class="ax-load"><span class="spinner"></span>Загружаем…</div>';
+  if (typeof SRV_ERR === 'object') Object.assign(SRV_ERR, PK_ERR);
+  const [{ data: A, error }, s] = await Promise.all([sb.rpc('admin_pk_stats'), pkLoad()]);
+  if (!box.isConnected || admTab !== 'pickem') return;
+  if (error || !A || !s) return (box.innerHTML = admErr(error || { message: PK.err || 'нет данных' }) + '<p class="ax-foot">Выполните supabase/pickem.sql в Supabase → SQL Editor.</p>');
+  const cfg = s.cfg || {}, rw = cfg.rw || [5, 10], prize = (cfg.prize && cfg.prize.n) || '';
+  const err = e => { const k = Object.keys(SRV_ERR).find(x => e.message.includes(x)); toast(k ? SRV_ERR[k] : 'Ошибка: ' + esc(e.message), 'err'); };
+  const tOpt = (sel) => Object.entries(PK_TEAMS).map(([k, n]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  const dl = ITEMS.filter(x => x.p >= 15000).sort((a, b) => a.p - b.p).slice(0, 600).map(x => `<option value="${esc(x.name)}">${moneyN(x.p)} ₽</option>`).join('');
+  const lead = A.top && A.top[0];
+  const loc = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+  const mrow = m => `<tr data-id="${m.id}"><td>${pkWhen(m.t)}</td><td>${PK_STAGES[m.st - 1].n} · ${m.st === 4 ? PK_SLOT_N[m.sl] : esc(m.sl)}</td>
+      <td class="pk-ax-tm">${pkLogo(m.a)}${esc(pkName(m.a))} <i>vs</i> ${pkLogo(m.b)}${esc(pkName(m.b))}</td><td>BO${m.bo}</td><td class="num">${fmt(m.n)}</td>
+      <td>${m.w ? `<b>${esc(pkName(m.w))}</b> ${esc(m.s)}` : `<span class="pk-ax-res"><select class="ax-inp" data-rw>${[m.a, m.b].map(t => `<option value="${t}">${esc(pkName(t))}</option>`).join('')}</select>${m.bo > 1 ? `<select class="ax-inp" data-rs>${(m.bo === 5 ? ['3:0', '3:1', '3:2'] : ['2:0', '2:1']).map(x => `<option>${x}</option>`).join('')}</select>` : ''}<button class="ax-btn ax-sm ax-ok" data-res="${m.id}">Итог</button></span>`}</td>
+      <td>${m.w ? '' : `<button class="ax-btn ax-sm" data-ed="${m.id}">Изм.</button> <button class="ax-btn ax-sm" data-del="${m.id}">Удал.</button>`}</td></tr>`;
+  box.innerHTML = `<div class="ax-kpis">${axKpi('Пропусков', fmt(+A.passes))}${axKpi('Выручка с пропусков', money(+A.income))}${axKpi('Прогнозов', fmt(+A.picks), `игроков: ${fmt(+A.players)}`)}${axKpi('Выдано скинов', fmt(+A.skins), money(+A.spent))}</div>
+    ${axCard('Настройки', `<div class="pr-form pk-ax-cfg">
+      <label>Цена пропуска, ₽<input class="ax-inp" id="pkaPrice" type="number" min="1" step="1" value="${+(cfg.price || 499)}"></label>
+      <label>Награда: скин от, ₽<input class="ax-inp" id="pkaLo" type="number" min="1" step="1" value="${+rw[0]}"></label>
+      <label>до, ₽<input class="ax-inp" id="pkaHi" type="number" min="1" step="1" value="${+rw[1]}"></label>
+      <label class="pk-ax-wide">Главный приз (название скина из каталога)<input class="ax-inp" id="pkaPrize" list="pkaPrizes" value="${esc(prize)}" placeholder="начните вводить название"><datalist id="pkaPrizes">${dl}</datalist></label>
+      <label class="ax-chk"><input type="checkbox" id="pkaOff"${cfg.off ? ' checked' : ''}> Продажа пропуска закрыта</label>
+      <button class="ax-btn ax-ok" id="pkaSave">Сохранить</button></div>
+      <p class="ax-foot">Сейчас главный приз: ${prize && SK[prize] ? `<b>${esc(prize)}</b> — ${money(SK[prize].p)}` : '<b class="neg">не выбран</b>'}.</p>`)}
+    ${axCard('Главный приз', s.final ? `<p>Выдан: <b>${esc(s.final.name || '')}</b> #${s.final.pid} — ${esc(s.final.n)} (${s.final.pts} очк.)</p>`
+      : `<p>${lead ? `Сейчас первый: <b>${esc(lead.name)}</b> #${lead.pid} — ${lead.pts} очк. (${lead.ok} победителей)` : 'Лидера пока нет.'}</p>
+         <button class="ax-btn ax-ok" id="pkaFinal"${lead ? '' : ' disabled'}>Выдать главный приз лидеру</button><p class="ax-foot">Нажимать после финала Major: приз уйдёт в инвентарь лидера, продажа пропусков закроется. Отменить нельзя.</p>`)}
+    ${axCard('Матч', `<div class="pr-form pk-ax-add" id="pkaForm">
+      <input type="hidden" id="pkaId">
+      <label>Этап<select class="ax-inp" id="pkaSt">${PK_STAGES.map((x, i) => `<option value="${i + 1}">${x.n}</option>`).join('')}</select></label>
+      <label>Столбец<select class="ax-inp" id="pkaSl"></select></label>
+      <label>Порядок<input class="ax-inp" id="pkaO" type="number" min="0" step="1" value="1"></label>
+      <label>Команда 1<select class="ax-inp" id="pkaA">${tOpt('')}</select></label>
+      <label>Команда 2<select class="ax-inp" id="pkaB">${tOpt('')}</select></label>
+      <label>Формат<select class="ax-inp" id="pkaBo"><option value="1">BO1</option><option value="3">BO3</option><option value="5">BO5</option></select></label>
+      <label>Начало (ваше время)<input class="ax-inp" id="pkaT" type="datetime-local"></label>
+      <button class="ax-btn ax-ok" id="pkaAdd">Добавить матч</button><button class="ax-btn" id="pkaCancel" hidden>Отмена</button></div>
+      <p class="ax-foot">Прогнозы принимаются до времени начала. Этапы I–II: раунды 1–2 (0-0, 1-0, 0-1) — BO1, дальше BO3; этап III — всё BO3; плей-офф — BO3, финал BO5.</p>`)}
+    ${PK_STAGES.map((x, i) => { const ms = s.matches.filter(m => m.st === i + 1); return ms.length ? axCard(`${x.n} · ${x.d}`, `<div class="ax-tw"><table class="ax-t pk-ax-tbl"><thead><tr><th>Начало</th><th>Столбец</th><th>Матч</th><th>Формат</th><th class="num">Прогнозов</th><th>Результат</th><th></th></tr></thead><tbody>${ms.sort((a, b) => a.t - b.t).map(mrow).join('')}</tbody></table></div>`) : ''; }).join('')}`;
+  const stSel = $('#pkaSt', box), slSel = $('#pkaSl', box), boSel = $('#pkaBo', box);
+  const slFill = v => { slSel.innerHTML = PK_SLOTS[+stSel.value].map(x => `<option value="${x}">${PK_SLOT_N[x] || x}</option>`).join(''); if (v) slSel.value = v; };
+  const boAuto = () => { const st_ = +stSel.value, sl = slSel.value; boSel.value = st_ === 4 ? (sl === 'f' ? 5 : 3) : st_ === 3 ? 3 : ['0-0', '1-0', '0-1'].includes(sl) ? 1 : 3; };
+  stSel.onchange = () => { slFill(); boAuto(); }; slSel.onchange = boAuto; slFill(); boAuto();
+  $('#pkaSave', box).onclick = async e => {
+    const b = e.currentTarget, v = Object.assign({}, cfg, { price: +$('#pkaPrice', box).value || 499, rw: [+$('#pkaLo', box).value || 5, +$('#pkaHi', box).value || 10], prize: { n: $('#pkaPrize', box).value.trim() || null }, off: $('#pkaOff', box).checked });
+    if (v.prize.n && !SK[v.prize.n]) return toast('Такого скина нет в каталоге — выберите из списка', 'err');
+    if (v.rw[0] > v.rw[1]) return toast('«от» больше «до»', 'err');
+    b.disabled = true;
+    const { error: e2 } = await sb.from('site_cfg').upsert({ k: 'pickem', v, updated_at: new Date().toISOString() });
+    b.disabled = false;
+    if (e2) return err(e2);
+    toast('Настройки пикема сохранены'); admPickem(box);
+  };
+  const fin = $('#pkaFinal', box); if (fin) fin.onclick = async () => {
+    if (!prize || !SK[prize]) return toast('Сначала выберите главный приз в настройках', 'err');
+    if (!confirm(`Выдать «${prize}» игроку ${lead.name} (#${lead.pid})? Отменить нельзя.`)) return;
+    fin.disabled = true;
+    const { data, error: e2 } = await sb.rpc('admin_pk_final');
+    if (e2) { fin.disabled = false; return err(e2); }
+    toast(`Главный приз у ${esc(data.name)}`); admPickem(box);
+  };
+  const form = () => ({ id: $('#pkaId', box).value ? +$('#pkaId', box).value : null, st: +stSel.value, sl: slSel.value, o: +$('#pkaO', box).value || 0, a: $('#pkaA', box).value, b: $('#pkaB', box).value, bo: +boSel.value, t: $('#pkaT', box).value ? new Date($('#pkaT', box).value).getTime() : 0 });
+  $('#pkaAdd', box).onclick = async e => {
+    const p = form(); if (!p.t) return toast('Укажите время начала', 'err'); if (p.a === p.b) return toast('Команды одинаковые', 'err');
+    e.currentTarget.disabled = true;
+    const { error: e2 } = await sb.rpc('admin_pk_save', { p });
+    e.currentTarget.disabled = false;
+    if (e2) return err(e2);
+    toast(p.id ? 'Матч изменён' : 'Матч добавлен'); admPickem(box);
+  };
+  $('#pkaCancel', box).onclick = () => admPickem(box);
+  $$('[data-ed]', box).forEach(b => b.onclick = () => {
+    const m = s.matches.find(x => x.id === +b.dataset.ed); if (!m) return;
+    $('#pkaId', box).value = m.id; stSel.value = m.st; slFill(m.sl); $('#pkaO', box).value = m.o; $('#pkaA', box).value = m.a; $('#pkaB', box).value = m.b; boSel.value = m.bo; $('#pkaT', box).value = loc(m.t);
+    $('#pkaAdd', box).textContent = 'Сохранить матч'; $('#pkaCancel', box).hidden = false; $('#pkaForm', box).scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  $$('[data-del]', box).forEach(b => b.onclick = async () => {
+    const m = s.matches.find(x => x.id === +b.dataset.del);
+    if (!confirm(`Удалить матч ${pkName(m.a)} — ${pkName(m.b)}?${m.n ? ` Прогнозы (${m.n}) удалятся.` : ''}`)) return;
+    const { error: e2 } = await sb.rpc('admin_pk_del', { p_id: m.id }); if (e2) return err(e2);
+    toast('Матч удалён', 'info'); admPickem(box);
+  });
+  $$('[data-res]', box).forEach(b => b.onclick = async () => {
+    const tr = b.closest('tr'), m = s.matches.find(x => x.id === +b.dataset.res), w = $('[data-rw]', tr).value, sc = m.bo > 1 ? $('[data-rs]', tr).value : null;
+    if (!confirm(`Итог: победил ${pkName(w)}${sc ? ' со счётом ' + sc : ''}?\nИгрокам сразу уйдут скины за верные прогнозы — отменить нельзя.`)) return;
+    b.disabled = true;
+    const { data, error: e2 } = await sb.rpc('admin_pk_result', { p_id: m.id, p_win: w, p_score: sc });
+    if (e2) { b.disabled = false; return err(e2); }
+    toast(`Результат внесён: верных победителей ${data.ok}, счетов ${data.score}, расстановок ${data.stage || 0}, выдано скинов ${data.skins} на ${money(+data.sum)}`); admPickem(box);
+  });
+}
+
+/* ---------- значки ---------- */
+const PK_IC = {
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/></svg>',
+  cup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 21h8"/></svg>',
+  bars: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 20V10M12 20V4M18 20v-7"/></svg>',
+  re: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1Zm2 0h6V8a3 3 0 0 0-6 0v2Z"/></svg>',
+  dot: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="4"/></svg>',
+  arr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+  tap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10"/><path d="M12 9.5a1.5 1.5 0 0 1 3 0V11"/><path d="M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.6-2.2L4.5 16a1.6 1.6 0 0 1 2.4-2.1L9 16V11"/></svg>',
+  rnd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm3.5 5.1L12 10.6 8.5 7.1 7.1 8.5l3.5 3.5-3.5 3.5 1.4 1.4 3.5-3.5 3.5 3.5 1.4-1.4-3.5-3.5 3.5-3.5-1.4-1.4Z"/></svg>',
+  gift: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>',
+};
+/* ===== конец раздела ПИКЕМ ===== */
+
 const ic = {
   box: sv('<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>'),
   up: sv('<circle cx="12" cy="12" r="9"/><path d="M12 16V8M8.5 11.5L12 8l3.5 3.5"/>'),
@@ -119,6 +773,7 @@ const CATALOG = ITEMS.slice().sort((a, b) => a.p - b.p);
    profiles.data → free). Цена — для расчёта окупаемости: 2 × (цена кейса × 0,8), тогда выдача вместе с бесплатными открытиями = 80%.
    Шанс у подарка фиксированный (не наклоняется вместе со скинами). Цену кейса поменяли — поменять и p здесь. */
 const GIFT_N = 'Подарок: +2 открытия', GIFT_K = 2;
+SK[PK_TICKET] = { name: PK_TICKET, w: 'Пропуск', f: 'PIKEM · Major 2026', r: 'classified', p: 499, c: 'pass', fx: 1, img: 'assets/pickem/pass.webp' }; // билет пикема (кейс MAJOR, 5%): «Активировать» в инвентаре, в Steam не выводится
 SK[GIFT_N] = { name: GIFT_N, w: 'Подарок', f: '+2 бесплатных открытия', r: 'gift', p: 720, c: 'gift', img: 'assets/cs2case/gift.webp?v=1' };
 [50, 100, 200, 300].forEach(v => { SK[`${v} ₽ на баланс`] = { name: `${v} ₽ на баланс`, w: 'На баланс', f: `+${v} ₽`, r: v >= 300 ? 'rare' : v >= 200 ? 'covert' : v >= 100 ? 'classified' : 'restricted', p: v, c: 'cash', cash: v, img: `assets/cash-${v}.webp` }; });
 /* доп. предметы (цены Lis-Skins, tools/lis-sync.js): ножи, перчатки, StatTrak, наклейки, граффити, значки, нашивки, брелоки, музыка, агенты, ширп */
@@ -774,6 +1429,7 @@ const CASES = [
     sub: 'Ивентовый кейс с гарантом: легенды мейджоров, 42 позиции от 100 ₽. 75-е открытие подряд — шанс на «Засекреченное», 150-е — точно «Засекреченное» или нож/перчатки. Классика — AWP Азимов, AK-47 Красная линия и Вулкан, M4A4 Император. Джекпоты — M4A4 Вой, AWP Медуза и Dragon Lore, ножи и перчатки',
     th: { a: '#e3b04b' }, img: 'assets/case-major3.webp', // рендер 3D-модели (15.11 вечер — холст, ширина и поля как у CS2 CASE, чтобы в витрине кейсы были одного размера; гладкий синий корпус, плоский золотой знак — кубок с лаврами, MAJOR; зашёлки — полированное золото)
     exact: [
+      [PK_TICKET, '', 0.05], // билет пикема Major — 5% (владелец 23.11), шанс не наклоняется; остальное подстраивается под окупаемость 80%
       // дешёвые, до цены кейса (от 100 ₽)
       ['Desert Eagle | Meteorite', 'FN', 0.06], ['Glock-18 | Moonrise', 'WW', 0.06], ['AK-47 | Элитное снаряжение', 'WW', 0.06],
       ['Souvenir USP-S | Check Engine', 'FT', 0.06], ['AWP | Гадюка', 'BS', 0.06], ['StatTrak™ M4A4 | Zubastick', 'FN', 0.06],
@@ -1187,7 +1843,7 @@ function pitySetApply(c, S) {
       c.items = [...new Set(c.items)];
       // цены меняются (синхронизация с Lis-Skins) — таблицу наклоняем (шанс × p^t), чтобы окупаемость осталась c.rtp
       const ps = c.items.map(n => SK[n].p), base = c.items.map(n => c.exactCh[n]);
-      const fx = c.items.map(n => SK[n].c === 'gift'), fm = base.reduce((a, b, i) => a + (fx[i] ? b : 0), 0); // подарок — шанс как задан
+      const fx = c.items.map(n => SK[n].c === 'gift' || !!SK[n].fx), fm = base.reduce((a, b, i) => a + (fx[i] ? b : 0), 0); // подарок — шанс как задан
       const tilt = t => { const w = base.map((b, i) => fx[i] ? 0 : b * ps[i] ** t), s = w.reduce((a, b) => a + b, 0); return w.map((x, i) => fx[i] ? base[i] : x / s * (1 - fm)); };
       // у кейса с гарантом считаем окупаемость вместе с гарантом — иначе он поднял бы её с 80% до ~97%
       const rs = c.items.map(n => c.exactR[n] || SK[n].r);
@@ -1841,9 +2497,12 @@ function caseArt(c, cls = '', badge = '') {
 }
 const ava = (u, cls = '') => {
   if (!u) return '';
-  if (u.ava) return `<span class="ava ${cls}"><img src="${u.ava}" alt=""></span>`;
+  // медаль пикема (раздел ПИКЕМ в начале app.js): значок сверху справа, выходит за рамку; data-u — чтобы дорисовать, когда загрузится список
+  const id = u.id || u.uid || '', pid = u.pid || '', md = typeof pkHasMedal === 'function' && pkHasMedal(u);
+  const du = id || pid ? ` data-u="${esc(id)}|${esc(pid)}"` : '', mc = md ? ' has-md' : '', mi = md ? pkMedalHtml() : '';
+  if (u.ava) return `<span class="ava ${cls}${mc}"${du}><img src="${u.ava}" alt="">${mi}</span>`;
   const h = [...u.name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 120 + 60;
-  return `<span class="ava ${cls}" style="--h:${h}">${esc(u.name[0].toUpperCase())}</span>`;
+  return `<span class="ava ${cls}${mc}" style="--h:${h}"${du}>${esc(u.name[0].toUpperCase())}${mi}</span>`;
 };
 
 /* ---------- header / footer ---------- */
@@ -1854,6 +2513,7 @@ const NAV = [
   // { k: 'tower', h: '/tower', t: 'Башня', i: 'tower', nw: 1 }, // «Башня» отложена — в разработке (код ниже, страница скрыта)
   { k: 'contracts', h: '/contracts', t: 'Контракты', i: 'swap' },
   { k: 'bonus', h: '/bonus', t: 'Бонусы', i: 'gift' },
+  { k: 'pickem', h: '/pickem', t: 'Пикем Major', i: 'trophy', nw: 1 }, // пикем PGL Major Singapore 2026 (раздел ПИКЕМ в начале app.js)
   { k: 'tournaments', h: '/tournaments', t: 'Турниры', i: 'crown' },
   { k: 'top', h: '/top', t: 'Топ игроков', i: 'trophy' },
 ];
@@ -1888,6 +2548,61 @@ function luRankDraw() {
 }
 const UA_DESK = matchMedia('(min-width:1025px)');
 UA_DESK.addEventListener('change', () => renderUser());
+/* ---------- графика: Авто / Высокая / Экономная (владелец 22.11: на слабых ПК сайт тормозит, телефоны греются) ----------
+   Выбор игрока — localStorage rc.gfx ('auto' | 'high' | 'eco'): меню «Настройки главного экрана» → «Графика».
+   Авто: телефон — экономная; компьютер — высокая, пока 3D-агент держит частоту кадров; не держит — экономная на 3 дня (rc.gfxAuto — время).
+   Экономная (html.gfx-low): стекло без живого размытия (тёмная подложка — gfxGlassCss), без живой фактуры шапки,
+   3D — 30 кадров/с, меньше разрешение, простые тени. Класс ставится ещё в index.html — до первой отрисовки. */
+const GFX = {
+  low: false,
+  phone: document.documentElement.classList.contains('phone'),
+  pref() { try { const v = localStorage.getItem('rc.gfx'); return v === 'high' || v === 'eco' ? v : 'auto'; } catch (e) { return 'auto'; } },
+  autoEco() { try { const t = +localStorage.getItem('rc.gfxAuto'); return t > 0 && Date.now() - t < 3 * 864e5; } catch (e) { return false; } },
+  apply() {
+    const p = GFX.pref(); GFX.low = p === 'eco' || (p === 'auto' && (GFX.phone || GFX.autoEco()));
+    document.documentElement.classList.toggle('gfx-low', GFX.low); if (GFX.low) gfxGlassCss(); return GFX.low;
+  },
+  set(p) { try { localStorage.setItem('rc.gfx', p); localStorage.removeItem('rc.gfxAuto'); } catch (e) { /* */ } GFX.reapply(); },
+  slow() { // автопроверка (3D-агент): компьютер не тянет — экономная, только в «Авто»
+    if (GFX.low || GFX.pref() !== 'auto') return;
+    try { localStorage.setItem('rc.gfxAuto', String(Date.now())); } catch (e) { /* */ }
+    GFX.reapply(); toast('Включена экономная графика — так сайт работает плавнее. Вернуть: настройки главного экрана → Графика', 'info');
+  },
+  reapply() { const was = GFX.low; if (GFX.apply() === was) return; hdFx(); if ($('#mnAgent')) mnAgent(); },
+  // 3D: пикселей холста на точку страницы. У телефона страница 1280 точек и уменьшена браузером — лишнее не рисуем
+  dpr(max) { const v = window.visualViewport, s = v && v.scale > 0 && v.scale < 1 ? v.scale : 1; return Math.min((window.devicePixelRatio || 1) * s, max); },
+};
+// экономная графика: живое размытие стекла выключено (style.css, «экономная графика»). Где своя подложка стекла почти прозрачная
+// (держалась на размытии), подкладываем тёмную. Правила строятся сами по style.css — новые стёкла подхватываются без правок
+function gfxGlassCss() {
+  if (gfxGlassCss.done) return; gfxGlassCss.done = 1;
+  const T = 0.74, out = [];
+  const alpha = c => { // прозрачность одного цвета: rgba(), rgb(… / a), hsla(), #rrggbbaa, transparent
+    if (/^transparent$/i.test(c)) return 0;
+    if (c[0] === '#') { const h = c.slice(1); return h.length === 8 ? parseInt(h.slice(6), 16) / 255 : h.length === 4 ? parseInt(h[3], 16) / 15 : 1; }
+    const n = c.replace(/^[a-z]+\(|\)$/gi, '').split(/[\s,/]+/).filter(Boolean); if (n.length < 4) return 1;
+    const a = n[3]; return /%$/.test(a) ? parseFloat(a) / 100 : parseFloat(a);
+  };
+  const avg = s => { const L = s.match(/rgba?\([^)]*\)|hsla?\([^)]*\)|#[0-9a-f]{3,8}\b|\btransparent\b/gi) || []; return L.length ? L.reduce((m, c) => m + alpha(c), 0) / L.length : 0; };
+  const parts = sel => { const L = []; let d = 0, q = '', cur = ''; for (const ch of sel) { // список селекторов → по одному (запятые внутри скобок не режем)
+    if (q) { if (ch === q) q = ''; } else if (ch === '"' || ch === "'") q = ch; else if (ch === '(' || ch === '[') d++; else if (ch === ')' || ch === ']') d--; else if (ch === ',' && !d) { L.push(cur.trim()); cur = ''; continue; }
+    cur += ch; } L.push(cur.trim()); return L.filter(Boolean); };
+  const pre = s => /^html\b/i.test(s) ? s.replace(/^html/i, 'html:where(.gfx-low)') : /^:root\b/.test(s) ? s.replace(/^:root/, ':root:where(.gfx-low)') : ':where(html.gfx-low) ' + s;
+  const walk = (rules, wrap) => { for (const r of rules) {
+    if (r.selectorText && r.style) {
+      const st = r.style, bf = st.getPropertyValue('backdrop-filter') || st.getPropertyValue('-webkit-backdrop-filter'); if (!bf || bf === 'none') continue;
+      const bc = st.getPropertyValue('background-color'), bi = st.getPropertyValue('background-image'); if (/url\(/.test(bi)) continue;
+      const aC = bc ? alpha(bc.trim()) : 0, aI = bi && bi !== 'none' ? Math.min(avg(bi), 0.95) : 0;
+      const fill = Math.max(aC, 1 - (1 - T) / (1 - aI)); if (!(fill > aC + 0.04)) continue;
+      const m = bc && bc.match(/rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/), rgb = m && (m[1] * .3 + m[2] * .59 + m[3] * .11) / 255 < .35 ? `${m[1]},${m[2]},${m[3]}` : '13,16,22';
+      const css = parts(r.selectorText).map(pre).join(',') + `{background-color:rgba(${rgb},${fill.toFixed(2)})}`;
+      out.push(wrap.reduceRight((s, w) => `${w}{${s}}`, css));
+    } else if (r.cssRules && (r.media || r.conditionText)) walk(r.cssRules, wrap.concat(r.media ? '@media ' + r.media.mediaText : '@supports ' + r.conditionText));
+  } };
+  for (const sh of document.styleSheets) { let R; try { R = sh.cssRules; } catch (e) { continue; } if (R) walk(R, []); }
+  const el = document.createElement('style'); el.id = 'gfxGlass'; el.textContent = out.join('\n'); document.head.appendChild(el);
+}
+GFX.apply(); window.rcGFX = GFX; // для проверки из браузера
 // плоский белый значок Steam (для кнопки входа в стекле)
 const STEAM_LOGO = '<svg class="steam-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>';
 /* ---------- живая фактура шапки и блока профиля (ПК): серые видео из CS2 — крестики premier_gain в шапке, карта linemap в профиле.
@@ -1926,9 +2641,9 @@ function texFx(host, src, o) {
     if (!cur) cur = Float32Array.from(tgt);
   };
   const tick = now => {
-    if (!cv.isConnected) { v.pause(); v.innerHTML = ''; v.load(); return; } // блок перерисовали — старый холст больше не нужен
+    if (!cv.isConnected || GFX.low) { v.pause(); v.innerHTML = ''; v.load(); cv.remove(); return; } // блок перерисовали или включили экономную графику — холст не нужен
     requestAnimationFrame(tick);
-    if (v.readyState < 2 || !host.offsetWidth || now - prev < 15) return; // не чаще 60 раз в секунду
+    if (v.readyState < 2 || !host.offsetWidth || now - prev < 31) return; // не чаще 30 раз в секунду (22.11: фактура медленная — на глаз как 60, процессору вдвое легче)
     const dt = prev ? Math.min(100, now - prev) : 16; prev = now;
     const w = Math.max(1, Math.round(host.offsetWidth * o.q)), h = Math.max(1, Math.round(host.offsetHeight * o.q));
     if (w !== W || h !== H) { W = cv.width = tmp.width = w; H = cv.height = tmp.height = h; tgt = new Float32Array(W * H); cur = null; im = g.createImageData(W, H); last = -1; }
@@ -1943,7 +2658,7 @@ function texFx(host, src, o) {
   };
   v.play().then(() => { v.playbackRate = o.rate; requestAnimationFrame(tick); }, () => cv.remove());
 }
-const hdFx = () => { if (UA_DESK.matches && !matchMedia('(prefers-reduced-motion: reduce)').matches) TEX_FX.forEach(([s, src, o]) => texFx($(s), src, o)); };
+const hdFx = () => { if (UA_DESK.matches && !GFX.low && !matchMedia('(prefers-reduced-motion: reduce)').matches) TEX_FX.forEach(([s, src, o]) => texFx($(s), src, o)); };
 function renderUser() {
   setTimeout(() => { if (typeof supAdmBadge === 'function' && st.user && st.user.admin) supAdmBadge(); });
   setTimeout(hdFx); // живая фактура шапки и блока профиля
@@ -2185,19 +2900,8 @@ function liveMine(d) {
 }
 
 // «золотая пыль» поверх фона удалена вместе со старым фоном (владелец 21.11); вспышка на крупный дроп — пустышка
-let fxBurst = () => {};
-function burst(n = 70) {
-  fxBurst(n);
-  const box = document.createElement('div'); box.className = 'burst';
-  const cols = ['#f5c76b', '#ffe7a3', '#ffffff', '#a78bfa', '#d6912c'];
-  for (let i = 0; i < n; i++) {
-    const l = document.createElement('i');
-    l.style.cssText = `--x:${rand(0, 100)}vw;--dx:${rand(-180, 180)}px;--r:${rand(-900, 900)}deg;--d:${rand(2.4, 4.6)}s;--dl:${rand(0, .6)}s;--s:${rand(.5, 1.2)};--c:${pick(cols)}`;
-    box.appendChild(l);
-  }
-  document.body.appendChild(box);
-  setTimeout(() => box.remove(), 5800);
-}
+// конфетти убраны со всего сайта (владелец 22.11: «убрать эти тупые конфетти») — вызовы burst() остались, звуки и сообщения на месте
+function burst() {}
 
 /* ---------- page timers ---------- */
 let timers = [];
@@ -2307,7 +3011,7 @@ async function loadCaseCfg() {
   const nw = data.find(r => r.k === 'news'), nwWas = JSON.stringify(NEWS); // новости главного экрана (вкладка «Новости» в админке)
   NEWS = nw && Array.isArray(nw.v) ? nw.v : null;
   try { if (NEWS) localStorage.setItem('rc.news', JSON.stringify(NEWS)); else localStorage.removeItem('rc.news'); } catch (e) { /* */ }
-  if (JSON.stringify(NEWS) !== nwWas && $('#nwCol')) { $('#nwCol').innerHTML = newsCol(); nwFeed(); nwDropSync(); }
+  if (JSON.stringify(NEWS) !== nwWas && $('#nwCol')) { $('#nwCol').innerHTML = newsCol(); nwFeed(); nwPromos(); nwDropSync(); nwVids(); }
   const an = data.find(r => r.k === 'announce'); ANN = an && an.v && typeof an.v === 'object' ? an.v : null; annMaybe(); // объявление при входе (вкладка «Объявление»)
   const tc = data.find(r => r.k === 'tower'); if (tc && tc.v) { if (+tc.v.rtp >= .3 && +tc.v.rtp <= .98) TOWER.rtp = +tc.v.rtp; TOWER.off = !!tc.v.off; if (Array.isArray(tc.v.top) && tc.v.top.length === 3) TOWER.top = tc.v.top.map(Number); if ($('#twTower') && !tw.game) drawTower(); }
   const sk = data.find(r => r.k === 'skins'); if (sk && sk.v && sk.v.hold != null) SK_HOLD = Math.max(0, +sk.v.hold || 0);
@@ -2418,9 +3122,14 @@ const NEWS_DEF = [
   // верхняя — падение кейсов BLAST → MAJOR → «Всемирная элита» (владелец 21.11; видео снято со сцены сайта: tools/news-drop.mjs + news-drop-encode.cjs).
   // новый id «drop»: старая верхняя новость в site_cfg 'news' лежит под id n1 и сюда больше не подмешивается
   { id: 'drop', kind: 'top', look: 'drop', tag: 'Ивентовые кейсы', note: '', title: 'Реальный гарант', sub: 'уже ждёт тебя', img: 'assets/news-drop.webp', video: 'assets/news-drop.webm', video2: 'assets/news-drop.mp4', link: '#/cases' },
-  { id: 'rr', kind: 'promo', kicker: 'Новый режим', title: 'Русская рулетка', sub: 'Пять игроков. Один револьвер. Выживет один.', img: 'assets/news-roulette.webp', link: '#/krot', look: 'dark' },   // #/krot — сразу поиск игры (владелец 21.11)
-  { id: 'n3', kind: 'pass', title: 'Собери сам', sub: 'Собери свой кейс из любых скинов — цена и шансы считаются сразу.',
-    text: 'Выбери скины, задай шансы — сайт сам посчитает цену кейса. Здесь будет полный текст новости.', img: 'assets/case-build.webp', link: '#/build', btn: 'Собрать кейс' },
+  { id: 'rr', kind: 'promo', kicker: 'Новый режим', title: 'Русская рулетка', sub: 'Пять игроков. Один револьвер. Выживет один.', img: 'assets/news-roulette.webp', link: '#/roulette', look: 'dark',
+    // вторая новость в той же карточке — листаются сами (7 с) и точками (владелец 23.11): пикем Major, картинка — blender-coin/pickem_news.py
+    more: [{ kicker: 'Новый ивент', title: 'PICK’EM MAJOR', sub: 'Угадывай исходы Major — забирай скины', img: 'assets/news-pickem.webp', link: '#/pickem' }] },   // #/krot — сразу поиск игры (владелец 21.11)
+  // третья — листалка промокодов (владелец 22.11, как нижняя «Новое и популярное»): видео 640×396 из promo-banners (site-welcome / site-corner) под окно слайда,
+  // каждое играет до конца и сменяется следующим (слайд может быть и картинкой — img без video, смена через dur с); нажатие — профиль, код уже в поле «Купон» (data-cpn). Новый id «promos»: старая «Собери сам» (id n3) не подмешивается
+  { id: 'promos', kind: 'promos', tag: 'Промокоды', slides: [
+    { code: 'WELCOME', video: 'assets/news-welcome.webm?v=4', img: 'assets/news-welcome.webp?v=4', dur: 8, link: '#/profile' },     // +50 на баланс
+    { code: 'RUSH35', video: 'assets/news-rush35.webm?v=4', img: 'assets/news-rush35.webp?v=4', dur: 15, link: '#/profile' } ] }, // +35% к пополнению
   { id: 'feed', kind: 'feed', tag: 'Новое и популярное', more: 'Показать все…' },
 ];
 let NEWS = null; try { NEWS = JSON.parse(localStorage.getItem('rc.news') || 'null'); } catch (e) { /* */ }
@@ -2431,17 +3140,32 @@ function newsMedia(x, cls = 'nw-bg') {
   if (x.video) return `<video class="${cls}" autoplay muted loop playsinline preload="auto"${x.img ? ` poster="${esc(x.img)}"` : ''}><source src="${esc(x.video)}" type="${vType(x.video)}">${x.video2 ? `<source src="${esc(x.video2)}" type="${vType(x.video2)}">` : ''}</video>`;
   return x.img ? `<img class="${cls}" src="${esc(x.img)}" alt="" decoding="async">` : '';
 }
+// нажали слайд промокода — запомнить код для поля «Купон» в профиле (sessionStorage переживает и вход через Steam в этой же вкладке)
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('[data-cpn]'); if (a) try { sessionStorage.setItem('rc.cpn', a.dataset.cpn); } catch (er) { /* */ } }, true);
 const NW_ARR = d => `<svg viewBox="0 0 10 12" aria-hidden="true"><path d="${d < 0 ? 'M9 1 2 6l7 5z' : 'M1 1l7 5-7 5z'}" fill="currentColor"/></svg>`;
 function newsCard(x) {
   if (x.off) return '';
   const lk = (x.link || '').replace(/^https?:\/\/(www\.)?rush-case\.online\/?(?=#|$)/, '') || (x.link && x.link.indexOf(location.origin + '/#') === 0 ? x.link.slice(location.origin.length + 1) : x.link || ''), href = lk ? `" href="${esc(lk)}${/^https?:/.test(lk) ? '" target="_blank" rel="noopener' : ''}` : '', sub = x.sub ? `<span class="nw-s">${esc(x.sub)}</span>` : '';   // без ссылки — не нажимается
   if (x.kind === 'top') return `<a class="nw-c nw-top${x.look === 'drop' ? ' nw-drop' : ''}${href}">${newsMedia(x)}<span class="nw-hd"><b>${esc(x.tag || '')}</b>${x.note ? `<i>${esc(x.note)}</i>` : ''}</span><span class="nw-tx"><b class="nw-t">${esc(x.title || '')}</b>${sub}</span></a>`;
+  if (x.kind === 'promo' && x.more && x.more.length) {   // несколько новостей в одной карточке — листаются (nwRot)
+    const S = [x, ...x.more], L = s => (s.link || '').replace(/^https?:\/\/(www\.)?rush-case\.online\/?(?=#|$)/, '');
+    return `<div class="nw-c nw-promo nw-rot${x.look === 'dark' ? ' nw-dark' : ''}">${S.map((s, i) => `<a class="nw-rs${i ? '' : ' on'}" href="${esc(L(s) || '#/')}">${newsMedia(s)}<span class="nw-band">${s.kicker ? `<i class="nw-k">${esc(s.kicker)}</i>` : ''}<b class="nw-t">${esc(s.title || '')}</b>${s.sub ? `<span class="nw-s">${esc(s.sub)}</span>` : ''}</span></a>`).join('')}<span class="nw-rd">${S.map((s, i) => `<i class="${i ? '' : 'on'}" data-i="${i}"></i>`).join('')}</span></div>`;
+  }
   if (x.kind === 'promo') return `<a class="nw-c nw-promo${x.look === 'dark' ? ' nw-dark' : ''}${href}">${newsMedia(x)}<span class="nw-band">${x.kicker ? `<i class="nw-k">${esc(x.kicker)}</i>` : ''}<b class="nw-t">${esc(x.title || '')}</b>${sub}</span></a>`;
+  if (x.kind === 'promos') { const S = x.slides || []; return `<div class="nw-c nw-feed nw-promos"><span class="nw-hd"><b>${esc(x.tag || '')}</b></span>
+    <div class="nw-fs" id="nwPs">${S.map((s, i) => `<a class="nw-ps${i ? '' : ' on'}" href="${esc(s.link || '#/profile')}" data-cpn="${esc(s.code)}" data-dur="${+s.dur || 8}" aria-label="Промокод ${esc(s.code)}">${s.video ? `<video muted playsinline preload="${i ? 'metadata' : 'auto'}"${s.img ? ` poster="${esc(s.img)}"` : ''}><source src="${esc(s.video)}" type="${vType(s.video)}"></video>` : `<img src="${esc(s.img)}" alt="Промокод ${esc(s.code)}" decoding="async">`}</a>`).join('')}</div>
+    <div class="nw-pg"><button data-pd="-1" aria-label="Назад">${NW_ARR(-1)}</button><span class="nw-dots" id="nwPDots">${S.map((s, i) => `<i class="${i ? '' : 'on'}" data-i="${i}"></i>`).join('')}</span><button data-pd="1" aria-label="Вперёд">${NW_ARR(1)}</button></div></div>`; }
   if (x.kind === 'pass') return `<a class="nw-c nw-pass${href}"><i class="nw-rays"></i>${newsMedia(x)}<span class="nw-tx"><b class="nw-t">${esc(x.title || '')}</b>${sub}</span></a>`;
   return `<div class="nw-c nw-feed"><span class="nw-hd"><b>${esc(x.tag || '')}</b><a href="#/cases">${esc(x.more || 'Показать все…')}</a></span>
     <div class="nw-fs" id="nwFeed"></div><div class="nw-pg"><button data-d="-1" aria-label="Назад">${NW_ARR(-1)}</button><span id="nwDots"></span><button data-d="1" aria-label="Вперёд">${NW_ARR(1)}</button></div></div>`;
 }
 const newsCol = () => newsList().map(newsCard).join('');
+// видео-фоны новостей (autoplay) играют, только пока видны на экране (22.11, оптимизация: не декодировать невидимое)
+const NW_IO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+  const v = e.target; if (!v.isConnected) return NW_IO.unobserve(v);
+  if (e.isIntersecting) { const p = v.play(); if (p) p.catch(() => {}); } else v.pause();
+})) : null;
+function nwVids() { if (NW_IO) $$('#nwCol video[autoplay]').forEach(v => NW_IO.observe(v)); }
 // верхняя новость «падение кейсов» (владелец 21.11): в момент удара кейса о пол текст вздрагивает, золотая строка вспыхивает.
 // Удары в видео assets/news-drop.* — кадр 13 каждого падения: 0,43 / 3,53 / 6,63 с (склейка — tools/news-drop-encode.cjs)
 const NW_HITS = [0.43, 3.53, 6.63];
@@ -2461,7 +3185,7 @@ function nwDropSync() {
 function pageMain() {
   // справа от первой новости — значок «?»: при наведении (или нажатии) стеклянная подложка с реквизитами продавца (подвала на главной нет);
   // в самом низу — мелкая приписка про Valve
-  return `<section class="mn"><div class="nw-col" id="nwCol">${newsCol()}</div><div class="mn-lamps" id="mnLamps" aria-hidden="true"><i class="mnl mnl-a"><b class="mnl-d"></b><b class="mnl-g"></b></i><i class="mnl mnl-b"><b class="mnl-d"></b><b class="mnl-g"></b></i></div><div class="mn-agent" id="mnAgent" aria-hidden="true"></div><a class="mni" id="mnInvite" href="#/invite"><i>${INVITE_SVG}</i><span>Пригласить друзей</span></a><div class="mnk" id="mnKrot"><i class="ix-tag ix-new mnk-new">New</i><img src="${MNA.dir}rr-logo.webp?v=${MNA.v}" alt="Русская рулетка — RUSH CASE" decoding="async"><a class="mnk-go" href="#/krot">${krotOpen() ? 'Играть' : 'Скоро'}</a>${krotOpen() ? '<div class="mnk-fly"><div class="mnk-fbox" role="menu"><button class="mnk-fi mnk-qp" type="button" role="menuitem">Быстрая игра</button><button class="mnk-fi mnk-lb" type="button" role="menuitem">Лобби</button><a class="mnk-fi" href="#/rrtop" role="menuitem">Рейтинг</a></div></div>' : ''}</div><div class="mnr" id="mnRank" hidden></div>
+  return `<section class="mn"><div class="nw-col" id="nwCol">${newsCol()}</div><div class="mn-lamps" id="mnLamps" aria-hidden="true"><i class="mnl mnl-a"><b class="mnl-d"></b><b class="mnl-g"></b></i><i class="mnl mnl-b"><b class="mnl-d"></b><b class="mnl-g"></b></i></div><div class="mn-agent" id="mnAgent" aria-hidden="true"></div><a class="mni" id="mnInvite" href="#/invite"><i>${INVITE_SVG}</i><span>Пригласить друзей</span></a><div class="mnk" id="mnKrot"><i class="ix-tag ix-new mnk-new">New</i><img src="${MNA.dir}rr-logo.webp?v=${MNA.v}" alt="Русская рулетка — RUSH CASE" decoding="async"><a class="mnk-go" href="#/roulette">${krotOpen() ? 'Играть' : 'Скоро'}</a>${krotOpen() ? '<div class="mnk-fly"><div class="mnk-fbox" role="menu"><button class="mnk-fi mnk-qp" type="button" role="menuitem">Быстрая игра</button><button class="mnk-fi mnk-lb" type="button" role="menuitem">Лобби</button><a class="mnk-fi" href="#/rrtop" role="menuitem">Рейтинг</a></div></div>' : ''}</div><div class="mnr" id="mnRank" hidden></div>
     <div class="mn-info"><button class="mn-q" id="mnQ" aria-label="Реквизиты продавца" aria-expanded="false"><i></i></button>
       <div class="mn-req" role="tooltip"><small>Продавец</small><b>${LEGAL.name}</b><span>ИНН ${LEGAL.inn}</span><span>ОГРНИП ${LEGAL.ogrnip}</span>
         <span>E-mail: <a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a></span>
@@ -2485,6 +3209,34 @@ function nwFeed() {
   $$('.nw-pg [data-d]').forEach(b => b.onclick = () => user(nwI + +b.dataset.d));
   $$('i', dots).forEach(d => d.onclick = () => user(+d.dataset.i));
 }
+// листалка промокодов: картинка — смена через data-dur с; видео играет с начала, по концу (ended) — следующее (запас — data-dur + 1 с)
+let nwPI = 0, nwPT = 0;   // nwPT — один таймер на всю страницу
+let nwRI = 0, nwRT = 0;   // листалка новостей в карточке «Рулетка ⇄ Пикем»
+function nwRot() {
+  const box = $('.nw-rot'); if (!box || box.dataset.ok) return; box.dataset.ok = '1';
+  const sl = $$('.nw-rs', box), dots = $$('.nw-rd i', box);
+  const show = i => { nwRI = ((i % sl.length) + sl.length) % sl.length; sl.forEach((s, j) => s.classList.toggle('on', j === nwRI)); dots.forEach((d, j) => d.classList.toggle('on', j === nwRI));
+    clearTimeout(nwRT); nwRT = setTimeout(() => { if (box.isConnected) show(nwRI + 1); }, 7000); };
+  dots.forEach((d, j) => d.onclick = e => { e.preventDefault(); e.stopPropagation(); show(j); });
+  show(nwRI);
+}
+function nwPromos() {
+  nwRot();
+  const box = $('#nwPs'), dots = $('#nwPDots'); if (!box || !dots) return;
+  const sl = $$('.nw-ps', box); if (!sl.length || box.dataset.ok) return;   // повторный вызов на той же карточке — не запускать второй раз
+  box.dataset.ok = '1';
+  const show = i => {
+    nwPI = ((i % sl.length) + sl.length) % sl.length;
+    sl.forEach((a, j) => { const on = j === nwPI, v = $('video', a); a.classList.toggle('on', on); if (!v) return;
+      if (on) { try { v.currentTime = 0; } catch (e) { /* */ } const p = v.play(); if (p) p.catch(() => {}); } else v.pause(); });
+    $$('i', dots).forEach((d, j) => d.classList.toggle('on', j === nwPI));
+    clearTimeout(nwPT); nwPT = setTimeout(() => { if (box.isConnected) show(nwPI + 1); }, (+sl[nwPI].dataset.dur + ($('video', sl[nwPI]) ? 1 : 0)) * 1000);
+  };
+  sl.forEach((a, j) => { const v = $('video', a); if (v) v.addEventListener('ended', () => { if (j === nwPI && box.isConnected) show(nwPI + 1); }); });
+  $$('[data-pd]', box.parentElement).forEach(b => b.onclick = () => show(nwPI + +b.dataset.pd));
+  $$('i', dots).forEach(d => d.onclick = () => show(+d.dataset.i));
+  show(nwPI);
+}
 const INVITE_SVG = '<svg viewBox="0 0 15 14" aria-hidden="true"><path d="M0.817197 5.34773H5.9052V0.0677261H9.2972V5.34773H14.3852V8.38773H9.2972V13.6677H5.9052V8.38773H0.817197V5.34773Z" fill="currentColor"/></svg>'; // «Оформление сайта/ИНВАЙТ.svg»
 const MNK_SND = 'assets/main/play.mp3?v=1'; // звук кнопки «Играть» в карточке КРОТ (cs2.mp3 владельца); громкость 0,2 — владелец 12.11: «намного тише»
 // звания «Русской рулетки» за очки за всё время (владелец 21.11): значки assets/rr/ranks (генератор tools/rr/ranks.js), с 780 — высшее
@@ -2504,7 +3256,7 @@ async function mnRank() {   // очки за всё время — сумма rr
   mnRankDraw((data || []).reduce((s, r) => s + (r.pts || 0), 0));
 }
 function mountMain() {
-  nwFeed(); mnCfgUi(); mnRank(); nwDropSync();
+  nwFeed(); nwPromos(); mnCfgUi(); mnRank(); nwDropSync(); nwVids();
   Snd.preloadSet({ k: MNK_SND }); const kgo = $('.mnk-go'); if (kgo) kgo.addEventListener('click', () => Snd.playCtl(MNK_SND, .2).then(t => { if (!t) Snd.file(MNK_SND, .2); })); // если звук ещё не скачался — обычным плеером (при выключенном звуке молчит)
   mnLampsPos(); later(mnLampsPos, 700); if (!mnLampsPos.on) { mnLampsPos.on = 1; addEventListener('resize', mnLampsPos); $('#app').addEventListener('animationend', e => { if (e.target.id === 'app') mnLampsPos(); }); } // второй раз — после «въезда» страницы
   later(() => (window.requestIdleCallback || (f => f()))(mnAgent, { timeout: 1200 }), 300); // 3D-агент — после показа страницы
@@ -2519,14 +3271,16 @@ function mountMain() {
    висит на кости wpn (её двигают сами клипы). Первый показ во вкладке — выход (walkup), дальше idle по кругу и раз в 6–14 с
    случайное движение. Зажал мышь на агенте — поворот, отпустил — плавно назад. Нажал без поворота — брейк-данс один раз
    (assets/main/breakdance.glb — Mixamo «Breakdance Freeze Var 2», перенесён на скелет агента; AWP на время танца прячется).
-   Телефон / нет WebGL — картинка agent.webp. */
-const MNA = { v: 3, dir: 'assets/main/', s: null, seen: false, gl: null,
+   Нет WebGL или устройство не тянет даже экономную графику (rc.gfxPic, 3 дня) — картинка agent.webp.
+   22.11: телефон и экономная графика — тот же живой агент, но 30 кадров/с, меньше разрешение, простые тени (GFX).
+   Модели сжаты meshopt (tools/main-models.mjs) — загрузчику нужен MeshoptDecoder. */
+const MNA = { v: 4, dir: 'assets/main/', s: null, seen: false, gl: null,
   moves: [['weightshift', 3], ['lookaround', 3], ['lookback', 2], ['lookback02', 2], ['lookbatgun', 1]] };
 window.rcMNA = MNA; // для проверки из браузера
 const mnaStop = () => { if (MNA.s) { MNA.s.kill(); MNA.s = null; } };
 function mnaLoad() { // модели держим в памяти вкладки (без видеокарты): при возврате на главную не качаем заново
-  if (!MNA.gl) MNA.gl = c2Lib().then(([THREE, { GLTFLoader }]) => {
-    MNA.ld = u => new Promise((ok, bad) => new GLTFLoader().load(MNA.dir + u + '?v=' + MNA.v, ok, undefined, bad));
+  if (!MNA.gl) MNA.gl = Promise.all([c2Lib(), import('three/addons/libs/meshopt_decoder.module.js')]).then(([[THREE, { GLTFLoader }], { MeshoptDecoder }]) => {
+    MNA.ld = u => new Promise((ok, bad) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(MNA.dir + u + '?v=' + MNA.v, ok, undefined, bad));
     return Promise.all([MNA.ld('agent.glb'), MNA.ld('breakdance.glb').catch(() => null)]); // без танца агент всё равно показывается
   }).catch(e => { MNA.gl = null; throw e; });
   const k = mnWpnKey(); MNA.wg = MNA.wg || {}; // оружие — по выбору игрока (меню над поддержкой), каждое качаем один раз
@@ -2553,7 +3307,7 @@ function mnaWind(THREE, scene, camera, tex) {
   for (let v = 0; v < V; v++) {
     const t = tex.clone(); t.repeat.set(0.25, 0.5); t.offset.set((v % 4) * 0.25, v < 4 ? 0.5 : 0); t.needsUpdate = true;
     const mat = new THREE.MeshStandardMaterial({ map: t, color: new THREE.Color(1.4, 1.25, 1.1), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, metalness: 0 });
-    const mesh = new THREE.InstancedMesh(geo, mat, CAP); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.castShadow = true; mesh.frustumCulled = false;
+    const mesh = new THREE.InstancedMesh(geo, mat, CAP); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.castShadow = !GFX.low; // экономная: листья без теней (8 проходов тени меньше) mesh.frustumCulled = false;
     mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: t, alphaTest: 0.5 });
     scene.add(mesh); meshes.push(mesh); trash.push(t, mat, mesh.customDepthMaterial);
   }
@@ -2637,6 +3391,7 @@ function mnCfg() { let c = {}; try { c = JSON.parse(localStorage.getItem('rc.mai
 function mnCfgSet(k, v) { const c = mnCfg(); c[k] = v; try { localStorage.setItem('rc.mainCfg', JSON.stringify(c)); } catch (e) { /* */ } return c; }
 const mnWpnKey = () => mnCfg().wpn;
 function mnBgApply() { const b = MN_BG.find(x => x.id === mnCfg().bg) || MN_BG[0]; document.body.style.setProperty("--mn-bg", `url("${new URL(b.img, location.href).href}")`); document.body.classList.toggle('mn-alt', b.id !== 'ancient'); }
+const GFX_N = { auto: 'Авто', high: 'Высокая', eco: 'Экономная' }; // меню «Графика» (GFX)
 const MN_CFG_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>';
 function mnCfgUi() {
   mnBgApply();
@@ -2648,9 +3403,14 @@ function mnCfgUi() {
     const opt = (k, v, n) => `<button class="mm-i${c[k] === v ? ' on' : ''}" data-k="${k}" data-x="${v}">${esc(n)}${c[k] === v ? '<b>✓</b>' : ''}</button>`;
     menu.innerHTML = view === 'bg' ? back('Фон главного меню') + '<div class="mm-list">' + MN_BG.map(b => opt('bg', b.id, b.n)).join('') + '</div>'
       : view === 'wpn' ? back('Оружие') + Object.entries(MN_WPN).map(([id, w]) => opt('wpn', id, w.n)).join('')
+      : view === 'gfx' ? back('Графика') + Object.entries(GFX_N).map(([p, n]) => { const on = GFX.pref() === p;
+          return `<button class="mm-i${on ? ' on' : ''}" data-g="${p}">${n}${p === 'auto' && on ? `<small>сейчас ${GFX.low ? 'экономная' : 'высокая'}</small>` : ''}${on ? '<b>✓</b>' : ''}</button>`; }).join('')
+          + '<p class="mm-note">Экономная — без живого размытия стекла, 3D плавнее на слабых компьютерах и меньше греет телефон</p>'
       : `<button class="mm-i" data-v="bg">Изменить фон главного меню</button><button class="mm-i" disabled>Сменить оружие<small>скоро</small></button><hr>
-         <button class="mm-i" disabled>Сменить агента<small>скоро</small></button>`;
+         <button class="mm-i" disabled>Сменить агента<small>скоро</small></button><hr>
+         <button class="mm-i" data-v="gfx">Графика<small>${GFX_N[GFX.pref()]}</small></button>`;
     $$('[data-v]', menu).forEach(b => b.onclick = e => { e.stopPropagation(); draw(b.dataset.v); });
+    $$('[data-g]', menu).forEach(b => b.onclick = e => { e.stopPropagation(); GFX.set(b.dataset.g); draw('gfx'); });
     $$('[data-k]', menu).forEach(b => b.onclick = e => {
       e.stopPropagation(); const { k, x } = b.dataset; if (mnCfg()[k] === x) return;
       const sc = $('.mm-list', menu); const top = sc ? sc.scrollTop : 0; mnCfgSet(k, x); draw(view); const sc2 = $('.mm-list', menu); if (sc2) sc2.scrollTop = top;
@@ -2670,21 +3430,23 @@ function mnAgent() {
     const im = $('img', host); im.onload = () => host.classList.add('on'); im.onerror = () => im.remove();
   };
   const hasGL = (() => { try { const g = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl'); const x = g && g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return !!g; } catch (e) { return false; } })();
-  if (document.documentElement.classList.contains('phone') || !hasGL) return pic(); // без WebGL модели не качаем; узкое окно (до 1024 px) — агент спрятан стилями, отрисовка стоит
+  let weak = false; try { const t = +localStorage.getItem('rc.gfxPic'); weak = t > 0 && Date.now() - t < 3 * 864e5 && GFX.pref() !== 'high'; } catch (e) { /* */ }
+  if (!hasGL || weak) return pic(); // без WebGL (или слишком слабое устройство) модели не качаем; узкое окно (до 1024 px) — агент спрятан стилями, отрисовка стоит
+  const low = GFX.low, FPS = low ? 30 : 60; // экономная: 30 кадров/с, разрешение до 1,25, тень 1024 без смягчения, листья без теней
   const S = MNA.s = { alive: true, kill: () => { S.alive = false; } };
   Promise.all([c2Lib(), import('three/addons/environments/RoomEnvironment.js'), mnaLoad()]).then(([[THREE], { RoomEnvironment }, [ag, wp, bd]]) => {
     if (!S.alive || !host.isConnected) return;
     const canvas = document.createElement('canvas');
     let renderer; try { renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' }); } catch (e) { return pic(); }
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setClearColor(0x000000, 0);
+    renderer.setPixelRatio(GFX.dpr(low ? 1.25 : 2)); renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.8;
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = low ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(26, 1, 0.1, 40);
     const pm = new THREE.PMREMGenerator(renderer); const envRT = pm.fromScene(new RoomEnvironment(), 0.04); scene.environment = envRT.texture; scene.environmentIntensity = 0.2;
     // свет под фон (Ancient в сумерках): небо холодное, земля тёплая, сверху слева — лунный ключ с тенью, справа сзади — лампы хижины
     scene.add(new THREE.HemisphereLight(0x7f95b8, 0x3a3226, 0.8));
     const key = new THREE.DirectionalLight(0xc0d0f4, 1.3); key.position.set(-2.2, 4.2, 2.6); key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 4; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
+    key.shadow.mapSize.setScalar(low ? 1024 : 2048); key.shadow.radius = 4; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
     Object.assign(key.shadow.camera, { left: -1.4, right: 1.4, top: 2.4, bottom: -0.4, near: 0.5, far: 12 }); scene.add(key);
     const RIM = 2.2, rim = new THREE.DirectionalLight(0xffb36b, RIM), lampB = $('.mnl-b'); rim.position.set(3, 2.2, -2.2); scene.add(rim);
     const fill = new THREE.DirectionalLight(0xffffff, 0.18); fill.position.set(0.5, 1.2, 4); scene.add(fill);
@@ -2778,11 +3540,23 @@ function mnAgent() {
     hit.addEventListener('pointerup', up); hit.addEventListener('pointercancel', up);
     host.append(canvas, hit); fit();
     const ro = new ResizeObserver(fit); ro.observe(host); ro.observe(document.documentElement);
-    let last = performance.now(); S.frames = 0;
+    let last = performance.now(), prev = last, acc = 0, m0 = 0, mF = 0; S.frames = 0;
+    const upright = GFX.phone && matchMedia('(orientation: portrait)');
+    // не чаще FPS кадров/с: раньше рисовали каждый кадр экрана — на мониторах 120–144 Гц вдвое-втрое больше работы видеокарте.
+    // Автопроверка: с 3-й секунды 5 с считаем кадры. Высокая в «Авто» < 36 к/с → экономная (GFX.slow); экономная < 12 → картинка на 3 дня
+    const measure = now => {
+      if (!m0) { if (t > 3) { m0 = now; mF = S.frames; } return; }
+      if (m0 < 0 || now - m0 < 5000) return;
+      const fps = (S.frames - mF) * 1000 / (now - m0); m0 = -1; S.fps = +fps.toFixed(1);
+      if (!low && fps < 36) { GFX.slow(); return true; }
+      if (low && fps < 12 && GFX.pref() !== 'high') { try { localStorage.setItem('rc.gfxPic', String(Date.now())); } catch (e) { /* */ } S.kill(); MNA.s = null; pic(); return true; }
+    };
     const loop = now => {
       if (!S.alive) return; if (!host.isConnected) return S.kill(); // ушли с главной — освобождаем видеокарту
-      if (!host.offsetWidth) { last = now; return; } // спрятан (узкое окно) — не рисуем
-      const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now; t += dt; S.frames++; // метка кадра бывает чуть раньше запуска: без max(0) разовое движение «кончается» сразу
+      if (!host.offsetWidth || (upright && upright.matches)) { last = prev = now; if (m0 > 0) m0 = 0; return; } // спрятан (узкое окно) или телефон стоит вертикально (поверх экран «Поверните телефон») — не рисуем
+      acc += now - prev; prev = now; if (acc < 1000 / FPS - 2) return; acc = Math.max(0, Math.min(acc - 1000 / FPS, 1000 / FPS));
+      const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now; t += dt; S.frames++; // метка кадра бывает чуть раньше запуска: без max(0) разовое движение «кончается» сразу
+      if (measure(now)) return;
       if (!calm && cur === idle && t >= nextAt) pickMove();
       if (gunAt && t >= gunAt) { gunAt = 0; gun.visible = true; }
       if (!drag) { yaw += vYaw; vYaw *= 0.86; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw)); if (dirty && Math.abs(vYaw) < 4e-4) saveYaw(); } // отпустил — чуть докручивается по инерции и остаётся
@@ -2790,7 +3564,7 @@ function mnAgent() {
       if (lampB) { const fl = parseFloat(getComputedStyle(lampB).getPropertyValue('--f')); rim.intensity = RIM * (0.25 + 0.75 * (isNaN(fl) ? 1 : fl)); }
       pivot.rotation.y = yaw; mixer.update(dt); renderer.render(scene, camera); placeCard();
     };
-    const vis = () => { if (!S.alive) return; if (document.hidden) renderer.setAnimationLoop(null); else { last = performance.now(); renderer.setAnimationLoop(loop); } };
+    const vis = () => { if (!S.alive) return; if (document.hidden) renderer.setAnimationLoop(null); else { last = prev = performance.now(); acc = 0; if (m0 > 0) m0 = 0; renderer.setAnimationLoop(loop); } }; // вкладку прятали — проверку частоты начинаем заново
     document.addEventListener('visibilitychange', vis); vis();
     requestAnimationFrame(() => host.classList.add('on'));
     S.cur = () => cur.getClip().name; S.act = () => ({ clip: cur.getClip().name, time: +cur.time.toFixed(2), w: +cur.getEffectiveWeight().toFixed(2), run: cur.isRunning(), gun: gun.visible, dance: !!dance }); S.card = () => kLast; S.wind = () => wind; S.yaw = () => yaw; S.renderer = renderer;
@@ -3101,7 +3875,9 @@ const krotOpen = () => true;   // «Русская рулетка» открыт
 function pageKrot() {
   if (!krotOpen()) return `<section class="krp"><div class="krp-box"><img class="krp-logo" src="${MNA.dir}krot-logo.webp?v=${MNA.v}" alt="Режим КРОТ — RUSH CASE">
     <h1 class="krp-h">Режим «Крот» — скоро</h1><p class="krp-t">Новый режим почти готов: доводим и проверяем. Откроем совсем скоро — следите за новостями на главной.</p><a class="krp-go" href="#/">На главную</a></div></section>`;
-  return `<section class="kr" id="kr"><p class="kr-boot"><i class="kr-spin"></i>Загружаем режим «КРОТ»…</p></section>`;
+  // заставка, пока грузится js/krot.js: кадр комнаты на весь экран — тот же, с которого начнётся экран загрузки (владелец 22.11: без старых экранов)
+  const n = 1 + Math.floor(Math.random() * 8);
+  return `<section class="kr" id="kr" data-ld="${n}"><p class="kr-boot" style="background-image:url(assets/rr/load/${n}.webp?v=2)" role="img" aria-label="Загрузка режима «Русская рулетка»"></p></section>`;
 }
 let krotLib = null;
 function krotLoad() {
@@ -3127,7 +3903,7 @@ document.addEventListener('click', e => {
 function mountKrot(arg) {
   const el = $('#kr'); if (!el || !krotOpen()) return;
   krotLoad().then(() => { if (el.isConnected && window.KROT) { window.KROT.mmInit(krotDeps()); window.KROT.mount(el, arg, krotDeps()); } })
-    .catch(() => { if (el.isConnected) el.innerHTML = '<p class="kr-boot">Не удалось загрузить режим. Проверьте интернет и обновите страницу.</p>'; });
+    .catch(() => { if (el.isConnected) el.innerHTML = '<p class="kr-fail">Не удалось загрузить режим. Проверьте интернет и обновите страницу.</p>'; });
 }
 
 /* ---------- страница «Кейсы» (владелец 11.11, по его примерам) ----------
@@ -3257,6 +4033,10 @@ function mountCases() {
   const root = $('.ixp'); if (!root) return;
   const bar = $('#ixBar'), nav = $('#ixTabs'), tw = $('#ixTw'), ind = $('#ixInd'), tabs = $$('.ix-t', nav), secs = $$('.ix-sec', root);
   const cards = () => $$('.ix, .ixs', root);
+  // карточка за пределами экрана — анимации поверх кейса на паузе (.ix-away, style.css; 22.11, оптимизация): когда ни одной
+  // живой карточки не видно, браузеру нечего перерисовывать
+  if (mountCases.io) mountCases.io.disconnect();
+  if ('IntersectionObserver' in window) { const io = mountCases.io = new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle('ix-away', !e.isIntersecting)), { rootMargin: '120px 0px' }); cards().forEach(c => io.observe(c)); }
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   let f = 'all', curSec = null, lock = 0;
   // голубая полоска под открытой вкладкой
@@ -3663,6 +4443,8 @@ function rollDemo(c) {
   return pool[0];
 }
 const freeN = c => Math.max(0, Math.floor(+((st.user && st.free && st.free[c.id]) || 0))); // бесплатные открытия из подарка (supabase/gift_open.sql)
+// проверка прокрутки без входа — только на localhost (на сайте нет): rcDemo('cs2') на странице кейса = демо-открытие
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.rcDemo = id => openCase(caseById(id), true);
 async function openCase(c, demo, ok, gift, free) { // ok — подтверждено в окне CS2 CASE; gift — бесплатный кейс по реферальной ссылке (ref_gift_open); free — открытие из подарка (open_case_free)
   if (spinning) return;
   const c2 = c2On(c); if (c2 || gift) caseN = 1;
@@ -3893,7 +4675,7 @@ function c2Mount(c) {
     const H_FOV = 2 * Math.atan(18 / 25); // камера Blender: матрица 36 мм, объектив 25 мм (по ширине)
     let renderer;
     try { renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true }); } catch (e) { return fail(); }
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(GFX.dpr(GFX.low ? 1.25 : 1.5)); // экономная графика (GFX) — меньше разрешение и 30 кадров/с (tick)
     renderer.setClearColor(0x000000, 0);
     renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = P.exposure;
     canvas.style.filter = P.contrast !== 1 || P.saturate !== 1 ? `contrast(${P.contrast}) saturate(${P.saturate})` : ''; // как в пробе: только 3D-слой
@@ -3999,9 +4781,10 @@ function c2Mount(c) {
         const f = Math.min(seg.b, seg.a + (now - seg.t0) / 1000 * C2D.FPS * seg.speed);
         setFrame(f); if (f >= seg.b) { const r = seg.res; seg = null; r(); }
       }
-      if (dirty) { dirty = false; draw(); }
+      if (dirty && now - lastD >= (GFX.low ? 31 : 14)) { dirty = false; lastD = now; draw(); } // два прохода на кадр — не чаще ~60 (экономная 30) раз в секунду
       requestAnimationFrame(tick);
     };
+    let lastD = 0;
     S.kill = () => {
       if (!S.alive && S.disposed) return; S.alive = false; S.disposed = true;
       ro.disconnect(); if (seg) seg.res();
@@ -4049,6 +4832,7 @@ function cs2Idle(c) {
   const p = $('.c2p');
   if (p && p.classList.contains('c2-go') && c2s && c2s.ready) { c2s.rest(); c2s.play(C2D.DROP); c2FallSnd(); } // открыли — новый кейс падает
   if (p) p.classList.remove('c2-go', 'c2-dim'); // ряд предметов снова виден
+  c2BgHold(false);
   c2Fact(false);
   let main;
   if (c.disabled) main = `<button class="c2-btn" disabled>Кейс временно закрыт</button>`;
@@ -4297,7 +5081,7 @@ function c2X3D(host, s) {
     if (!host.isConnected) return;
     const canvas = document.createElement('canvas'); canvas.className = 'c2x-3d'; canvas.setAttribute('aria-label', '3D-модель — крутится мышкой');
     let renderer; try { renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true }); } catch (e) { return showImg(); }
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setClearColor(0x000000, 0);
+    renderer.setPixelRatio(GFX.dpr(GFX.low ? 1.25 : 2)); renderer.setClearColor(0x000000, 0); // экономная графика: меньше разрешение и 30 кадров/с (ниже)
     renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 0.01, 50); camera.position.set(0, 0, 3.2);
     const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55;
@@ -4343,6 +5127,7 @@ function c2X3D(host, s) {
     canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
     renderer.setAnimationLoop(now => {
       if (!alive) return; if (!host.isConnected) return kill(); // экран закрыли — освобождаем видеокарту
+      if (now - last < (GFX.low ? 31 : 14)) return; // не чаще 30 (экономная) / ~60 кадров/с
       const k = Math.min(3, (now - last) / 16.67); last = now;
       if (!drag) { yaw += vy * k; pitch = THREE.MathUtils.clamp(pitch + vp * k, -0.9, 0.9); vy *= Math.pow(0.92, k); vp *= Math.pow(0.92, k); }
       let iy = 0, ip = 0, is = 1, fy = 0, fr = 0;
@@ -4566,6 +5351,13 @@ async function c2Need(ms = 2500) {
   const t = performance.now();
   while (urls.some(u => !Snd.bufs[u]) && performance.now() - t < ms) await sleep(50);
 }
+// пока крутится рулетка, фон под сильным размытием и затемнением — видео фона на паузе (22.11, оптимизация): движения под
+// размытием не видно, а браузеру не нужно заново размывать весь экран на каждом кадре видео. Вернулись к кейсу — видео идёт дальше
+function c2BgHold(on) {
+  const v = $('#c2Stage video'); clearTimeout(c2BgHold.t); if (!v) return;
+  if (on) c2BgHold.t = setTimeout(() => { if ($('.c2p.c2-dim') && !v.paused) { v.pause(); c2BgHold.v = v; } }, 800);   // после того как размытие набрало силу
+  else if (c2BgHold.v === v && v.paused) { c2BgHold.v = null; v.play().catch(() => {}); }   // продолжаем, только если ставили на паузу мы
+}
 const C2_FAST = false; // в CS2-кейсах быстрого открытия нет (просьба владельца, 08.11) — st.fast здесь не действует
 async function cs2Spin(c, wins, given, demo) {
   if (st.sound) await c2Need(C2_FAST ? 1500 : 2500);
@@ -4575,7 +5367,9 @@ async function cs2Spin(c, wins, given, demo) {
   spinning = true;
   const my = ++spinId, rl = $('#rl'), box = $('#strips');
   $('.c2p').classList.add('c2-go'); // ряд предметов плавно убирается, лупа — по центру экрана
-  const cards = Array.from({ length: STRIP_LEN }, (_, i) => c2Tile(i === WIN_AT ? w : roll(c.items, 'fw'), i === WIN_AT ? 'is-win' : '')).join('');
+  // 22.11 (оптимизация): картинки ленты грузятся сразу, а не «лениво» на лету (въезжали в кадр недокачанными — рывки);
+  // c2-near — карточки рядом с выигрышем: только их затемняет конец прокрутки (в лупе видно 2–3, раньше фильтр включался у всех 154)
+  const cards = Array.from({ length: STRIP_LEN }, (_, i) => c2Tile(i === WIN_AT ? w : roll(c.items, 'fw'), i === WIN_AT ? 'is-win' : Math.abs(i - WIN_AT) <= 4 ? 'c2-near' : '')).join('').replace(/ loading="lazy"/g, ' decoding="async"');
   // туман вокруг лупы → лента снаружи (размыта) → лупа (крупно) → край лупы (ещё крупнее — преломление) → стекло и черта
   box.innerHTML = `<i class="c2-fog" aria-hidden="true"></i><div class="c2-band c2-out"><div class="track">${cards}</div></div>
     <div class="c2-lens"><div class="c2-lens-in"><div class="c2-band"><div class="track">${cards}</div></div></div></div>
@@ -4587,13 +5381,17 @@ async function cs2Spin(c, wins, given, demo) {
   // «Открытие+замок» — через 30 мс после начала анимации, и в быстром режиме тоже (раньше там играл стандартный замок сайта —
   // «старый звук открытия» в Chrome владельца, у него включено «Быстрое открытие»); рулетка — с появлением ленты
   let track = null;
+  // картинки ленты — скачать и распаковать, пока открывается замок (22.11: при первом открытии они догружались прямо в полёте — рывки)
+  const imgsReady = Promise.all($$('.c2-out img', box).map(i => i.decode ? i.decode().catch(() => {}) : null));
   setTimeout(async () => { if (alive() && !(await Snd.playCtl(C2S.lock, C2S.vol))) Snd.lock(); }, C2S.lockDelay * 1000);
   // лента появляется, как только крышка резко распахнулась (кадр LID), анимация доигрывает под размытием
   if (c2s && c2s.ready) { const sp = C2_FAST ? 2 : 1; c2s.play(C2D.OPEN, sp); await sleep((C2D.LID - C2D.OPEN[0]) / C2D.FPS / sp * 1000); }
   else { rl.classList.add('unlocking'); await sleep(C2_FAST ? 450 : 850); rl.classList.remove('unlocking'); }
   if (!alive()) return track && track.stop(.2);
+  await Promise.race([imgsReady, sleep(1000)]);   // обычно уже готовы; медленный интернет — ждём не дольше секунды сверх замка
+  if (!alive()) return track && track.stop(.2);
   // 2) фон размывается, кейс уходит, раскрывается лупа
-  $('.c2p').classList.add('c2-dim'); rl.classList.add('spinning'); c2WindQuiet(true);
+  $('.c2p').classList.add('c2-dim'); rl.classList.add('spinning'); c2WindQuiet(true); c2BgHold(true);
   await sleep(C2_FAST ? 120 : 220);
   if (!alive()) { c2WindQuiet(false); return track && track.stop(.2); }
   const tracks = $$('.track', box), band = $('.c2-out', box), win = $('.is-win', tracks[0]);
@@ -4609,7 +5407,8 @@ async function cs2Spin(c, wins, given, demo) {
   // щелчок — когда середина промежутка между карточками проходит под чертой
   const gapHalf = (step - cw) / 2;
   const tick = () => Snd.playCtl(C2S.tick, C2S.tickVol).then(t => { if (!t) Snd.tickCase(); });
-  const loop = () => { const idx = Math.floor((-pos() + center + gapHalf) / step); if (last !== null && idx !== last) tick(); last = idx; raf = requestAnimationFrame(loop); };
+  let nF = 0, hid = false; const tS = performance.now();   // автопроверка (GFX, 22.11): прокрутка идёт меньше 36 кадров/с — экономная графика
+  const loop = () => { nF++; if (document.hidden) hid = true; const idx = Math.floor((-pos() + center + gapHalf) / step); if (last !== null && idx !== last) tick(); last = idx; raf = requestAnimationFrame(loop); };
   raf = requestAnimationFrame(loop);
   await new Promise(res => {
     let done = false;
@@ -4619,6 +5418,7 @@ async function cs2Spin(c, wins, given, demo) {
     $('#skipBtn').onclick = () => { if (done) return; clearTimeout(t); const p = pos(); set('none', p); void tracks[0].offsetWidth; set('transform .4s cubic-bezier(.2,.8,.3,1)', target); t = setTimeout(fin, 430); };
   });
   cancelAnimationFrame(raf);
+  { const sec = (performance.now() - tS) / 1000; if (!hid && !document.hidden && sec > 2 && nF / sec < 36) GFX.slow(); }   // не считаем, если вкладку прятали или нажали «Пропустить» сразу
   if (!alive()) { c2WindQuiet(false); return track && track.stop(.2); }
   // 3) доводка к центру предмета, предмет подсвечивается
   set('transform .5s cubic-bezier(.3,1.3,.5,1)', -base);
@@ -5786,7 +6586,7 @@ function mountBonus() {
    PROFILE
    ========================================================= */
 const STATUS = { own: ['В инвентаре', 'st-ok'], sold: ['Продан', 'st-mute'], out: ['Выведен в Steam', 'st-ok'], pend: ['Выводится в Steam…', 'st-warn'], upg: ['Сгорел в апгрейде', 'st-bad'], con: ['Использован в контракте', 'st-mute'], bet: ['В ставке', 'st-warn'], jp: ['Поставлен в ставки', 'st-mute'], tower: ['Поставлен в башне', 'st-mute'] };
-const fromName = f => f === 'weekly' ? 'Еженедельный набор' : f === 'giveaway' ? 'Розыгрыш' : f === 'tower' ? 'Башня' : f === 'jackpot' ? 'Ставки' : f === 'upgrade' ? 'Апгрейд' : f === 'contract' ? 'Контракт' : (caseById(f) ? 'Кейс «' + caseById(f).name + '»' : f);
+const fromName = f => f === 'pickem' ? 'Пикем Major' : f === 'weekly' ? 'Еженедельный набор' : f === 'giveaway' ? 'Розыгрыш' : f === 'tower' ? 'Башня' : f === 'jackpot' ? 'Ставки' : f === 'upgrade' ? 'Апгрейд' : f === 'contract' ? 'Контракт' : (caseById(f) ? 'Кейс «' + caseById(f).name + '»' : f);
 /* ---------- профиль (новый стиль CS2, по образцу владельца 12.11): три карточки, плашка, вкладки «Предметы / История / Апгрейды» ----------
    сервер: supabase/profile_v2.sql (my_upgrades, set_cmail); купон — use_promo (promo_admin.sql); выводы — my_withdrawals (market.sql) */
 const PF_IC = {
@@ -5873,6 +6673,7 @@ function pfTopMount() {
   $('#pfBalHist').onclick = e => { e.stopPropagation(); pfEvOpen('bal'); };
   $('#pfGear').onclick = () => pfSettings();
   $('#pfOut').onclick = () => pfWdWin();
+  try { const pre = sessionStorage.getItem('rc.cpn'); if (pre) { sessionStorage.removeItem('rc.cpn'); const i = $('#pfCpnInp'); i.value = pre; i.focus(); $('#pfCpn').classList.add('pre'); } } catch (e) { /* */ }   // пришли со слайда промокода на главной
   $('#pfCpn').onsubmit = async e => {
     e.preventDefault();
     const i = $('#pfCpnInp'), v = i.value.trim(); if (!v) return i.focus();
@@ -5932,15 +6733,15 @@ function pfInv(body) {
   const card = x => {
     const s = SK[x.n], pend = x.st === 'pend' || x.st === 'ga';
     return `<div class="pf2-it r-${s.r}${pend ? ' pend' : ''}">
-      <div class="pf2-it-pic"><img src="${imgUrl(s, 'm')}" alt="" loading="lazy">${pend ? `<span class="pf2-it-st">${x.st === 'ga' ? 'В розыгрыше' : 'Выводится'}</span>` : `<span class="pf2-it-acts"><button type="button" class="pf2-it-sell" data-sell="${x.id}">Продать</button><button type="button" class="pf2-it-wd" data-wd="${x.id}" title="Вывести в Steam" aria-label="Вывести в Steam">${ic.send}</button></span>`}</div>
+      <div class="pf2-it-pic"><img src="${imgUrl(s, 'm')}" alt="" loading="lazy">${pend ? `<span class="pf2-it-st">${x.st === 'ga' ? 'В розыгрыше' : 'Выводится'}</span>` : `<span class="pf2-it-acts">${x.n === PK_TICKET ? `<button type="button" class="pf2-it-sell pk-act" data-pkact="${x.id}">Активировать</button>` : ''}<button type="button" class="pf2-it-sell" data-sell="${x.id}">Продать</button>${s.c === 'pass' ? '' : `<button type="button" class="pf2-it-wd" data-wd="${x.id}" title="Вывести в Steam" aria-label="Вывести в Steam">${ic.send}</button>`}</span>`}</div>
       <div class="pf2-it-tx"><span>${esc(s.w)}</span><b>${esc(s.f)}</b>${prc(s.p)}</div>
     </div>`;
   };
   const bc = myBc().map(b => `<a class="pf2-it pf2-it-bc" href="#/case/b-${b.id}" title="Открыть свой кейс">
       <div class="pf2-it-pic"><img src="assets/case-build-s.webp" alt=""><span class="pf2-it-acts"><span class="pf2-it-sell">Открыть</span></span></div>
       <div class="pf2-it-tx"><span>${(b.items || []).length} ${plural((b.items || []).length, 'скин', 'скина', 'скинов')}</span><b>${esc(b.name || 'Собери сам')}</b>${prc(+b.price)}</div></a>`).join('');
-  body.innerHTML = `<div class="pf2-grid" id="invGrid">${bc}${sorted.map(card).join('')}</div>${list.length || myBc().length ? '' : `<p class="pf2-hint">Инвентарь пуст — выпавшие предметы займут эти места. <a href="#/cases">Открыть кейс</a></p>`}`;
-  invFill();
+  body.innerHTML = `<div class="pf2-grid" id="invGrid">${pkInvCard()}${bc}${sorted.map(card).join('')}</div>${list.length || myBc().length ? '' : `<p class="pf2-hint">Инвентарь пуст — выпавшие предметы займут эти места. <a href="#/cases">Открыть кейс</a></p>`}`;
+  invFill(); pkInvBind(); // медаль пикема — кнопка «Показывать / Скрыть» (раздел ПИКЕМ в начале app.js)
   const dd = $('#pfDd'), ddl = $('.pf2-dd-l', dd);
   $('.pf2-dd-b', dd).onclick = e => { e.stopPropagation(); ddl.hidden = !ddl.hidden; dd.classList.toggle('open', !ddl.hidden); };
   $$('[data-s]', ddl).forEach(b => b.onclick = () => { pfSort = b.dataset.s; drawPf(true); });
@@ -7132,7 +7933,7 @@ function pageAdmin() {
 /* аватарка в админке — квадрат тёмного стекла (новый стиль), буква ника или картинка */
 const axAva = (u, sz = '') => !u ? '' : u.ava ? `<span class="ax-ava ${sz}"><img src="${esc(u.ava)}" alt="" loading="lazy"></span>` : `<span class="ax-ava ${sz}">${esc(((u.name || '?')[0] || '?').toUpperCase())}</span>`;
 // вкладки без выбора периода (настройки, списки) — полоску дат прячем
-const ADM_NOPER = ['shop', 'news', 'ann', 'promo', 'ref', 'ga', 'staff', 'tours', 'build', 'tower'];
+const ADM_NOPER = ['shop', 'news', 'ann', 'promo', 'ref', 'ga', 'staff', 'tours', 'build', 'tower', 'pickem'];
 /* роль в админке: владелец — всё; сотрудник — только вкладки, отмеченные владельцем (права проверяет и сервер, supabase/roles.sql) */
 let admMe = null;
 async function admRole() {
@@ -7338,7 +8139,7 @@ const pctOr = (a, b) => b ? pctS(a / b) : '—';
 const dayCol = D => [D.hours ? 'Час' : 'День', r => r.full];
 /* ---------- вкладки ---------- */
 const ADM_GROUPS = [['Деньги', ['dash', 'money', 'books'], 'wallet'], ['Игры', ['cases', 'bets', 'upg', 'crash', 'build'], 'box'], ['Игроки', ['players', 'online', 'out', 'support'], 'users'], ['Сайт', ['shop', 'ann', 'promo', 'tours', 'staff'], 'globe']];
-const ADM_TABS = [['dash', 'Дашборд'], ['money', 'Касса'], ['books', 'Бухгалтерия'], ['online', 'Онлайн'], ['cases', 'Кейсы'], ['bets', 'Ставки'], ['upg', 'Апгрейд'], ['crash', 'Краш'], ['build', 'Собери сам'], ['tower', 'Башня'], ['out', 'Выводы Steam'], ['players', 'Игроки'], ['support', 'Поддержка'], ['promo', 'Промокоды'], ['ga', 'Розыгрыши'], ['ref', 'Рефералы'], ['shop', 'Управление витриной'], ['news', 'Новости'], ['ann', 'Объявление'], ['tours', 'Турниры'], ['staff', 'Сотрудники']];
+const ADM_TABS = [['dash', 'Дашборд'], ['money', 'Касса'], ['books', 'Бухгалтерия'], ['online', 'Онлайн'], ['cases', 'Кейсы'], ['bets', 'Ставки'], ['upg', 'Апгрейд'], ['crash', 'Краш'], ['build', 'Собери сам'], ['tower', 'Башня'], ['out', 'Выводы Steam'], ['players', 'Игроки'], ['support', 'Поддержка'], ['promo', 'Промокоды'], ['ga', 'Розыгрыши'], ['ref', 'Рефералы'], ['shop', 'Управление витриной'], ['news', 'Новости'], ['ann', 'Объявление'], ['tours', 'Турниры'], ['pickem', 'Пикем'], ['staff', 'Сотрудники']];
 function admPeriodBar() {
   const box = $('#axPeriod'); if (!box) return;
   const [f, t] = admRangeDates();
@@ -8030,6 +8831,7 @@ function admDraw() {
   if (admTab === 'promo') return admPromo(box);
   if (admTab === 'ref') return admRef(box);
   if (admTab === 'ga') return admGa(box);
+  if (admTab === 'pickem') return admPickem(box); // пикем — раздел ПИКЕМ в начале файла
   if (admTab === 'build') return admBuild(box);
   if (admTab === 'tower') return admTower(box);
   admTabData(box, R[admTab] || axDash);
@@ -8427,11 +9229,12 @@ function admBlocks(done) {
 }
 /* ---------- новости главного экрана (вкладка «Новости», только владелец): 4 карточки — тексты, картинка или видео, куда ведёт кнопка, скрыть.
    Сохраняются в site_cfg 'news'; картинки и видео — в хранилище case-img ---------- */
-const NEWS_SLOTS = { top: 'Верхняя — видео или картинка', promo: 'Вторая — промо со светлой полосой', pass: 'Третья — зелёная', feed: 'Нижняя — «Новое и популярное» (сама листает новые и популярные кейсы)' };
+const NEWS_SLOTS = { top: 'Верхняя — видео или картинка', promo: 'Вторая — промо со светлой полосой', pass: 'Третья — зелёная', promos: 'Третья — листалка промокодов (видео)', feed: 'Нижняя — «Новое и популярное» (сама листает новые и популярные кейсы)' };
 const NEWS_FIELDS = {
-  top: [['tag', 'Метка', 'Новость'], ['note', 'Рядом с меткой', 'сегодня'], ['title', 'Заголовок'], ['sub', 'Коротко — на карточке'], ['link', 'Карточка ведёт', '#/krot, #/case/… или https://…']],
-  promo: [['kicker', 'Надпись над заголовком', 'Играть'], ['title', 'Заголовок'], ['sub', 'Коротко — на карточке'], ['link', 'Карточка ведёт', '#/krot, #/case/… или https://…']],
+  top: [['tag', 'Метка', 'Новость'], ['note', 'Рядом с меткой', 'сегодня'], ['title', 'Заголовок'], ['sub', 'Коротко — на карточке'], ['link', 'Карточка ведёт', '#/roulette, #/case/… или https://…']],
+  promo: [['kicker', 'Надпись над заголовком', 'Играть'], ['title', 'Заголовок'], ['sub', 'Коротко — на карточке'], ['link', 'Карточка ведёт', '#/roulette, #/case/… или https://…']],
   pass: [['title', 'Заголовок'], ['sub', 'Коротко — на карточке'], ['link', 'Карточка ведёт', '#/build или https://…']],
+  promos: [['tag', 'Заголовок', 'Промокоды']],
   feed: [['tag', 'Заголовок', 'Новое и популярное'], ['more', 'Ссылка на все кейсы', 'Показать все…']],
 };
 // картинка новости: не шире 1280 px, WebP (или JPG, если браузер не умеет WebP)
@@ -8453,7 +9256,7 @@ function admNews(el) {
         Фон карточки — картинка (PNG, JPG, WebP до 12 МБ) или видео (MP4 или WebM до 25 МБ; звук не играет, видео идёт по кругу).</p>
       <div class="nwa-list">${L.map((x, i) => `<div class="nwa-row${x.off ? ' off' : ''}" data-i="${i}">
         <div class="nwa-hd"><b>${i + 1}. ${NEWS_SLOTS[x.kind]}</b><span class="bn-st ${x.off ? 'neg' : 'pos'}">${x.off ? 'скрыта' : 'на главной'}</span><button class="ax-btn ax-sm" data-off>${x.off ? 'Показать' : 'Скрыть'}</button></div>
-        <div class="nwa-body">${x.kind === 'feed' ? '' : `<div class="nwa-media">${newsMedia(x, 'nwa-prev') || '<i class="nwa-prev"></i>'}<div class="nwa-mb">
+        <div class="nwa-body">${x.kind === 'feed' || x.kind === 'promos' ? '' : `<div class="nwa-media">${newsMedia(x, 'nwa-prev') || '<i class="nwa-prev"></i>'}<div class="nwa-mb">
             <label class="ax-btn ax-sm">Картинка<input type="file" data-up="img" accept="image/png,image/jpeg,image/webp" hidden></label>
             <label class="ax-btn ax-sm">Видео<input type="file" data-up="video" accept="video/mp4,video/webm" hidden></label>
             ${x.video ? '<button class="ax-btn ax-sm" data-novid>Убрать видео</button>' : ''}</div></div>`}
@@ -9322,7 +10125,7 @@ function drawPeek(sel) {
     let el = $$('.bd-pk', box).find(x => x.dataset.n === n && !x.classList.contains('out'));
     if (!el) {
       el = document.createElement('div'); el.className = `bd-pk r-${sk.r} new`; el.dataset.n = n;
-      el.innerHTML = `<div class="pk-c"><img src="${imgUrl(sk, 'm')}" alt="" draggable="false"><b>${money(sk.p)}</b></div>`; el.title = sk.name;
+      el.innerHTML = `<div class="pk-vs"><img src="${imgUrl(sk, 'm')}" alt="" draggable="false"><b>${money(sk.p)}</b></div>`; el.title = sk.name;
       el.onmouseenter = () => Snd.bdHover();
       box.appendChild(el); setTimeout(() => el.classList.remove('new'), 700);
     }
@@ -10131,7 +10934,9 @@ function mountCrash() {
   stg.onpointermove = e => { if (e.pointerType === 'mouse' || e.buttons) tilt(e); };
   stg.onpointerdown = tilt;
   stg.onpointerleave = stg.onpointerup = stg.onpointercancel = () => { cr.tilt.x = cr.tilt.y = 0; };
-  const loop = () => { if (!crLive(gen)) return crStop(); crFrame(); cr.raf = requestAnimationFrame(loop); };
+  // 22.11 (оптимизация): кадр — не чаще ~60 раз в секунду (экономная графика — 30); раньше рисовали на каждом кадре экрана (144–185 Гц)
+  let lastF = 0;
+  const loop = now => { if (!crLive(gen)) return crStop(); if (now - lastF >= (GFX.low ? 31 : 14)) { lastF = now; crFrame(); } cr.raf = requestAnimationFrame(loop); };
   cr.raf = requestAnimationFrame(loop);
 }
 /* ушли со страницы: ни звука, ни кадров, ни запросов */
@@ -10523,9 +11328,9 @@ async function crScene(gen) {
   try { const [a, b, c, d] = await crLoadLib(); T = a; GLTFLoader = b.GLTFLoader; MeshoptDecoder = c.MeshoptDecoder; RoomEnvironment = d.RoomEnvironment; } catch (e) { $('#crStage') && $('#crStage').classList.add('no3d'); return; }
   if (!crLive(gen) || cv !== $('#crCanvas')) return;
   const ren = new T.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  ren.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  ren.setPixelRatio(GFX.dpr(GFX.low ? 1.25 : 2)); // экономная графика (GFX): меньше разрешение, простые тени; частота — в mountCrash
   ren.outputColorSpace = T.SRGBColorSpace; ren.toneMapping = T.ACESFilmicToneMapping; ren.toneMappingExposure = 1.08;
-  ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
+  ren.shadowMap.enabled = true; ren.shadowMap.type = GFX.low ? T.PCFShadowMap : T.PCFSoftShadowMap;
   const scene = new T.Scene();
   // отражения на скотче и пластике — мягкая «комната»
   const pm = new T.PMREMGenerator(ren); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .4; pm.dispose();
@@ -10919,7 +11724,7 @@ async function mountRrTop() {
   if (d.me && !rows.some(r => r.me)) $('#rrtMe').innerHTML = `<div class="rrt-tb rrt-mine">${rrtRow(d.me)}</div>`;   // своё место — внизу, если не в сотне
 }
 const ROUTES = {
-  '': [pageMain, mountMain], krot: [pageKrot, mountKrot], invite: [pageInvite, mountInvite], cases: [pageCases, mountCases], top: [pageTop, mountTop], case: [pageCase, mountCase], upgrade: [pageUpgrade, mountUpgrade], build: [pageBuild, mountBuild], crash: [pageCrash, mountCrash], contracts: [pageContracts, mountContracts],
+  '': [pageMain, mountMain], pickem: [pagePickem, mountPickem], krot: [pageKrot, mountKrot], invite: [pageInvite, mountInvite], cases: [pageCases, mountCases], top: [pageTop, mountTop], case: [pageCase, mountCase], upgrade: [pageUpgrade, mountUpgrade], build: [pageBuild, mountBuild], crash: [pageCrash, mountCrash], contracts: [pageContracts, mountContracts],
   bonus: [pageBonus, mountBonus], profile: [pageProfile, mountProfile], faq: [pageFaq, mountFaq], terms: [pageTerms, mountDoc], privacy: [pagePrivacy, mountDoc], payment: [pagePayment, mountDoc], cookies: [pageCookies, mountDoc], admin: [pageAdmin, mountAdmin],
   tournaments: [pageTours, mountTours], tournament: [pageTour, mountTour], join: [pageJoin, mountJoin], u: [pagePlayer, mountPlayer], rrtop: [pageRrTop, mountRrTop],
   staff: [pageStaff, mountStaff], // вход для админов и сотрудников по почте (ссылок на неё нет)
@@ -10932,8 +11737,10 @@ function route() {
   if (ioPause) ioPause.disconnect();
   clearTimers(); spinning = false; spinId++; crStop(); mnaStop(); if (window.KROT) window.KROT.stop(); // «Крот»: при уходе — без 3D, таймеров и каналов // краш: при уходе — тишина и без нагрузки
   $$('.cr-shock').forEach(x => x.classList.remove('cr-shock')); // тряска от взрыва не должна оставаться на шапке
+  // рулетка: адрес #/roulette (владелец 22.11). Старые ссылки #/krot/… (приглашения, новости) — тот же экран, адрес в строке меняется сам
+  if (/^#\/krot(\/|$)/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + location.hash.replace(/^#\/krot/, '#/roulette'));
   const parts = location.hash.replace(/^#\/?/, '').split('/');
-  const key = parts[0] || '';
+  const key = parts[0] === 'roulette' ? 'krot' : (parts[0] || '');   // внутри режим по-прежнему «krot» (страница, стили, js/krot.js)
   const [page, mount] = Object.prototype.hasOwnProperty.call(ROUTES, key) ? ROUTES[key] : [page404, null];
   const app = $('#app');
   app.innerHTML = page(parts[1]);
@@ -10947,7 +11754,7 @@ function route() {
   document.body.classList.toggle('pg-doc', DOC_KEYS.includes(key)); // документы — размытый фон «Кейсов», как «Бонусы»
   document.body.classList.toggle('pg-contracts', key === 'contracts'); // «Контракты» — свой фон (assets/bg-contracts.webp)
   document.body.classList.toggle('pg-admin', key === 'admin'); // админка — размытый фон владельца 17.11 (assets/bg-admin.webp), без пыли и виньетки
-  document.body.classList.toggle('pg-home', key === '' || key === 'faq' || key === 'cases' || key === 'bonus' || key === 'krot' || key === 'invite' || key === 'profile' || key === 'upgrade' || DOC_KEYS.includes(key));
+  document.body.classList.toggle('pg-home', key === '' || key === 'pickem' || key === 'faq' || key === 'cases' || key === 'bonus' || key === 'krot' || key === 'invite' || key === 'profile' || key === 'upgrade' || DOC_KEYS.includes(key));
   document.body.classList.toggle('pg-upgrade', key === 'upgrade'); // апгрейд — фон владельца 12.11 (ночные руины, assets/bg-upgrade.webp), слегка размыт
   document.body.classList.toggle('pg-invite', key === 'invite'); // «Пригласить друзей» — размытый снимок главного экрана, как профиль
   document.body.classList.toggle('pg-profile', key === 'profile'); // профиль — размытый фон главного экрана, как на образце владельца 12.11 // «Крот», «Пригласить друзей» — тот же новый фон, что у «Кейсов» // главный экран и витрина кейсов — свой фон (assets/bg-home.webp)
@@ -10968,7 +11775,7 @@ function route() {
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));
   closeMenu();
   const c = key === 'case' && caseById(parts[1]);
-  document.title = c ? `Кейс «${c.name}» — RUSH CASE` : ({ krot: 'Русская рулетка', rrtop: 'Рейтинг «Русской рулетки»', invite: 'Пригласить друзей', cases: 'Все кейсы', top: 'Топ игроков', upgrade: 'Апгрейд', build: 'Собери сам', crash: 'Краш C4', contracts: 'Контракты', bonus: 'Бонусы', profile: 'Профиль', faq: 'FAQ', terms: 'Соглашение', privacy: 'Конфиденциальность', payment: 'Оплата и возврат', cookies: 'Политика cookie', admin: 'Админ-панель', tournaments: 'Турниры', tournament: 'Турнир', join: 'Приглашение в команду', u: 'Игрок' }[key] || 'Открытие кейсов CS2') + ' — RUSH CASE';
+  document.title = c ? `Кейс «${c.name}» — RUSH CASE` : ({ pickem: 'Пикем PGL Major Singapore 2026', krot: 'Русская рулетка', rrtop: 'Рейтинг «Русской рулетки»', invite: 'Пригласить друзей', cases: 'Все кейсы', top: 'Топ игроков', upgrade: 'Апгрейд', build: 'Собери сам', crash: 'Краш C4', contracts: 'Контракты', bonus: 'Бонусы', profile: 'Профиль', faq: 'FAQ', terms: 'Соглашение', privacy: 'Конфиденциальность', payment: 'Оплата и возврат', cookies: 'Политика cookie', admin: 'Админ-панель', tournaments: 'Турниры', tournament: 'Турнир', join: 'Приглашение в команду', u: 'Игрок' }[key] || 'Открытие кейсов CS2') + ' — RUSH CASE';
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo({ top: 0, behavior: 'instant' }); });
 

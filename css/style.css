@@ -405,11 +405,6 @@ html{scroll-padding-top:calc(var(--lv) + var(--hd))}
 .cc-spin{display:flex;align-items:center;gap:14px;height:58px;padding:0 26px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid var(--stroke2);font-weight:800;color:var(--txt2)}
 .spinner{width:20px;height:20px;border-radius:50%;border:2.5px solid rgba(245,199,107,.22);border-top-color:var(--gold);animation:spin .8s linear infinite}
 
-/* confetti burst */
-.burst{position:fixed;inset:0;pointer-events:none;z-index:300;overflow:hidden}
-.burst i{position:absolute;top:-30px;left:var(--x);width:8px;height:14px;border-radius:2px;background:var(--c);box-shadow:0 0 10px var(--c);opacity:.95;animation:confetti var(--d) var(--dl) cubic-bezier(.3,.1,.6,1) forwards}
-.burst i:nth-child(3n){width:10px;height:10px;clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%);border-radius:0}
-@keyframes confetti{0%{transform:translate(0,0) rotate(0) rotateY(0) scale(var(--s))}100%{transform:translate(var(--dx),112vh) rotate(var(--r)) rotateY(900deg) scale(var(--s));opacity:.6}}
 
 /* ---------- panels ---------- */
 .panel{border-radius:24px;background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.012));border:1px solid var(--stroke);padding:20px;backdrop-filter:blur(10px)}
@@ -4565,7 +4560,7 @@ body.pg-contracts .dos{max-width:1120px}
 .c2-mark{position:absolute;left:50%;top:var(--cy);width:3px;height:268px;transform:translate(-50%,-50%);background:linear-gradient(180deg,#f7d774,#e3a923);box-shadow:0 0 10px rgba(240,190,60,.8);border-radius:2px;opacity:0;transition:opacity .3s .35s}
 .c2-rl.spinning .c2-mark{opacity:1}
 .c2-rl.c2-close .c2-mark{opacity:0;transition-delay:0s}
-.c2-spin.done .c2-lens .c2t:not(.is-win){filter:brightness(.45) grayscale(.5);transition:filter .4s}
+.c2-spin.done .c2-lens .c2t.c2-near:not(.is-win){filter:brightness(.45) grayscale(.5);transition:filter .4s} /* 22.11: только соседние с выигрышем (в лупе видно 2–3) — раньше фильтр включался у 154 карточек разом */
 .c2-spin.done .c2-lens .c2t.is-win{box-shadow:inset 0 -5px 0 var(--rc,#e4ae39),inset 0 -26px 24px -18px color-mix(in srgb,var(--rc,#e4ae39) 55%,transparent),inset 0 1px 0 rgba(255,255,255,.3),inset 0 0 46px rgba(0,0,0,.42),0 0 0 2px #f7d774,0 0 40px color-mix(in srgb,var(--rc,#e4ae39) 70%,transparent)}
 .c2-rl .rl-reveal{z-index:9}
 .c2-rl.revealed .rl-reveal{opacity:1;visibility:visible}
@@ -5107,6 +5102,7 @@ body.pg-main::after{background:linear-gradient(90deg,rgba(6,8,12,.38),rgba(6,8,1
 .nw-pass .nw-tx{left:calc(var(--nu)*10);right:calc(var(--nu)*10);bottom:calc(var(--nu)*12)}
 .nw-pass .nw-t{font:800 calc(var(--nu)*19)/1 'Sofia Sans Semi Condensed',var(--ff);font-style:italic;color:#67dc8f;text-shadow:0 1px 4px rgba(0,0,0,.35)}
 .nw-pass .nw-s{font-size:calc(var(--nu)*10)}
+.pf2-cpn.pre .pf2-inp{border-color:#84d9fd;box-shadow:0 0 0 1px rgba(132,217,253,.35)}
 
 /* 4 — «Новое и популярное»: листалка кейсов, внизу стрелки и квадратики */
 .nw-feed{height:calc(var(--nu)*239);background:linear-gradient(180deg,rgba(98,88,62,.9),rgba(58,55,64,.92));-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
@@ -5126,6 +5122,16 @@ body.pg-main::after{background:linear-gradient(90deg,rgba(6,8,12,.38),rgba(6,8,1
 #nwDots{display:flex;gap:calc(var(--nu)*3)}
 #nwDots i{width:calc(var(--nu)*11);height:calc(var(--nu)*11);background:rgba(255,255,255,.2);cursor:pointer;transition:background .2s}
 #nwDots i.on{background:#dcdcdc}
+/* 3 — листалка промокодов (владелец 22.11): как «Новое и популярное» — коричневая подложка, шапка, стрелки и квадратики;
+   слайды — картинки владельца на всё окно слайда (170nu высотой, ~1,62:1; картинка 1,53:1 — чуть обрезается сверху и снизу); можно и видео */
+.nw-promos{height:calc(var(--nu)*226)}   /* высота прежней третьей карточки — колонка не вырастает */
+.nw-ps{position:absolute;inset:0;display:block;opacity:0;pointer-events:none;transition:opacity .35s}
+.nw-ps.on{opacity:1;pointer-events:auto}
+.nw-ps video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.nw-ps img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.nw-ps:hover video,.nw-ps:hover img{filter:brightness(1.08)}
+.nw-dots{display:flex;gap:calc(var(--nu)*3)}
+.nw-dots i{width:calc(var(--nu)*11);height:calc(var(--nu)*11);background:rgba(255,255,255,.2);cursor:pointer;transition:background .2s}.nw-dots i.on{background:#dcdcdc}
 @media (max-width:1024px){
   .mn{min-height:0}
   .nw-col{--nu:1.25px;scroll-padding-inline:16px;flex-direction:row;width:auto;overflow-x:auto;padding:14px 16px;scroll-snap-type:x mandatory;scrollbar-width:none}
@@ -5169,10 +5175,10 @@ body.pg-main::after{background:linear-gradient(90deg,rgba(6,8,12,.38),rgba(6,8,1
   .nw-col{width:calc(var(--nu)*290)} /* новости шире (владелец 10.11) */
 }
 
-/* главный экран как меню игры (просьба владельца): без подвала и баннера FreeKassa под ним, без прокрутки — всё помещается в окно.
+/* главный экран как меню игры (просьба владельца): без подвала, без прокрутки — всё помещается в окно.
    Класс html.no-scroll ставит route(); на <html> стоит overflow-x:clip, поэтому запрет вешаем на сам html, а не на body */
 html.no-scroll{overflow:hidden}
-body.pg-main #footer,body.pg-main #footer+div{display:none!important} /* у баннера FreeKassa стиль в самой разметке — без !important не скрыть */
+body.pg-main #footer{display:none!important} /* 22.11: баннер FreeKassa из подвала убран (владелец) — «#footer+div» больше не прятать: следом идёт #modal-root */
 body.pg-main #app{padding-bottom:0}
 @media (min-width:1025px){
   body.pg-main .mn{height:calc(100vh - var(--hd));min-height:0;overflow:hidden}
@@ -5270,15 +5276,15 @@ body.pg-main #app{padding-bottom:0}
 #rot{display:none}
 @media (orientation:portrait){
   html.phone,html.phone body{overflow:hidden}
-  html.phone #rot{position:fixed;inset:0;z-index:3000;display:grid;place-items:center;background:radial-gradient(70% 50% at 50% 45%,rgba(132,217,253,.12),transparent 70%),#08070c}
+  html.phone #rot{position:fixed;inset:0;z-index:3000;display:grid;place-items:center;background:radial-gradient(70% 50% at 50% 45%,rgba(255,106,43,.13),transparent 70%),#08070c}
 }
 .rot-in{display:flex;flex-direction:column;align-items:center;gap:3.2vmin;padding:0 6vmin;text-align:center}
 .rot-in img{width:38vmin;height:auto}
-.rot-ph{position:relative;display:block;width:13vmin;height:22vmin;margin:5vmin 0 3vmin;border:1vmin solid #fff;border-radius:2.6vmin;box-shadow:0 0 4vmin rgba(132,217,253,.35);animation:rotPh 2.6s cubic-bezier(.6,0,.3,1) infinite}
-.rot-ph i{position:absolute;left:50%;bottom:1.2vmin;width:3.2vmin;height:.8vmin;margin-left:-1.6vmin;border-radius:1vmin;background:#fff}
+.rot-ph{position:relative;display:block;width:13vmin;height:22vmin;margin:5vmin 0 3vmin;color:#ffc23d;border:1vmin solid currentColor;border-radius:2.6vmin;box-shadow:0 0 4vmin rgba(255,106,43,.42),inset 0 0 2vmin rgba(255,106,43,.18);animation:rotPh 2.6s cubic-bezier(.6,0,.3,1) infinite}
+.rot-ph i{position:absolute;left:50%;bottom:1.2vmin;width:3.2vmin;height:.8vmin;margin-left:-1.6vmin;border-radius:1vmin;background:currentColor}
 .rot-in b{font:500 6.4vmin/1 'Oswald',sans-serif;text-transform:uppercase;letter-spacing:.02em;color:#fff}
 .rot-in span{max-width:70vmin;font:400 3.6vmin/1.4 'Rubik',sans-serif;color:rgba(255,255,255,.55)}
-@keyframes rotPh{0%,18%{transform:rotate(0)}48%,78%{transform:rotate(-90deg);border-color:#84d9fd}100%{transform:rotate(0)}}
+@keyframes rotPh{0%,18%{transform:rotate(0)}48%,78%{transform:rotate(-90deg);color:#ff5a2a} /* 22.11: цвета логотипа — золото → оранжево-красный (было белый → голубой) */100%{transform:rotate(0)}}
 @media (prefers-reduced-motion:reduce){.rot-ph{animation:none;transform:rotate(-90deg)}}
 
 /* главный экран на низких экранах (телефон боком — страница 1280 × ~590): колонка новостей ужимается сильнее,
@@ -5453,7 +5459,7 @@ body.pg-cases::after{background:radial-gradient(120% 85% at 50% 0%,rgba(6,8,12,.
 .ix .case-art.has-img .ca-img{position:absolute;left:50%;top:50%;width:auto;height:100%;max-width:100%;object-fit:contain;transform:translate(-50%,-50%);animation:none;
   filter:drop-shadow(0 8px 10px rgba(0,0,0,.45));transition:transform .5s cubic-bezier(.2,.8,.2,1),filter .3s}
 .ix .ca-imgbox .cc-new,.ix .ca-imgbox .cc-hit,.ix .ca-imgbox .cc-lock{display:none}
-.ix-info{position:relative;display:flex;flex-direction:column;gap:7px;padding:12px 14px 13px;background:rgba(60,60,60,.8);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.ix-info{position:relative;display:flex;flex-direction:column;gap:7px;padding:12px 14px 13px;background:rgba(60,60,60,.8)}
 .ix-name{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:500 15px/1.2 'Rubik',var(--ff);color:#fff}
 .ix-price{display:block;font:500 15px/1.2 'Rubik',var(--ff);font-variant-numeric:tabular-nums;color:#fff}
 .ix-fx{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none;background:radial-gradient(70% 60% at var(--mx,50%) var(--my,30%),rgba(255,255,255,.24),rgba(255,255,255,0) 70%);opacity:0;transition:opacity .35s}
@@ -5841,7 +5847,8 @@ a.rrt-pn:hover b{color:#84d9fd}
 .mni:hover i{transform:perspective(500px) rotateY(0) scale(1.06);filter:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.3),inset 0 1px 0 rgba(255,255,255,.25),0 2px 0 rgba(0,0,0,.45),3px 8px 18px rgba(0,0,0,.5),0 0 16px rgba(132,217,253,.25)}
 .mni:hover span{filter:none}
 @media (max-width:1024px){html:not(.phone) .mni{display:none}}
-.kr-boot{display:flex;align-items:center;justify-content:center;gap:8px;min-height:50vh;margin:0;color:rgba(233,237,242,.6);font-size:14px} /* «Крот»: пока грузятся js/krot.js и css/krot.css */
+.kr-boot{position:fixed;inset:0;z-index:950;margin:0;background:#07090b center/cover no-repeat;transform:scale(1.04)} /* рулетка: заставка, пока грузится js/krot.js — кадр комнаты на весь экран (как .rrl-bg i.on в начале наезда) */
+.kr-fail{display:flex;align-items:center;justify-content:center;gap:8px;min-height:50vh;margin:0;color:rgba(233,237,242,.6);font-size:14px} /* рулетка не загрузилась */
 
 /* ===== профиль: новый стиль CS2 (по образцу владельца 12.11; js: pageProfile, pfTopHtml, pfInv, pfWin, pfEvOpen) ===== */
 body.pg-profile::before{inset:-24px;background-image:url("../assets/bg-main.webp");filter:blur(5px)} /* владелец 12.11: фон менее размытый — чёткий снимок главного экрана, слегка размытый */
@@ -7680,3 +7687,19 @@ body.mn-alt.pg-cases::before,body.mn-alt.pg-bonus::before,body.mn-alt.pg-doc::be
 .mna-psh{position:absolute;z-index:0;transform:translate(-38%,-58%);border-radius:50%;pointer-events:none;
   background:radial-gradient(closest-side,rgba(20,12,16,.6),rgba(20,12,16,.32) 55%,rgba(20,12,16,0));filter:blur(1.5px)}
 
+/* ===== экономная графика (html.gfx-low — js/app.js GFX, владелец 22.11: слабые ПК тормозят, телефоны греются) =====
+   Живое размытие стекла выключено везде: под 3D-агентом и видео оно пересчитывается каждый кадр — главный расход видеокарты.
+   Вместо размытия — тёмная подложка там, где своя почти прозрачная: правила строит gfxGlassCss() (style#gfxGlass) */
+html.gfx-low *,html.gfx-low *::before,html.gfx-low *::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+.mm-i small+b{margin-left:6px}
+.mm-note{margin:0;padding:10px 22px 14px;border-top:1px solid rgba(255,255,255,.08);color:#8d8f94;font:400 12.5px/1.4 var(--ff)}
+/* страница кейсов (22.11, оптимизация): у .ix-info убрано живое размытие — фон под ним и так размыт, а сам он непрозрачен на 80%:
+   на вид то же, а при прокрутке браузер больше не пересчитывает 65 размытий на каждом кадре.
+   Карточка за пределами экрана (.ix-away, ставит mountCases) — анимации поверх кейса (мошки, лампы, пар, лучи) на паузе */
+.ix-away *,.ix-away *::before,.ix-away *::after{animation-play-state:paused!important}
+/* прокрутка CS2-кейса в экономной графике (GFX, 22.11): туман вокруг лупы без живого размытия всего экрана (backdrop-filter снят общим
+   правилом) — ленту снаружи размываем сильнее сами; подложку тумана оставляем своей (не тёмную из gfxGlassCss); без кольца преломления
+   у кромки лупы — третьей копии ленты с маской и размытием */
+html.gfx-low .c2-out{filter:blur(16px) brightness(.4) saturate(.6)}
+html.gfx-low .c2-fog{background-color:rgba(6,7,10,.34)}
+html.gfx-low .c2-lens-edge{display:none}

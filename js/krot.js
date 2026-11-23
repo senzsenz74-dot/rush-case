@@ -1,11 +1,11 @@
 /* ============================================================
-   RUSH CASE — режим «КРОТ» (#/krot): социальная дедукция за столом.
+   RUSH CASE — «Русская рулетка», адрес #/roulette (старый #/krot перекидывает сюда; имена krot внутри — от прежнего режима «КРОТ»).
    Подключается из js/app.js по требованию (krotLoad) вместе с css/krot.css.
    Сервер — supabase/krot.sql (протокол — в шапке файла), план — ПЛАН_КРОТ.md.
    Этап 2: меню, лобби, 3D-стол от первого лица (фигуры-манекены), карточка в руках,
    чат, голосование, вскрытие, разбор. Голос (WebRTC) — этап 3, модели персонажей — этап 5.
-   #/krot/<КОД> — ссылка-приглашение в комнату друзей.
-   #/krot/demo  — проба с ботами без сервера (только на localhost, на сайте недоступна).
+   #/roulette/<КОД> — ссылка-приглашение в группу.
+   #/roulette/demo  — проба с ботами без сервера (только на localhost, на сайте недоступна).
    app.js закрыт в своей области видимости — нужное он передаёт в KROT.mount(el, arg, { sb, esc, openAuth, user }).
    ============================================================ */
 (() => {
@@ -146,13 +146,14 @@ K.mount = (el, arg, dep) => {
   root = el; const g = ++gen;
   const demo = arg === 'demo' && DEMO_OK;
   api = demo ? Demo : SRV;
+  ldN = +el.dataset.ld >= 1 && +el.dataset.ld <= LOAD_N ? +el.dataset.ld - 1 : rnd(LOAD_N);   // кадр экрана загрузки уже выбран заставкой страницы (app.js pageKrot)
   root.innerHTML = `<canvas class="kr-cv" id="krCv" tabindex="-1" aria-label="Игровой стол"></canvas><div class="kr-shade"></div><div class="kr-ui" id="krUi"></div><div class="kr-ov" id="krOv"></div>`;
   ui = $('#krUi', root);
   window.scrollTo(0, 0); setTop(); listen(); bindCanvas($('#krCv', root));
   raf = requestAnimationFrame(loop);
   start3D(g);
   const code = /^[A-Za-z0-9]{6}$/.test(arg || '') ? arg.toUpperCase() : '';
-  if (demo) { drawMenu(); return act('quick'); }
+  if (demo) { drawMenu(true); return act('quick'); }   // демо (только localhost): сразу экран загрузки и игра с ботами
   if (!authed()) { drawMenu(); if (code) note('Войдите, чтобы вступить в группу ' + code); return; }
   if (code) { drawMenu(); K.mmJoin(code); return; }
   const saved = LS.get('room', 0);
@@ -278,7 +279,7 @@ function onClick(e) {
   else if (a === 'vyes') voteAct('yes');
   else if (a === 'vno') voteAct('no');
   else if (a === 'betIn') betIn();
-  else if (a === 'link') copy(S && location.origin + location.pathname + '#/krot/' + S.room.code, 'Ссылка-приглашение скопирована');
+  else if (a === 'link') copy(S && location.origin + location.pathname + '#/roulette/' + S.room.code, 'Ссылка-приглашение скопирована');
   else if (a === 'ready') ready();
   else if (a === 'bot-add') botAct('krot_bot_add', {});
   else if (a === 'bot-del') botAct('krot_bot_del', { p_seat: +b.dataset.seat });
@@ -668,33 +669,19 @@ async function checkProof() {
    ============================================================ */
 function drawMenu(wait) {
   if (!root) return;
-  if (!wait && api !== Demo) {   // владелец 21.11: страницы-меню режима нет — вне комнаты сразу главная сайта (там «Играть» = поиск)
-    if (!authed() && typeof openAuth === 'function') setTimeout(() => openAuth('login'), 300);
-    if (location.hash.indexOf('#/krot') === 0) location.hash = '#/';
-    return;
+  // владелец 22.11: страницы-меню режима нет совсем (логотип, «Найти игру», «Создать лобби» убраны, и в демо тоже).
+  // wait — проверяем, нет ли идущей игры: сразу новый экран загрузки (раньше на секунду мелькало старое меню); иначе — главная сайта
+  if (wait) {
+    view = 'menu'; document.body.classList.add('krot-room'); setTimeout(setTop);
+    root.classList.remove('in-room', 'chat-on', 'lock', 'show-res', 'aim', 'can-pick', 'paused'); root.classList.add('in-menu'); delete root.dataset.ph;
+    if (G) G.menu(true);
+    ui.innerHTML = `<div class="kr-mid ld">${preHtml()}</div>`;
+    ensureHandlers(); return;
   }
-  view = 'menu'; document.body.classList.remove('krot-room'); setTimeout(setTop); root.classList.remove('in-room', 'chat-on', 'lock', 'show-res', 'aim', 'can-pick', 'paused'); root.classList.add('in-menu'); delete root.dataset.ph;
-  if (G) G.menu(true);
-  const can = authed() || api === Demo;
-  ui.innerHTML = `<div class="kr-menu"><section class="kr-mbox kr-glass">
-    <img class="kr-logo" src="assets/main/rr-logo.webp" alt="Русская рулетка — RUSH CASE" draggable="false">
-    <p class="kr-tag">Пять игроков, один револьвер. Крутите барабан сколько угодно — но выстрелить придётся. Остаётся один.</p>
-    <ul class="kr-facts"><li><b>5</b><span>игроков</span></li><li><b>6</b><span>гнёзд</span></li><li><b>1</b><span>выживет</span></li></ul>
-    ${wait ? '<p class="kr-wait"><i class="kr-spin"></i>Проверяем, нет ли у вас идущего матча…</p>' : can ? `
-    ${menuPlay()}
-    <form class="kr-join" id="krJoin" autocomplete="off"><input id="krCode" maxlength="6" placeholder="Код группы друга" spellcheck="false" aria-label="Код группы друга"><button class="kr-btn">В группу</button></form>` : `
-    <button class="kr-btn go kr-big" data-a="login"><span>Войти и играть</span><small>Режим бесплатный — нужен только аккаунт</small></button>`}
-    <div class="kr-mlinks"><button class="kr-link" data-a="how">${ICO.help}Как играть</button>${DEMO_OK && api !== Demo ? '<a class="kr-link" href="#/krot/demo">Демо с ботами (только на этом компьютере)</a>' : ''}</div>
-  </section></div>`;
-  ensureHandlers();
+  if (!authed() && api !== Demo && typeof openAuth === 'function') setTimeout(() => openAuth('login'), 300);
+  if (/^#\/(roulette|krot)(\/|$)/.test(location.hash)) location.hash = '#/';
 }
-// кнопки меню: поиск и группа (подбор как в CS2 — раздел «Подбор матча»)
 const pnum = p => p ? p.members.length + (p.bots ? p.bots.length : 0) : 0;   // мест в лобби: люди + боты (владелец 20.11)
-function menuPlay() {
-  const p = MM.st && MM.st.party, srch = !!(p && p.state === 'search'), n = p ? pnum(p) : 1;
-  return `<button class="kr-btn ${srch ? 'red' : 'go'} kr-big" data-a="play"><span>${srch ? 'Отменить поиск' : 'Найти игру'}</span><small>${srch ? 'Идёт поиск: <b id="krMmT">0:00</b>' : n > 1 ? `Лобби ${n}/5${n >= 5 ? " · без очков недели" : ""}` : 'Случайные игроки · очки недели'}</small></button>
-    <button class="kr-btn kr-big" data-a="invite"><span>${n > 1 ? `Лобби ${n}/5` : 'Создать лобби'}</span><small>Код или ссылка · до 5 человек</small></button>`;
-}
 function drawBusy(on) { if (root) root.classList.toggle('busy', on); }
 function ensureHandlers() {
   if (root._krH) return; root._krH = true;
@@ -1199,7 +1186,7 @@ function introTick() {   // отсчёт «Подготовка к раунду�
 }
 // ---------- экран загрузки: все приняли → ~10 с, все успевают открыть игру, проверить микрофон и звук ----------
 const TIPS = ['Крутить барабан можно сколько угодно раз — но выстрелить всё равно придётся.', 'Не крутили барабан — выстрел будет из следующего гнезда.', 'На ход — 20 секунд. Не успели — револьвер решит за вас.', 'Кто стреляет первым в раунде, решает случай.', 'С каждым раундом патронов больше: один, два, три.', 'В финале один на один в барабане пять патронов из шести.', 'После пустых щелчков шанс растёт. Может, стоит крутануть?', 'Выбывшие смотрят молча — живые их не слышат.', 'Здесь не бывает ничьих. Остаётся один.', 'Удача любит тех, у кого не дрожат руки.', 'Зажмите ЛКМ и ведите мышью — осмотритесь за столом.', 'Tab — таблица игроков: щелчки, прокрутки, места.', 'Победитель получает больше всех очков недели.', 'Деньги на столе — для антуража. Ставка здесь — жизнь.'];   // фразы экрана загрузки (владелец 20.11: тематические)
-let loadSent = 0, tipN = rnd(TIPS.length), tipAt = 0, lastLd = null, slideAt = 0;
+let loadSent = 0, tipN = rnd(TIPS.length), tipAt = 0, lastLd = null, slideAt = 0, ldN = 0, ldPre = null;   // ldN — кадр (заставка → предзагрузка → экран), ldPre — когда показана предзагрузка
 function markLoaded() {   // игра у меня загрузилась (3D готово или без 3D) — сообщаем серверу
   if (!S || !room || loadSent === room || S.room.phase !== 'lobby' || !S.room.mm) return;
   if (!(G || root.classList.contains('no3d'))) return;
@@ -1218,16 +1205,25 @@ function loadPlayers() {
   }).join('');
 }
 function loadHtml() {
-  const n0 = rnd(LOAD_N); slideAt = Date.now();
+  const pre = ldPre && Date.now() - ldPre.at < 15000 ? ldPre : null; ldPre = null;   // уже шла предзагрузка — тот же кадр, наезд и подсказка продолжаются
+  const n0 = pre ? ldN : (ldN = rnd(LOAD_N)); slideAt = pre ? pre.at : Date.now(); const dl = pre ? Math.min(8.5, (Date.now() - pre.at) / 1000) : 0;
   return `<section class="rrl">
-    <div class="rrl-bg" id="rlBg">${Array.from({ length: LOAD_N }, (_, i) => `<i class="${i === n0 ? 'on' : ''}" style="background-image:url(assets/rr/load/${i + 1}.webp?v=2)"></i>`).join('')}</div>
+    <div class="rrl-bg" id="rlBg">${ldSlides(n0, dl)}</div>
     <div class="rrl-top"><button class="rrl-x" data-a="leave" type="button">Выйти</button></div>   <!-- владелец 21.11: без логотипа и без списка игроков -->
     <div class="rrl-bot">
       <div class="rrl-map"><span class="rrl-mode">${S.room.points ? 'Быстрая игра' : 'Игра с друзьями'}</span><h1>Подпольное казино</h1></div>
-      <p class="rrl-tip in" id="krTip">${esc(TIPS[tipN % TIPS.length])}</p>
+      <p class="rrl-tip${pre ? '' : ' in'}" id="krTip">${esc(TIPS[tipN % TIPS.length])}</p>
       <div class="rrl-st" id="krLdSt">Загрузка…</div>
       <div class="rrl-bar"><i id="krLdBar"></i></div>
     </div></section>`;
+}
+const ldSlides = (n0, dl) => Array.from({ length: LOAD_N }, (_, i) => `<i class="${i === n0 ? 'on' : ''}" style="background-image:url(assets/rr/load/${i + 1}.webp?v=2)${i === n0 && dl ? `;animation-delay:-${dl.toFixed(2)}s` : ''}"></i>`).join('');
+// предзагрузка (владелец 22.11): пока проверяем, нет ли идущей игры, — тот же экран загрузки без данных комнаты (без режима, «Выйти» и отсчёта)
+function preHtml() {
+  ldPre = { at: Date.now() };
+  return `<section class="rrl"><div class="rrl-bg" id="rlPre">${ldSlides(ldN, 0)}</div>
+    <div class="rrl-bot"><div class="rrl-map"><span class="rrl-mode">&nbsp;</span><h1>Подпольное казино</h1></div>
+      <p class="rrl-tip in">${esc(TIPS[tipN % TIPS.length])}</p><div class="rrl-st">Загрузка…</div><div class="rrl-bar"><i></i></div></div></section>`;
 }
 // экран загрузки: отсчёт, полоска, кого ждём, смена подсказок (из uiTick)
 function loadTick() {
@@ -1293,7 +1289,7 @@ function tvAct(a) {   // кнопка на экране = та же кнопка
 function resultText() {
   if (!S || S.room.phase !== 'done') return '';
   const w = S.players.find(p => p.place === 1), me = myPlayer();
-  return `RUSH CASE · Русская рулетка — победил ${w ? w.name : '—'}.${me && me.place ? ' Моё место: ' + me.place + '.' : ''} ${location.origin}/#/krot`;
+  return `RUSH CASE · Русская рулетка — победил ${w ? w.name : '—'}.${me && me.place ? ' Моё место: ' + me.place + '.' : ''} ${location.origin}/#/roulette`;
 }
 
 /* ---------- окна поверх игры ---------- */
@@ -2022,15 +2018,16 @@ function makeWorld(T, RB, RE, cv, PP) {
   const tween = (dur, fn, delay = 0) => new Promise(res => tw.push({ t0: clock + delay, dur, fn, res }));
   const seatYaw = s => SEAT[s].yaw;
 
-  /* персонажи CS2 (этап 5): assets/krot/<имя>.glb (~1 МБ: без анимаций, WebP, meshopt). Грузятся после показа стола, до тех пор — манекены.
-     Все четыре — один скелет CS2 (рост ~2 м, лицом в +z). Посадка — поворотом костей каждый кадр: корпус чуть вперёд, ноги — IK
+  /* персонажи CS2 (этап 5): assets/krot/<имя>.glb (0,5–1,2 МБ: без анимаций, WebP, meshopt). Грузятся после показа стола, до тех пор — манекены.
+     Все — один скелет CS2 (рост ~2 м, лицом в +z). Посадка — поворотом костей каждый кадр: корпус чуть вперёд, ноги — IK
      бедро→колено→щиколотка под столом, руки — IK к нижним углам карточки (ладони за карточкой), голова — head_0/neck_0 по взгляду игрока;
-     дыхание, при речи — кивок и жест правой рукой. Кто где сидит — случайно на каждую игру (у всех одинаково: от номера комнаты).
-     У своего места голова сжата в ноль (вид от первого лица). */
-  const CHARS = ['romanov', 'dragomir', 'fbi', 'prof'], MDL = [],
-    TWIN = { from: 1, tint: [.5, .58, .72] },   // 5-е место: копия Драгомира в другой одежде (пока нет 5-го персонажа); красим только одежду
-    MS = .84, HIP = V(0, .565, .035);
-  let mdlOrder = SEATS.map(s => s - 1), mdlKey = null, mdlAlive = true;
+     дыхание, при речи — кивок и жест правой рукой. У своего места голова сжата в ноль (вид от первого лица).
+     Раздача (владелец 22.11): каждую игру 5 РАЗНЫХ случайных из всех CHARS, у всех за столом одинаково (от номера комнаты — mdlDeal);
+     грузятся только розданные. Феникс и Маккой пришли без костей — посажены на скелет Романова (tools/krot-rig.py). */
+  const CHARS = [{ f: 'romanov' }, { f: 'dragomir' }, { f: 'fbi' }, { f: 'prof' }, { f: 'phoenix' }, { f: 'mccoy' },
+      { f: 'dragomir', tint: [.5, .58, .72] }],   // голубой Драгомир: копия, перекрашена только одежда (владелец 22.11: оставить ещё одним)
+    MDL = [], MS = .84, HIP = V(0, .565, .035);
+  let mdlOrder = SEATS.map(s => s - 1), mdlKey = null, mdlAlive = true, mdlGet = null;   // mdlGet — догрузить розданных (есть после загрузки GLTFLoader)
   const _p = V(0, 0, 0), _p3 = V(0, 0, 0), _d1 = V(0, 0, 0), _d2 = V(0, 0, 0), _n = V(0, 0, 0), _mv = V(0, 0, 0), _sc = V(0, 0, 0), _ps = V(0, 0, 0);
   const _e1 = V(0, 0, 0), _e2 = V(0, 0, 0), _e3 = V(0, 0, 0), _e4 = V(0, 0, 0), _f1 = V(0, 0, 0), _f2 = V(0, 0, 0), _f3 = V(0, 0, 0), _t1 = V(0, 0, 0), _t2 = V(0, 0, 0), _t3 = V(0, 0, 0);
   const _qa = new T.Quaternion(), _qb = new T.Quaternion(), _qc = new T.Quaternion(), _qg = new T.Quaternion(), _qs = new T.Quaternion(), _qh = new T.Quaternion(), _qh2 = new T.Quaternion(), _qI = new T.Quaternion(), _m2 = new T.Matrix4(), _mi = new T.Matrix4(), _eg = new T.Euler(0, 0, 0, 'YXZ');
@@ -2150,11 +2147,11 @@ function makeWorld(T, RB, RE, cv, PP) {
       showAV(a);
     }
   };
-  const mdlShuffle = key => {   // одинаковая у всех перестановка от номера комнаты
+  const mdlDeal = key => {   // раздача: место → персонаж; 5 разных из всех CHARS, одинаково у всех (от номера комнаты; новая игра — новая комната)
     let h = 2166136261; for (const ch of String(key)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
     const rnd2 = () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
-    const o = SEATS.map(s => s - 1); for (let i = NS - 1; i > 0; i--) { const j = Math.floor(rnd2() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
-    return o;
+    const o = CHARS.map((c, i) => i); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(rnd2() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+    return o.slice(0, NS);   // CHARS должно быть не меньше NS: одна модель — одно место
   };
   setTimeout(() => {
     if (!mdlAlive) return;
@@ -2180,19 +2177,26 @@ function makeWorld(T, RB, RE, cv, PP) {
           gun.half = (bb.max.z - bb.min.z) / 2; gun.muzzle = V(bb.max.x - c.x, .039, 0);   // ось ствола — на 3,9 см выше центра (замер 20.11)
         } catch (e) { console.warn('RR revolver', e); }
       }, undefined, e => console.warn('RR revolver', e));
-      CHARS.forEach((n, i) => ld.load('assets/krot/' + n + '.glb?v=1', gl => {
-        if (!mdlAlive) { gl.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { for (const k in o.material) { const v = o.material[k]; if (v && v.isTexture) v.dispose(); } o.material.dispose(); } }); return; }
-        try {
-          const twin = i === TWIN.from && NS > CHARS.length ? SKU.clone(gl.scene) : null;   // копию — до setupModel (он двигает кости)
-          MDL[i] = setupModel(gl, i);
-          if (twin) {
-            const tc = new T.Color().setRGB(...TWIN.tint);
-            twin.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); if (/body/i.test(o.material.name)) o.material.color.multiply(tc); } });
-            MDL[CHARS.length] = setupModel({ scene: twin }, CHARS.length);
-          }
-          mdlApply();
-        } catch (e) { console.warn('KROT model', n, e); }
-      }, undefined, e => console.warn('KROT model', n, e)));
+      const files = {}, asked = new Set();   // файл → загрузка (из одного файла может быть два персонажа); какие персонажи уже запрошены
+      const file = n => files[n] || (files[n] = new Promise((ok, no) => ld.load('assets/krot/' + n + '.glb?v=1', ok, undefined, no)));
+      const drop = sc => sc.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { for (const k in o.material) { const v = o.material[k]; if (v && v.isTexture) v.dispose(); } o.material.dispose(); } });
+      mdlGet = () => {
+        if (!mdlAlive || mdlKey == null) return;   // до номера комнаты раздачи нет — ничего лишнего не грузим
+        for (const i of mdlOrder) {
+          if (MDL[i] || asked.has(i)) continue;
+          asked.add(i); const c = CHARS[i];
+          file(c.f).then(gl => {
+            if (!mdlAlive) { drop(gl.scene); return; }
+            try {
+              const sc = SKU.clone(gl.scene);   // копия — до setupModel (он двигает кости); у голубого Драгомира свои материалы
+              if (c.tint) { const tc = new T.Color().setRGB(...c.tint); sc.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); if (/body/i.test(o.material.name)) o.material.color.multiply(tc); } }); }
+              MDL[i] = setupModel({ scene: sc }, i);
+              mdlApply();
+            } catch (e) { console.warn('RR model', c.f, e); }
+          }, e => console.warn('RR model', c.f, e));
+        }
+      };
+      mdlGet();
     }).catch(e => console.warn('KROT models', e));
   }, 400);
 
@@ -2396,7 +2400,7 @@ function makeWorld(T, RB, RE, cv, PP) {
   // снимок сервера → кто за столом, кто ходит, кто выбыл; револьвер — перед тем, чей ход
   W.sync = d => {
     mySeat = d.me.seat || 1;
-    if (d.room && d.room.id != null && d.room.id !== mdlKey) { mdlKey = d.room.id; mdlOrder = mdlShuffle(mdlKey); mdlApply(); }
+    if (d.room && d.room.id != null && d.room.id !== mdlKey) { mdlKey = d.room.id; mdlOrder = mdlDeal(mdlKey); mdlApply(); if (mdlGet) mdlGet(); }
     const g = d.game, ph = d.room.phase;
     for (const s of SEATS) {
       const a = AV[s], p = d.players.find(x => x.seat === s);
@@ -3052,7 +3056,7 @@ function makeWorld(T, RB, RE, cv, PP) {
     if (scene.environment) scene.environment.dispose();
     ren.dispose(); try { ren.forceContextLoss(); } catch (e) { /* уже потерян */ }
   };
-  W.dbg = { AV, MDL, cam, ren, scene, order: o => { mdlOrder = o; mdlApply(); }, look: (y, p) => { yaw = y; pitch = p; userAt = clock; auto = null; } };   // для проверки из браузера (KROT.dbg.world().dbg)
+  W.dbg = { AV, MDL, cam, ren, scene, order: o => { mdlOrder = o; mdlApply(); if (mdlGet) mdlGet(); }, deal: k => mdlDeal(k), chars: CHARS, get mdlOrder() { return mdlOrder; }, look: (y, p) => { yaw = y; pitch = p; userAt = clock; auto = null; } };   // для проверки из браузера (KROT.dbg.world().dbg)
   W.resetRound();
   return W;
 }
@@ -3642,12 +3646,12 @@ function mmNoteFor(n) {
   if (t) mmToast(t, n.kind === 'missed' ? 'err' : n.kind === 'requeue' ? 'warn' : '');
 }
 function goGame(id) {
-  if (id === 'demo') { Demo.quick = true; if (location.hash === '#/krot/demo') { const el = $('#kr'); if (el) K.mount(el, 'demo'); } else location.hash = '#/krot/demo'; return; }
+  if (id === 'demo') { Demo.quick = true; if (location.hash === '#/roulette/demo') { const el = $('#kr'); if (el) K.mount(el, 'demo'); } else location.hash = '#/roulette/demo'; return; }
   LS.set('room', id);
-  if (/^#\/krot\/?$/.test(location.hash) || location.hash.indexOf('#/krot/') === 0) {
+  if (/^#\/(roulette|krot)(\/|$)/.test(location.hash)) {
     if (root && view === 'room' && room === id) return;
-    const el = $('#kr'); if (el) K.mount(el); else location.hash = '#/krot';
-  } else location.hash = '#/krot';
+    const el = $('#kr'); if (el) K.mount(el); else location.hash = '#/roulette';
+  } else location.hash = '#/roulette';
 }
 
 /* ---------- окно «Ваша игра готова!» ---------- */
@@ -3748,7 +3752,7 @@ function mmDraw() {
     if (bar) bar.remove();
     clearInterval(MM.clock); MM.clock = 0;
   }
-  mmSlots(); mmCard(); mmMenu();
+  mmSlots(); mmCard();
   if (document.getElementById('krmmWin')) mmWin(true);
 }
 // полоса поиска: в блоке баланса (правая колонка), а если его нет на экране — плавающая справа сверху
@@ -3784,15 +3788,6 @@ function mmCard() {
   b.classList.toggle('krmm-srch', srch);
   const lb = document.querySelector('.mnk-lb'); if (lb) { const n = pnum(p); lb.textContent = n > 1 ? `Лобби · ${n}/${NS}` : 'Лобби'; }
 }
-function mmMenu() {
-  if (!root || view !== 'menu') return;
-  const p = MM.st && MM.st.party, key = p ? p.state + pnum(p) : '-';
-  if (key === MM.menuKey) return; MM.menuKey = key;
-  const box = $('.kr-mbox', root), btn = box && $('[data-a="play"]', box); if (!btn) return;
-  const tmp = document.createElement('div'); tmp.innerHTML = menuPlay();
-  const inv = $('[data-a="invite"]', box);
-  btn.replaceWith(tmp.firstElementChild); if (inv) inv.replaceWith(tmp.lastElementChild);
-}
 
 /* ---------- окно группы (плюс у агента / «Пригласить друзей») ---------- */
 function mmWin(on) {
@@ -3807,7 +3802,7 @@ function mmWin(on) {
   }
   const key = JSON.stringify([p.code, p.state, p.leader, p.members, p.bots, p.admin]);
   if (w.dataset.k === key) return; w.dataset.k = key;
-  const link = location.origin + location.pathname + '#/krot/' + p.code, bots = p.bots || [], adm = !!p.admin && p.state === 'idle';   // владелец 20.11: админ добавляет ботов в своё лобби
+  const link = location.origin + location.pathname + '#/roulette/' + p.code, bots = p.bots || [], adm = !!p.admin && p.state === 'idle';   // владелец 20.11: админ добавляет ботов в своё лобби
   // окно лобби (владелец 21.11: «интереснее, как в CS2»): состав — пять карточек в ряд, у лидера корона; код — плитками
   const crown = '<svg class="krl-crown" viewBox="0 0 20 14" aria-hidden="true"><path fill="currentColor" d="M1 4l4.5 3.5L10 1l4.5 6.5L19 4l-2 9H3z"/></svg>';
   const IC_COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
@@ -3909,23 +3904,25 @@ const Demo = (() => {   // «Русская рулетка» без сервер
   const LINES = { turn: ['Ну, с богом.', 'Моя очередь…', 'Руки трясутся, честно.', 'Давай уже.', 'Ладно, поехали.'], click: ['Фух.', 'Пусто!', 'Живой.', 'Следующий!'],
     bang: ['Минус один…', 'Жёстко.', 'Вот и раунд.', 'Ох.'], chat: ['Ага.', 'Посмотрим.', 'Удачи всем.', 'Не тяни.', '😅'] };
   const now = () => Date.now();
-  const pl = (seat, me) => ({ seat, name: me ? myName() : NAMES[seat - 2], me: !!me, ready: false, online: true, left: false, loaded: false, alive: true, place: null, pts: null, clicks: 0, spins: 0, bet: null, won: null, back: null, tp: me ? 0 : Math.floor(Math.random() * 900) });
+  let seats = SEATS.slice();   // демо-раздача мест: [моё, боты…] — каждую игру заново (как на сервере)
+  const pl = (k, me) => ({ seat: seats[k], name: me ? myName() : NAMES[k - 1], me: !!me, ready: false, online: true, left: false, loaded: false, alive: true, place: null, pts: null, clicks: 0, spins: 0, bet: null, won: null, back: null, tp: me ? 0 : Math.floor(Math.random() * 900) });
   function reset() {
     if (D.bal == null) D.bal = 3000;   // демо-баланс (настоящий не трогаем)
-    st2 = { room: { id: 900001, code: 'DEMO42', kind: 'quick', points: true, money: true, phase: 'lobby', rev: 1, phase_at: now(), deadline: null, paused: false, owner: true, turn_sec: RR.turn,
+    seats = shuffle(SEATS.slice());
+    st2 = { room: { id: 900000 + rnd(99999), code: 'DEMO42', kind: 'quick', points: true, money: true, phase: 'lobby', rev: 1, phase_at: now(), deadline: null, paused: false, owner: true, turn_sec: RR.turn,
       min_bet: RR.minBet, max_bet: RR.maxBet, fee: RR.fee, vote_sec: RR.voteSec, max_bul: RR.maxBul },
-      players: [pl(1, true)], chat: [], cid: 0, g: null, plan: [] };
+      players: [pl(0, true)], chat: [], cid: 0, g: null, plan: [] };
     sys('Демо-комната: проба без сервера, вместо людей — боты.');
     clearInterval(iv); iv = setInterval(step, 200); clearInterval(heads); heads = setInterval(botHeads, 700);
     if (D.quick) {   // пришли из демо-подбора: все уже приняли — экран загрузки
       D.quick = false;
-      for (let s = 2; s <= NS; s++) { const p = pl(s); p.ready = true; st2.players.push(p); }
-      st2.players[0].ready = true;
+      for (let k = 1; k < NS; k++) { const p = pl(k); p.ready = true; st2.players.push(p); }
+      st2.players.sort((a, b) => a.seat - b.seat); st2.players.forEach(p => { if (p.me) p.ready = true; });
       st2.room.mm = true; st2.room.load_at = now(); st2.room.deadline = now() + 10000;
-      st2.players.slice(1).forEach(p => later(1200 + rnd(5500), () => { p.loaded = true; bump(); }));
+      st2.players.filter(p => !p.me).forEach(p => later(1200 + rnd(5500), () => { p.loaded = true; bump(); }));
       return;
     }
-    [1300, 2300, 3200, 4000].forEach((t, i) => later(t, () => { const p = pl(i + 2); st2.players.push(p); sys(`Игрок ${p.name} сел за стол.`); bump(); }));
+    [1300, 2300, 3200, 4000].forEach((t, i) => later(t, () => { const p = pl(i + 1); st2.players.push(p); st2.players.sort((a, b) => a.seat - b.seat); sys(`Игрок ${p.name} сел за стол.`); bump(); }));
     later(4900, () => { st2.players.forEach(p => { if (!p.me) p.ready = true; }); bump(); });
     later(5000, () => { if (st2.room.phase === 'lobby') { st2.room.phase_at = now(); st2.room.deadline = now() + 4000; bump(); } });
   }

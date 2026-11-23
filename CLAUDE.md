@@ -8,6 +8,7 @@
 - **Перед задачей — вопросы через AskUserQuestion** (варианты кнопками, рекомендуемый первым с «(Рекомендую)»).
   Любой вопрос владельцу — только списком вариантов, не текстом. Мелкие однозначные правки — без вопросов.
 - **Журнал — каждое действие (владелец 20.11):** после каждого шага сразу запись в `ЖУРНАЛ.md` той папки/ветки, где идёт работа: что сделано, какие файлы, откуда взято, что дальше. Владелец работает с разных профилей Claude — память профиля другому не видна, поэтому всё нужное для продолжения должно быть в журнале и планах.
+- **Графика (GFX, с 22.11):** всё новое тяжёлое (3D, холсты, видео) — учитывать `GFX.low` (экономная: 30 кадров/с, разрешение `GFX.dpr(1.25)`, простые тени), частоту 3D ограничивать (не больше 60). Стекло в экономной без размытия — тёмную подложку строит `gfxGlassCss()` сам. Подробно — ЖУРНАЛ.md 22.11 «оптимизация».
 - **Экономить лимиты:** большие файлы НЕ читать целиком — только `grep -n` + `sed -n 'A,Bp'` нужного куска.
   - `js/extra.js` 2,4 МБ, `js/app.js` ~6600 строк / 640 КБ, `css/style.css` ~4300 строк / 410 КБ — только точечно.
   - `ЖУРНАЛ.md` — читать только верхнюю (свежую) запись; строки очень длинные, резать `cut -c1-300`.
@@ -44,6 +45,7 @@
   Case ~2315 (`openCase` ~2441), Upgrade ~2684, Contracts ~3088, Bonus ~3471 (розыгрыши: gaLoad/gaCard/gaMount/gaVerify/gaWinCheck, сервер supabase/giveaways.sql, админка admGa, стример — gaStrWin на #/invite), Profile ~3591, Faq/Docs ~3806,
   Auth ~3897, Deposit ~4125, Jackpot ~4492, Tournaments ~6253, «Собери сам» `#/build` (pageBuild/buildCalc, сервер — supabase/build_case.sql, открытие через `#/case/build`), Crash `#/crash` ~6630 (pageCrash; сервер — supabase/crash.sql, модель assets/c4.glb, three.js через importmap; фон — видео-пролёт assets/crash-fly.mp4 + путь камеры assets/crash-fly.json из blender/scenes/location-crash-plant.blend, см. ЖУРНАЛ.md 13.11)
 - Рефералы `#/invite` (pageInvite/mountInvite, rfDraw, rfChart, rfList; стили `.rf-*`), админка `admRef` — сервер supabase/referral2.sql (кошелёк, стримеры, защита), см. ЖУРНАЛ.md 15.11
+- **Пикем** `#/pickem` (PGL Major Singapore 2026, с 23.11): раздел «ПИКЕМ» в САМОМ НАЧАЛЕ js/app.js (pagePickem/mountPickem, медаль у аватарки — ava(), билет PK_TICKET в кейсе MAJOR), стили css/pickem.css, сервер supabase/pickem.sql, вкладка админки «Пикем» (матчи, «Итог», главный приз). Картинки — assets/pickem/, рендеры — blender-coin/. Новый CSS-класс — сначала grep в css/style.css (были конфликты .pk-c, .live).
 - Админка: `pageAdmin` ~4931, `ADM_TABS` ~5101, `admDraw`, `admCases` (витрина), `admBlocks`, `admBanners`, `admPlayers`,
   `axCrash` (краш), `admLuck`, `admGive`, `admPromo`, `admStaff`, `admSupport`, `admXls`, `admSync`
 - Объявление при входе (как «Приглашение на тест» CS2): annOpen/annMaybe, окно .m-ann; админка admAnn (вкладка «Объявление»); хранение site_cfg 'announce', «показано» — localStorage rc.ann = ver
@@ -63,6 +65,7 @@
 `.claude/launch.json` → `preview_start {name: "rushcase"}` (http://localhost:5178, `tools/serve.js`).
 
 ## Незаконченное (на 04.11.2026)
+- **Оценки 22.11: оптимизация ПК 8/10, телефон 6/10, безопасность 6/10 — и что исправить по пунктам** (владелец: «чтобы с любого профиля вернуться и исправить именно эти оценки»): `ОЦЕНКА.md` в ветке main (папка `.claude/worktrees/main-snd`). Подробности безопасности — ТОЛЬКО локально `D:\Кейсы\БЕЗОПАСНОСТЬ_ЛОКАЛЬНО.md` (не в git: репозиторий публичный — про слабые места в git, журнал и чат ничего не писать). Первым — пункт 3.1 (проверка одного права на боевой базе).
 - **«Русская рулетка» вместо «Крота» — ВЫЛОЖЕНА 20.11 и открыта всем** (адрес #/krot, сервер supabase/roulette.sql запущен). Дальше — анимации (выстрел, кровь, падение) на локалке в ветке `roulette`, папка `D:/Кейсы/.claude/worktrees/roulette`: сначала `ПЛАН_РУЛЕТКА.md` («Как продолжить») и верх `ЖУРНАЛ.md`. Просмотр — `preview_start {name: "roulette"}` → http://localhost:5200/#/krot/demo; настоящий режим с ботами — tools/rr/fake-server.mjs.
 - **Оплата не проверена реальным платежом** (1plata, Skinslink, SkinsMoney) — см. ЖУРНАЛ.md, «ИТОГ 04.11». После проверки SkinsMoney удалить секрет SM_ALLOW_TEST и выключить их Test Mode.
 - «Башня» (#/tower) — отложена: код есть, меню/маршрут/админка скрыты, supabase/tower.sql не запущен.
