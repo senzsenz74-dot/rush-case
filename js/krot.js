@@ -994,11 +994,12 @@ function voteWarn() {   // нажал выстрел / R во время гол�
   el.classList.remove('out', 'nudge'); void el.offsetWidth; el.classList.add('nudge');
   clearTimeout(vwT); vwT = setTimeout(() => { el.classList.add('out'); vwT = setTimeout(() => el.remove(), 360); }, 2200);
 }
-function bankSpend(c) {   // патрон куплен: под банком «−50 ₽» — появляется и гаснет (владелец 21.11)
+function bankSpend(c, ms = 2700) {   // патрон куплен: под банком «−50 ₽» — появляется и гаснет (владелец 21.11); ms — сколько держать (обучение — дольше)
   const bk = root && $('#rrBank', root); if (!bk) return;
-  const m = document.createElement('small'); m.className = 'rr-bank-m'; m.innerHTML = '−' + money(c); bk.appendChild(m);
+  bk.querySelectorAll('.rr-bank-m').forEach(x => x.remove());
+  const m = document.createElement('small'); m.className = 'rr-bank-m'; m.innerHTML = '−' + money(c); m.style.animationDuration = (ms - 100) + 'ms'; bk.appendChild(m);
   bk.classList.remove('hit'); void bk.offsetWidth; bk.classList.add('hit');
-  setTimeout(() => { m.remove(); bk.classList.remove('hit'); }, 2700);
+  setTimeout(() => { m.remove(); if (!bk.querySelector('.rr-bank-m')) bk.classList.remove('hit'); }, ms);
 }
 async function voteAct(kind) {   // 'start' | 'yes' | 'no'
   if (voteBusy || !S || !S.game) return;
@@ -3902,7 +3903,9 @@ async function rrPlayed() {   // играл до появления обучен
   if (!authed() || !sb) return false;
   try { const u = getUser(); const { data } = await sb.from('rr_points').select('games').eq('uid', u.id); return (data || []).some(r => r.games > 0); } catch (e) { return false; }
 }
-const TT = { on: false, i: 0, shown: false, fin: false, at: 0, look: 0, el: null, ln: null, sk: null, eg: null, p: null, gone: 0, end: false };
+const TT = { on: false, i: 0, shown: false, fin: false, at: 0, look: 0, el: null, ln: null, sk: null, eg: null, p: null, gone: 0, end: false, bk0: 0, cost: 0 };
+const ttBank = () => money((S && S.room.bank) || 0);
+const ttCost = () => money((S && S.room.vote_cost) || 0);
 const TT_FREE = { w: [0, TOP + .05, 0], free: true };   // шаг без предмета — плашка стоит над центром стола (тоже в комнате, владелец 23.11)
 const ttTouch = () => !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 const ttG = () => S && S.game, ttPh = () => S && S.room.phase;
@@ -3937,6 +3940,7 @@ const TS = [
   { id: 'bet', o: 'Ставка', t: 'Поднимите ставку', d: 'Победитель забирает с каждого не больше своей ставки. <b>Здесь деньги ненастоящие.</b>', task: 'Выберите фишку', ptr: () => ttDom('#rrBet .rr-bcs'), wait: 'bet', next: 'Оставить 100 ₽', hold: 900 },
   { o: 'Жребий', t: 'Кто стреляет первым?', d: 'Револьвер крутится в центре стола и сам выбирает. Дальше ход идёт по кругу.', ptr: ttGun,
     enter: () => Demo.go(3200, ttSeat(ttMe(), 1, -1)), until: ttGo3, hold: 300 },
+  { o: 'Банк', t: 'Банк игры', d: () => `Сейчас в банке <b>${ttBank()}</b> — ставки всех пятерых. Последний выживший забирает его: с каждого не больше своей ставки, остальное вернётся, минус 5% сайту.`, ptr: () => ttDom('#rrBank'), next: true },   // владелец 23.11: показать банк
   { o: () => ttNm(ttTurn()), t: 'Ходит соперник', d: 'Барабан можно крутить сколько угодно — потом обязательно выстрел в себя. Смотрите.', ptr: () => ttBody(ttTurn()),
     enter: () => Demo.bot(1, false), on: ev => ev.kind === 'click', hold: 1500 },
   { o: 'Барабан', t: 'Прокрутите барабан', d: 'Нажали — одно деление. Зажали — крутится, пока держите.', chance: true,
@@ -3945,10 +3949,12 @@ const TS = [
     chance: true, ptr: ttHand, allow: ['spin'], next: true },
   { o: 'Револьвер', t: 'Выстрел', d: 'Стреляете в себя. Сердце застучит — так и задумано.', chance: true,
     task: () => (ttTouch() ? 'Нажмите «Выстрел»' : `Нажмите ${kb('Пробел')}`), ptr: ttHand, allow: ['spin', 'shoot'], on: (ev, me) => ev.kind === 'click' && me, hold: 1600 },
-  { o: 'Поднять руку', t: 'Вы выжили!', d: () => `Выжившему можно предложить +1 патрон следующему — ${ttNm(ttTurn())}. Патрон оплачивает банк.`,
+  { o: 'Поднять руку', t: 'Вы выжили!', d: () => `Выжившему можно предложить +1 патрон следующему — ${ttNm(ttTurn())}. Патрон стоит <b>${ttCost()}</b> — их спишут из банка.`,
     task: () => (ttTouch() ? 'Нажмите эту кнопку' : `Нажмите ${kb('G')}`), ptr: () => ttDom('#rrVb'), at: () => canVote() && !rrPre(), allow: ['vote'], wait: 'vstart', hold: 300 },
   { o: 'Голосование', t: 'Голосуют живые', d: `${kb('F1')} — «за», ${kb('F2')} — «против». Нужна половина «за». Вы предложили — ваш голос уже «за».`,
-    ptr: () => ttDom('#rrVt', 'r'), on: ev => ev.kind === 'vote_end', until: () => Date.now() - TT.at > 1500 && !(ttG() || {}).vote, hold: 2000 },
+    ptr: () => ttDom('#rrVt', 'r'), on: ev => ev.kind === 'vote_end', until: () => Date.now() - TT.at > 1500 && !(ttG() || {}).vote, hold: 700 },
+  { o: 'Банк', t: 'Списано из банка', d: () => (TT.cost ? `Патрон куплен — из банка ушло <b>${money(TT.cost)}</b>: было ${money(TT.bk0)}, стало ${ttBank()}. Каждый купленный патрон уменьшает выигрыш.` : 'Голосование не прошло — банк не тронули.'),
+    ptr: () => ttDom('#rrBank'), enter: () => { if (TT.cost) bankSpend(TT.cost, 7000); }, next: true },   // владелец 23.11: показать, что с банка списаны деньги
   { o: () => ttNm(ttTurn()), t: () => 'Патронов: ' + ttBul(), d: 'Теперь шанс у него выше. Смотрите…', ptr: () => ttBody(ttTurn()), chance: true,
     enter: () => Demo.bot(0, true), on: ev => ev.kind === 'bang', until: () => ttPh() === 'next', hold: 2800 },
   { o: 'Раунд окончен', t: 'Игрок выбыл', d: 'Выбывшие смотрят молча: их не слышно, чат — только читать. <b>Купленные патроны остаются</b> в барабане.', ptr: ttDead, next: true },
@@ -4049,6 +4055,8 @@ function ttEv(ev) {
   const me = !!ev.seat && ev.seat === ttMe();
   if (ev.kind === 'spin' && me) ttAct('spin');
   if (ev.kind === 'vote' && me) ttAct('vstart');
+  if (ev.kind === 'vote') { TT.bk0 = (S && S.room.bank) || 0; TT.cost = 0; }   // банк до голосования — показать, сколько списано
+  if (ev.kind === 'vote_end') TT.cost = ev.ok ? ev.cost || 0 : 0;
   const s = TS[TT.i]; if (s && TT.shown && !TT.fin && s.on && s.on(ev, me)) ttFinish();
 }
 function ttAllow(kind) {   // можно ли сейчас это действие (иначе плашка «толкается» — смотрите сюда)
