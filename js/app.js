@@ -3185,7 +3185,7 @@ function nwDropSync() {
 function pageMain() {
   // справа от первой новости — значок «?»: при наведении (или нажатии) стеклянная подложка с реквизитами продавца (подвала на главной нет);
   // в самом низу — мелкая приписка про Valve
-  return `<section class="mn"><div class="nw-col" id="nwCol">${newsCol()}</div><div class="mn-lamps" id="mnLamps" aria-hidden="true"><i class="mnl mnl-a"><b class="mnl-d"></b><b class="mnl-g"></b></i><i class="mnl mnl-b"><b class="mnl-d"></b><b class="mnl-g"></b></i></div><div class="mn-agent" id="mnAgent" aria-hidden="true"></div><a class="mni" id="mnInvite" href="#/invite"><i>${INVITE_SVG}</i><span>Пригласить друзей</span></a><div class="mnk" id="mnKrot"><i class="ix-tag ix-new mnk-new">New</i><img src="${MNA.dir}rr-logo.webp?v=${MNA.v}" alt="Русская рулетка — RUSH CASE" decoding="async"><a class="mnk-go" href="#/roulette">${krotOpen() ? 'Играть' : 'Скоро'}</a>${krotOpen() ? '<div class="mnk-fly"><div class="mnk-fbox" role="menu"><button class="mnk-fi mnk-qp" type="button" role="menuitem">Быстрая игра</button><button class="mnk-fi mnk-lb" type="button" role="menuitem">Лобби</button><a class="mnk-fi" href="#/rrtop" role="menuitem">Рейтинг</a></div></div>' : ''}</div><div class="mnr" id="mnRank" hidden></div>
+  return `<section class="mn"><div class="nw-col" id="nwCol">${newsCol()}</div><div class="mn-lamps" id="mnLamps" aria-hidden="true"><i class="mnl mnl-a"><b class="mnl-d"></b><b class="mnl-g"></b></i><i class="mnl mnl-b"><b class="mnl-d"></b><b class="mnl-g"></b></i></div><div class="mn-agent" id="mnAgent" aria-hidden="true"></div><a class="mni" id="mnInvite" href="#/invite"><i>${INVITE_SVG}</i><span>Пригласить друзей</span></a><div class="mnk" id="mnKrot"><i class="ix-tag ix-new mnk-new">New</i><img src="${MNA.dir}rr-logo.webp?v=${MNA.v}" alt="Русская рулетка — RUSH CASE" decoding="async"><a class="mnk-go" href="#/roulette">${krotOpen() ? 'Играть' : 'Скоро'}</a>${krotOpen() ? '<div class="mnk-fly"><div class="mnk-fbox" role="menu"><button class="mnk-fi mnk-qp" type="button" role="menuitem">Быстрая игра</button><button class="mnk-fi mnk-lb" type="button" role="menuitem">Лобби</button><a class="mnk-fi" href="#/roulette/learn" role="menuitem">Обучение</a><a class="mnk-fi" href="#/rrtop" role="menuitem">Рейтинг</a></div></div>' : ''}</div><div class="mnr" id="mnRank" hidden></div>
     <div class="mn-info"><button class="mn-q" id="mnQ" aria-label="Реквизиты продавца" aria-expanded="false"><i></i></button>
       <div class="mn-req" role="tooltip"><small>Продавец</small><b>${LEGAL.name}</b><span>ИНН ${LEGAL.inn}</span><span>ОГРНИП ${LEGAL.ogrnip}</span>
         <span>E-mail: <a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a></span>
@@ -3241,8 +3241,13 @@ const INVITE_SVG = '<svg viewBox="0 0 15 14" aria-hidden="true"><path d="M0.8171
 const MNK_SND = 'assets/main/play.mp3?v=1'; // звук кнопки «Играть» в карточке КРОТ (cs2.mp3 владельца); громкость 0,2 — владелец 12.11: «намного тише»
 // звания «Русской рулетки» за очки за всё время (владелец 21.11): значки assets/rr/ranks (генератор tools/rr/ranks.js), с 780 — высшее
 const RR_RANKS = [['Новичок', 0], ['Игрок', 20], ['Смельчак', 50], ['Счастливчик', 90], ['Хладнокровный', 140], ['Стальные нервы', 210], ['Фаталист', 300], ['Ветеран барабана', 420], ['Бессмертный', 580], ['Легенда рулетки', 780]];
-function mnRankDraw(pts) {   // над головой агента: значок, полоска до следующего звания, число очков — без подложки
+function mnRankDraw(pts, q) {   // над головой агента: значок, полоска до следующего звания, число очков — без подложки
   const el = $('#mnRank'); if (!el) return;
+  el.classList.toggle('q', !!q); el.onclick = q ? () => { location.hash = '#/roulette/learn'; } : null;
+  if (q) {   // владелец 23.11: кто не прошёл обучение рулетки — вместо звания «?» (assets/rr/ranks/rank-q.svg), клик — обучение
+    el.innerHTML = '<span class="mnr-t">Звание откроется после обучения</span><img src="assets/rr/ranks/rank-q.svg?v=1" alt="Звание не открыто" decoding="async"><span class="mnr-qt">Пройти обучение</span>';
+    el.hidden = false; return;
+  }
   pts = Math.max(0, pts | 0); let i = 0; while (i < RR_RANKS.length - 1 && pts >= RR_RANKS[i + 1][1]) i++;
   const [nm, lo] = RR_RANKS[i], nx = RR_RANKS[i + 1], pc = nx ? (pts - lo) / (nx[1] - lo) * 100 : 100;
   el.innerHTML = `<span class="mnr-t">${nm}</span><img src="assets/rr/ranks/rank-${i + 1}.svg" alt="${nm}" decoding="async"><i class="mnr-bar"><b style="width:${pc.toFixed(1)}%"></b></i><span class="mnr-n">${pts}${nx ? `<small> / ${nx[1]}</small>` : ''}</span>`;
@@ -3250,10 +3255,13 @@ function mnRankDraw(pts) {   // над головой агента: значок
 }
 async function mnRank() {   // очки за всё время — сумма rr_points игрока (ему видны только свои строки)
   const el = $('#mnRank'); if (!el) return;
-  if (!sb || !st.user || !st.user.sb || !krotOpen()) { el.hidden = true; return; }
-  const { data, error } = await sb.from('rr_points').select('pts').eq('uid', st.user.id);
+  if (!krotOpen()) { el.hidden = true; return; }
+  if (!sb || !st.user || !st.user.sb) { if (tutDoneSet().has('rr')) el.hidden = true; else mnRankDraw(0, true); return; }   // гость: обучение доступно и без входа
+  const { data, error } = await sb.from('rr_points').select('pts,games').eq('uid', st.user.id);
   if (error || !document.body.contains(el)) return;
-  mnRankDraw((data || []).reduce((s, r) => s + (r.pts || 0), 0));
+  const rows = data || [];
+  if (!tutDoneSet().has('rr') && rows.some(r => r.games > 0)) tutMark('rr');   // уже играл до обучения — оно не нужно
+  mnRankDraw(rows.reduce((s, r) => s + (r.pts || 0), 0), !tutDoneSet().has('rr'));
 }
 function mountMain() {
   nwFeed(); nwPromos(); mnCfgUi(); mnRank(); nwDropSync(); nwVids();
@@ -3886,7 +3894,7 @@ function krotLoad() {
   const one = (tag, attrs) => new Promise((ok, no) => { const e = document.createElement(tag); Object.assign(e, attrs); e.onload = ok; e.onerror = no; document.head.appendChild(e); });
   return (krotLib = Promise.all([one('link', { rel: 'stylesheet', href: 'css/krot.css?v=' + v }), one('script', { src: 'js/krot.js?v=' + v })]).catch(e => { krotLib = null; throw e; }));
 }
-const krotDeps = () => ({ sb, esc, openAuth, toast, user: () => st.user, sound: () => !!st.sound, prc, apply: sbApply, refresh: sbRefresh }); // рулетка на деньги (владелец 21.11): цена, баланс
+const krotDeps = () => ({ sb, esc, openAuth, toast, user: () => st.user, sound: () => !!st.sound, prc, apply: sbApply, refresh: sbRefresh, tutDone: () => tutDoneSet().has('rr'), tutMark: () => tutMark('rr') });   // tut* — обучение рулетки (владелец 23.11) // рулетка на деньги (владелец 21.11): цена, баланс
 document.addEventListener('click', e => {   // «Лобби» в табличке у «Играть» (владелец 21.11; было кнопкой под карточкой): окно лобби с кодом и ссылкой
   const l = e.target.closest && e.target.closest('.mnk-lb'); if (!l || !krotOpen()) return;
   krotLoad().then(() => { window.KROT.mmInit(krotDeps()); window.KROT.mmInvite(); }).catch(() => toast('Не удалось загрузить режим. Обновите страницу.', 'err'));
@@ -11549,7 +11557,7 @@ function tutMark(key) {
 function tutSync() {
   if (!sb || !st.user || !st.user.sb) return;
   let a = []; try { a = JSON.parse(localStorage.getItem('rc.tut') || '[]'); } catch (e) { /* */ }
-  a.filter(k => TUT[k] && !(st.user.tut || []).includes(k)).forEach(tutMark);
+  a.filter(k => (TUT[k] || k === 'rr') && !(st.user.tut || []).includes(k)).forEach(tutMark);   // rr — обучение рулетки (гость мог пройти его до входа)
 }
 // вызывается из route(): кнопка «?» у заголовка + автозапуск при первом заходе
 function tutAuto(key) {

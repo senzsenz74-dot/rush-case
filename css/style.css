@@ -5780,6 +5780,11 @@ button.bw-c:focus-visible{outline:2px solid #84d9fd;outline-offset:2px}
 .mnr-n small{font-size:.82em;color:rgba(255,255,255,.55)}
 .mnr-t{position:absolute;left:50%;bottom:calc(100% + 4px);transform:translate(-50%,4px);white-space:nowrap;font:500 12px/1 'Oswald',var(--ff);letter-spacing:.08em;text-transform:uppercase;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.9);opacity:0;pointer-events:none;transition:opacity .15s,transform .15s}   /* название звания — при наведении, без подложки */
 .mnr:hover .mnr-t{opacity:1;transform:translate(-50%,0)}
+.mnr.q{cursor:pointer}   /* не прошёл обучение рулетки (владелец 23.11): значок «?», под ним — «Пройти обучение», клик — #/roulette/learn */
+.mnr.q img{transition:transform .2s,filter .2s}
+.mnr.q:hover img{transform:translateY(-2px);filter:brightness(1.15)}
+.mnr-qt{font:500 12px/1 'Oswald',var(--ff);letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.88);text-shadow:0 1px 3px rgba(0,0,0,.9)}
+.mnr.q:hover .mnr-qt{color:#fff}
 @media (max-width:1024px){html:not(.phone) .mnr{display:none}}
 /* «Играть» на карточке режима: при наведении слева табличка «Быстрая игра / Лобби / Рейтинг» (владелец 21.11), тёмное стекло CS2; на телефоне — строкой под кнопкой */
 /* метка «NEW» на карточке режима — как у новых кейсов (.ix-tag.ix-new), владелец 21.11 */
