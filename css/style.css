@@ -7980,3 +7980,76 @@ body.streamer .ug-sl-bal .prc-i::before{content:"Д";font:500 62px/1 'Oswald',va
   .cpy-f{flex-direction:column-reverse;align-items:stretch;padding:14px 16px 18px}.cpy-fn{max-width:none;text-align:center}
 }
 @media (prefers-reduced-motion:reduce){.cpy *,.cpy *::before,.cpy *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* ===== стрик: значок-молния (владелец 29.11; js/app.js — skBadge/skRules, сервер — supabase/streak.sql) =====
+   Без подложки и без полоски: картинка уровня (assets/streak/s1–s7.webp), молния светится цветом уровня (силуэт — bolt.webp),
+   от значка летят искры. У уровней меняется только цвет эффекта (--skc). Размер — --sks. */
+.strk{--sks:28px;position:relative;display:inline-block;flex:none;width:var(--sks);height:var(--sks);vertical-align:middle;cursor:pointer;outline:0;-webkit-tap-highlight-color:transparent;transition:transform .2s ease}
+.strk:hover,.strk:focus-visible{transform:scale(1.14)}
+.strk:focus-visible .strk-i{outline:1px solid rgba(132,217,253,.7);outline-offset:2px;border-radius:50%}
+.strk-stat{cursor:default}.strk-stat:hover{transform:none}
+.strk-i{position:absolute;inset:0;background:center/contain no-repeat;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))} /* без цветного ореола вокруг значка: синий/фиолетовый поверх золотого ободка давал зелёную кайму (владелец 29.11) — светится только молния */
+.strk-gl{position:absolute;inset:0;pointer-events:none;filter:blur(calc(var(--sks)*.05));mix-blend-mode:screen;opacity:.45;animation:skBolt 2.4s ease-in-out infinite}
+.strk-gl::before{content:"";position:absolute;inset:0;background:var(--skc);-webkit-mask:url(../assets/streak/bolt.webp) center/100% 100% no-repeat;mask:url(../assets/streak/bolt.webp) center/100% 100% no-repeat}
+.strk-p{position:absolute;left:50%;top:46%;width:max(2.5px,calc(var(--sks)*.1));height:max(2.5px,calc(var(--sks)*.1));margin:min(-1.25px,calc(var(--sks)*-.05)) 0 0 min(-1.25px,calc(var(--sks)*-.05));border-radius:50%;background:color-mix(in srgb,var(--skc) 40%,#fff);box-shadow:0 0 calc(var(--sks)*.14) var(--skc);opacity:0;pointer-events:none;animation:skSpark 1.9s ease-out infinite}
+.strk-p1{--dx:-.72;--dy:-.62}
+.strk-p2{--dx:.78;--dy:-.42;animation-delay:.48s}
+.strk-p3{--dx:.56;--dy:.72;animation-delay:.95s}
+.strk-p4{--dx:-.64;--dy:.56;animation-delay:1.42s}
+@keyframes skBolt{0%,100%{opacity:.4}50%{opacity:1}}
+@keyframes skSpark{0%{opacity:0;transform:translate(calc(var(--dx)*var(--sks)*.22),calc(var(--dy)*var(--sks)*.22)) scale(1)}18%{opacity:1}100%{opacity:0;transform:translate(calc(var(--dx)*var(--sks)),calc(var(--dy)*var(--sks))) scale(.3)}}
+.strk-off .strk-i{filter:grayscale(1) brightness(.8);opacity:.5}
+@media (prefers-reduced-motion:reduce){.strk-gl{animation:none}.strk-gl{opacity:.6}.strk-p{display:none}}
+/* подсказка при наведении — одна на сайт (#skTip), стекло как окна CS2 */
+.strk-tip{position:fixed;z-index:10050;left:0;top:0;display:grid;gap:4px;min-width:150px;max-width:240px;padding:10px 13px 11px;border-radius:2px;background:linear-gradient(180deg,rgba(38,42,51,.95),rgba(18,20,25,.97));border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 32px rgba(0,0,0,.55);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);pointer-events:none;opacity:0;transform:translateY(4px);transition:opacity .15s,transform .15s}
+.strk-tip.on{opacity:1;transform:none}
+.strk-tip::before{content:"";position:absolute;left:0;top:0;right:0;height:2px;background:linear-gradient(90deg,var(--skc),transparent 85%)}
+.strk-tip small{font:700 10px/1 var(--ff-h);letter-spacing:.2em;text-transform:uppercase;color:var(--skc)}
+.strk-tip b{font:500 18px/1.1 'Oswald',var(--ff);text-transform:uppercase;color:#fff}
+.strk-tip span{font-size:12px;line-height:1.35;color:#aeb5c2}
+.strk-tip em{font-style:normal;font-size:11px;color:#6f7784}
+/* лента LIVE: значок справа в строке дропа */
+.ld .strk{position:absolute;z-index:2;right:4px;top:4px;--sks:20px}
+@media (min-width:1025px){
+  .ld .strk{--sks:calc(var(--u)*30);right:calc(var(--u)*10);top:calc(var(--u)*30)}
+  .ld-strk .ld-w,.ld-strk .ld-f{right:calc(var(--u)*46)}
+}
+/* главный экран: рядом со званием «Русской рулетки» над головой агента */
+.mnr-ic{position:relative;display:block;width:50%}
+.mnr .mnr-ic img{width:100%}
+.mnr-strk{position:absolute;left:100%;top:50%;display:flex;transform:translate(6px,-50%)}
+.mnr-strk .strk{--sks:clamp(26px,3.4vh,36px)}
+.mnr:has(.strk:hover) .mnr-t{opacity:0}
+/* профиль (свой и #/u/): у ника */
+.pf2-strk{display:inline-flex;flex:none}
+.pf2-strk:empty{display:none}
+.pf2-strk .strk{--sks:30px}
+/* окно правил (.m-ga, как «Правила» BLAST) */
+.strk-me{display:flex;align-items:center;gap:16px;margin:18px 26px 0;padding:14px 16px;border-radius:2px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
+.strk-me .strk{--sks:58px}
+.strk-me-t{display:grid;gap:4px;min-width:0}
+.strk-me-t b{font:500 24px/1.1 'Oswald',var(--ff);text-transform:uppercase;color:#fff}
+.strk-me-t small{font-size:12.5px;line-height:1.4;color:#9aa2b1}
+.strk-me-t small.ok{color:#7ef0a8}
+.strk-me-t small.warn{color:#ffcf6a}
+.strk-rw{display:grid;gap:8px;margin:10px 26px 0;padding:12px 16px;border-radius:2px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);font-size:13px;line-height:1.45;color:#c9ced8}
+.strk-rw.ok{display:flex;align-items:center;gap:8px;color:#7ef0a8}
+.strk-rw.ok svg{flex:none;width:16px;height:16px}
+.strk-rw small{font-size:12px;color:#8a92a1}
+.strk-bar{position:relative;display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}
+.strk-bar b{position:absolute;left:0;top:0;bottom:0;background:#84d9fd;box-shadow:0 0 6px rgba(132,217,253,.7)}
+.m-strk .ga-ol{padding-top:16px}
+.m-strk .ga-ol .prc-i{display:inline-block;width:1.15em;height:1.15em;border-radius:0;background:currentColor;box-shadow:none;font:inherit;vertical-align:-.24em} /* .ga-ol i красит все <i>, а у цены значок валюты — тоже <i> */
+.strk-lv{list-style:none;margin:6px 26px 0;padding:0;display:grid;gap:4px}
+.strk-lv li{display:flex;align-items:center;gap:12px;padding:7px 12px;border-radius:2px;background:rgba(255,255,255,.035);border:1px solid transparent}
+.strk-lv li.cur{border-color:rgba(132,217,253,.45);background:rgba(132,217,253,.07)}
+.strk-lv li.lk .strk-li{filter:saturate(.75) brightness(.85);opacity:.6}
+.strk-li{flex:none;width:34px;height:34px;background:center/contain no-repeat}
+.strk-ln{display:grid;gap:2px;flex:1;min-width:0}
+.strk-ln b{font:500 15px/1.1 'Oswald',var(--ff);text-transform:uppercase;color:#fff}
+.strk-ln small{font-size:12px;color:#8a92a1}
+.strk-lv li.got .strk-ln small{color:#7ef0a8}
+.strk-lv li.cur .strk-ln small{color:#84d9fd}
+.strk-lp{flex:none;font:500 15px/1 'Oswald',var(--ff);color:#7ef0a8}
+.m-strk .ga-mf{gap:10px}
+@media (max-width:560px){.strk-me,.strk-rw,.strk-lv{margin-left:16px;margin-right:16px}.strk-me .strk{--sks:48px}}

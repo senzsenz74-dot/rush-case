@@ -2232,6 +2232,7 @@ async function srv(fn, args) {
   const { data, error } = await sb.rpc(fn, args || {});
   if (error) { const k = Object.keys(SRV_ERR).find(k => error.message.includes(k)); toast(k ? SRV_ERR[k] : 'Ошибка сервера: ' + error.message, 'err'); return null; }
   if (data && data.data) sbApply(data.data);
+  if (/^(open_case|open_case_free|build_open|ref_gift_open)$/.test(fn)) skSoon(); // стрик: день засчитан, может быть награда
   return data || {};
 }
 async function sbRefresh() {
@@ -3046,6 +3047,107 @@ function renderFooter() {
   <div class="container ft-bottom"><span class="age">18+</span><p class="ft-legal">© ${new Date().getFullYear()} RUSH CASE. ${LEGAL.name}, ИНН ${LEGAL.inn}, ОГРНИП ${LEGAL.ogrnip}. Сайт не аффилирован с Valve Corporation. Counter-Strike 2 и Steam — товарные знаки Valve Corporation. Все изображения предметов принадлежат их правообладателям.</p><p class="ft-req"><a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a></p></div>`;
 }
 
+/* ---------- СТРИК (владелец 29.11): сколько дней подряд игрок открывает кейсы — значок-молния, 7 уровней ----------
+   Считает сервер (supabase/streak.sql): день — за любое открытие кейса, граница дня — 00:00 МСК, пропуск — в 0.
+   Значок с 10 дней (10·20·…·70 — уровни 1–7, assets/streak/s1–s7.webp), без подложки: светится молния, летят искры,
+   у уровней меняется только цвет. Наведение — подсказка «сколько дней подряд», нажатие — окно правил (skRules).
+   Где виден: лента LIVE (live_drops.sk), над головой агента рядом со званием (mnRankDraw), профиль у ника (свой и #/u/).
+   Награда за значок — на баланс, если за эти 10 дней потрачено на кейсы от STREAK.min (site_cfg 'streak'). */
+const STREAK = { step: 10, min: 500, pay: [50, 60, 70, 80, 90, 100, 110] };
+const SK_COL = ['#ffc94d', '#6fc3ff', '#3b82ff', '#7a66ff', '#bd4dff', '#ff4b3a', '#ff1f4b']; // свечение и искры по уровням
+let skMe = null;      // свой стрик из streak_sync(): { days, today, spent, paid, best, hist }
+const skLvl = d => Math.min(STREAK.pay.length, 7, Math.floor((+d || 0) / STREAK.step));
+const skDn = n => `${fmt(n)} ${plural(n, 'день', 'дня', 'дней')}`;
+function skCfg(v) {
+  if (!v || typeof v !== 'object') return;
+  if (+v.step >= 1) STREAK.step = Math.round(+v.step);
+  if (+v.min >= 0) STREAK.min = +v.min;
+  if (Array.isArray(v.pay) && v.pay.length) STREAK.pay = v.pay.slice(0, 7).map(x => +x || 0);
+}
+// значок: o.own — свой (нажатие — окно с прогрессом), o.dim — показать и до 10 дней бледным (свой профиль и главная:
+// игрок видит, что стрик есть), o.stat — картинка без нажатия (внутри окна правил). У чужих — только с 10 дней
+function skBadge(days, o = {}) {
+  days = +days || 0; const lv = skLvl(days), own = o.own;
+  if (!lv && !o.dim) return '';
+  const k = Math.max(1, lv), tip = `Стрик: ${skDn(days)} подряд`;
+  return `<span class="strk${lv ? '' : ' strk-off'}${o.stat ? ' strk-stat' : ''}" style="--skc:${SK_COL[k - 1]}" data-sk="${days}"${own ? ' data-own="1"' : ''}${o.stat ? ' aria-hidden="true"' : ` role="button" tabindex="0" aria-label="${tip}"`}><span class="strk-i" style="background-image:url(assets/streak/s${k}.webp)"></span>${lv ? '<span class="strk-gl"></span><span class="strk-p strk-p1"></span><span class="strk-p strk-p2"></span><span class="strk-p strk-p3"></span><span class="strk-p strk-p4"></span>' : ''}</span>`;
+}
+// свой значок во всех местах сразу (главный экран, профиль)
+function skPaint() { $$('[data-sk-own]').forEach(el => { el.innerHTML = st.user && skMe ? skBadge(skMe.days, { own: 1, dim: 1 }) : ''; }); }
+async function skSync() {
+  if (!sb || !st.user || !st.user.sb) return;
+  const { data, error } = await sb.rpc('streak_sync');
+  if (error || !data) return;
+  const was = skMe; skMe = data; skCfg(data.cfg);
+  if (data.data) sbApply(data.data);
+  skPaint();
+  const got = data.got || [], lv = skLvl(data.days);
+  if (got.length) {
+    const sum = got.reduce((a, g) => a + +g.amount, 0);
+    toast(`Стрик ${skDn(data.days)} — новый значок! Награда <b>+${money(sum)}</b>`); Snd.coin(); burst(30);
+    pfEvList = null;
+  } else if (was && was.days < data.days && lv > skLvl(was.days)) {
+    const left = Math.max(0, STREAK.min - (+data.spent || 0));
+    toast(`Стрик ${skDn(data.days)} — новый значок!${left > 0 && +data.paid < lv ? ` Для награды ${money(STREAK.pay[lv - 1] || 0)} потратьте сегодня на кейсы ещё ${money(left)}` : ''}`, 'info');
+  }
+}
+let skT = 0;
+const skSoon = () => { clearTimeout(skT); skT = setTimeout(skSync, 3500); }; // после открытия кейса — когда лента и рулетка уже показали дроп
+// подсказка при наведении: одна на весь сайт (у ленты обрезка по краю, поэтому не внутри значка)
+function skTipShow(b) {
+  let t = $('#skTip'); if (!t) { t = document.createElement('div'); t.id = 'skTip'; t.className = 'strk-tip'; t.setAttribute('role', 'tooltip'); document.body.appendChild(t); }
+  const d = +b.dataset.sk || 0, lv = skLvl(d), own = !!b.dataset.own;
+  const sub = !lv && own ? `До первого значка — ${skDn(STREAK.step - d % STREAK.step)}` : '';
+  t.style.setProperty('--skc', SK_COL[Math.max(1, lv) - 1]);
+  t.innerHTML = `<small>Стрик</small><b>${skDn(d)} подряд</b>${sub ? `<span>${sub}</span>` : ''}<em>Нажмите — правила</em>`;
+  const r = b.getBoundingClientRect(); t.classList.add('on');
+  const w = t.offsetWidth, h = t.offsetHeight, top = r.top - h - 8 < 6 ? r.bottom + 8 : r.top - h - 8;
+  t.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px'; t.style.top = top + 'px';
+}
+const skTipHide = () => { const t = $('#skTip'); if (t) t.classList.remove('on'); };
+addEventListener('hashchange', skTipHide); addEventListener('scroll', skTipHide, true); // значок мог исчезнуть вместе со страницей — подсказка не должна висеть
+document.addEventListener('mouseover', e => { const b = e.target.closest && e.target.closest('.strk:not(.strk-stat)'); if (b) skTipShow(b); });
+document.addEventListener('mouseout', e => { const b = e.target.closest && e.target.closest('.strk:not(.strk-stat)'); if (b && !b.contains(e.relatedTarget)) skTipHide(); });
+// нажатие на значок: правила. Значок в ленте лежит внутри ссылки на профиль — переход отменяем
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.strk:not(.strk-stat)'); if (!b) return;
+  e.preventDefault(); e.stopPropagation(); skTipHide(); skRules(+b.dataset.sk || 0, !!b.dataset.own);
+}, true);
+document.addEventListener('keydown', e => { const b = e.target.closest && e.target.closest('.strk:not(.strk-stat)'); if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); skRules(+b.dataset.sk || 0, !!b.dataset.own); } });
+// окно правил: как «Правила» BLAST (.m-ga); свой стрик — с прогрессом и наградой этих 10 дней
+function skRules(days, own) {
+  const S = STREAK.step, mine = !!(own && st.user && skMe);
+  const d = mine ? +skMe.days || 0 : days, lv = skLvl(d), col = SK_COL[Math.max(1, lv) - 1];
+  let head = '';
+  if (mine) {
+    const t = !!skMe.today;
+    // какие 10 дней сейчас идут и сколько в них потрачено
+    const blk = !d ? 1 : d % S === 0 && !t ? d / S + 1 : Math.ceil(d / S), spent = !d || (d % S === 0 && !t) ? 0 : +skMe.spent || 0, pay = STREAK.pay[blk - 1];
+    const rw = !pay ? '<p class="strk-rw ok">Все 7 значков собраны — держите стрик!</p>'
+      : +skMe.paid >= blk ? `<p class="strk-rw ok">${ic.check}<span>Награда за ${skDn(blk * S)} получена: ${prc(pay)}</span></p>`
+      : `<div class="strk-rw"><span>Награда за ${skDn(blk * S)}: <b>${prc(pay)}</b> — если за эти ${S} дней потратить на кейсы от ${prc(STREAK.min)}</span><i class="strk-bar"><b style="width:${Math.min(100, spent / STREAK.min * 100).toFixed(1)}%"></b></i><small>Потрачено: ${prc(spent)} из ${prc(STREAK.min)}</small></div>`;
+    head = `<div class="strk-me">${skBadge(d, { dim: 1, stat: 1 })}<div class="strk-me-t"><b>${skDn(d)} подряд</b>
+      <small class="${t ? 'ok' : d ? 'warn' : ''}">${t ? 'Сегодня день засчитан' : d ? 'Сегодня ещё не засчитан — откройте любой кейс до 00:00 МСК, иначе стрик сгорит' : 'Откройте любой кейс — начнётся стрик'}</small>
+      ${+skMe.best > d ? `<small>Лучший стрик: ${skDn(+skMe.best)}</small>` : ''}</div></div>${rw}`;
+  } else if (d) head = `<div class="strk-me">${skBadge(d, { stat: 1 })}<div class="strk-me-t"><b>${skDn(d)} подряд</b><small>Стрик игрока</small></div></div>`;
+  const rows = STREAK.pay.slice(0, 7).map((p, i) => {
+    const need = (i + 1) * S, got = mine && d >= need, cur = mine && !got && (i === 0 || d >= i * S);
+    return `<li class="${got ? 'got' : cur ? 'cur' : mine ? 'lk' : ''}"><span class="strk-li" style="background-image:url(assets/streak/s${i + 1}.webp);--skc:${SK_COL[i]}"></span>
+      <span class="strk-ln"><b>${skDn(need)}</b>${got ? '<small>Получен</small>' : cur ? `<small>Осталось ${skDn(need - d)}</small>` : ''}</span><span class="strk-lp">${p ? '+' + prc(p) : ''}</span></li>`;
+  }).join('');
+  const m = modal(`<div class="ga-mod strk-mod" style="--gl:${col}"><header class="ga-mh"><small>Дни подряд</small><h3>Стрик</h3></header>
+    ${head}
+    <ol class="ga-ol">
+      <li><i>1</i><span>Откройте любой кейс — день засчитан. День — с 00:00 до 23:59 по Москве.</span></li>
+      <li><i>2</i><span>Каждый день подряд — +1 к стрику. Пропустили день — стрик сгорает до нуля.</span></li>
+      <li><i>3</i><span>Каждые ${skDn(S)} — новый значок, всего 7. Значок видят все: в ленте LIVE, в профиле и над агентом на главной.</span></li>
+      <li><i>4</i><span>За каждый значок — деньги на баланс, если за эти ${skDn(S)} вы потратили на кейсы от ${prc(STREAK.min)}. Стрик сгорел — награды можно получить снова.</span></li>
+    </ol>
+    <ul class="strk-lv">${rows}</ul>
+    <footer class="ga-mf"><button class="c2-btn c2-green strk-ok" type="button">Понятно</button></footer></div>`, 'm-ga m-strk');
+  $('.strk-ok', m).onclick = closeModal;
+}
+
 /* ---------- live feed ---------- */
 const NICKS = ['Kirill_KZ', 'ShadowFox', 'Clutch_King', 'toxic_ivan', 'Zeus77', 'dimon228', 'ProSniper', 'lazy_cat', 'Smurfik', 'Vanya_AWP', 'Gromila', 'Kolya', 'rush_b', 'FragMaster', 'HeadHunter', 'Снайпер', 'Сашка', 'Мангуст', 'ПашаТехник', 'Lynx', 'Bober', 'xXx_Sniper', 'monkey_d', 'Flick_God', 'Tima', 'Raptor', 'NeoNoir', 'Artem2009', 'Viper', 'Kenny'];
 const liveBuf = [];
@@ -3058,7 +3160,7 @@ const liveHtml = d => {
   const href = d.uid ? `#/u/${d.uid}` : d.t === 'crash' ? '#/crash' : d.t === 'tower' ? '#/tower' : d.t === 'upg' ? '#/upgrade' : d.t === 'con' ? '#/contracts' : `#/case/${d.c}`;
   const src = d.t === 'crash' ? `Краш x${(+d.x).toFixed(2)}` : d.t === 'tower' ? `Башня ×${(+d.x).toFixed(2)}` : d.t === 'upg' ? `Апгрейд ×${d.x.toFixed(d.x < 10 ? 1 : 0)}` : d.t === 'con' ? `Контракт ×${d.x.toFixed(1)}` : c ? 'Кейс «' + c.name + '»' : d.c;
   const tag = d.t === 'crash' ? `<span class="ld-t crash">${ic.bomb}</span>` : d.t === 'tower' ? `<span class="ld-t tower">${ic.tower}</span>` : d.t === 'upg' ? `<span class="ld-t upg">${ic.up}</span>` : d.t === 'con' ? `<span class="ld-t con">${LD_DOC}</span>` : '';
-  return `<a class="ld r-${s.r}${d.mine ? ' mine' : ''}${c && c.liveGold ? ' ld-gold' : ''}${d.t ? ' ld-' + d.t : ''}" href="${esc(href)}" title="${esc(s.name)}"${d.uid && !d.mine ? ` data-uid="${esc(d.uid)}"` : ''}>${tag}<img src="${imgUrl(s, 'xs')}" alt="" loading="lazy" decoding="async"><span class="ld-f"><span class="ld-fs">${esc(s.f)}</span><span class="ld-fl">${esc(fFull)}</span></span><span class="ld-w">${esc(s.w)}</span><span class="ld-u">${ava({ name: d.u || '?', ava: d.mine && st.user ? st.user.ava : null }, 'xs')}<small>${esc(src)}</small><b>${esc(d.u)}</b></span></a>`;
+  return `<a class="ld r-${s.r}${d.mine ? ' mine' : ''}${c && c.liveGold ? ' ld-gold' : ''}${d.t ? ' ld-' + d.t : ''}${skLvl(d.sk) ? ' ld-strk' : ''}" href="${esc(href)}" title="${esc(s.name)}"${d.uid && !d.mine ? ` data-uid="${esc(d.uid)}"` : ''}>${tag}<img src="${imgUrl(s, 'xs')}" alt="" loading="lazy" decoding="async"><span class="ld-f"><span class="ld-fs">${esc(s.f)}</span><span class="ld-fl">${esc(fFull)}</span></span><span class="ld-w">${esc(s.w)}</span><span class="ld-u">${ava({ name: d.u || '?', ava: d.mine && st.user ? st.user.ava : null }, 'xs')}<small>${esc(src)}</small><b>${esc(d.u)}</b></span>${skLvl(d.sk) ? skBadge(d.sk, { own: d.mine }) : ''}</a>`;
 };
 const liveOk = d => liveFilter === 'all' || SK[d.n].p >= 1000;
 const LIVE_HOVER = matchMedia('(hover: hover)').matches;
@@ -3099,7 +3201,7 @@ function fakeDropAt(sec) {
 }
 let liveSec = 0;
 const liveSeen = new Set(); // id реальных дропов, уже показанных
-function liveRealRow(r) { return { uid: r.uid, n: r.n, t: r.t === 'case' ? undefined : r.t, c: r.c, x: +r.x || 0, u: r.name, ts: Date.parse(r.ts) - liveOff, mine: !!(st.user && r.uid === st.user.id), id: r.id }; }
+function liveRealRow(r) { return { uid: r.uid, n: r.n, t: r.t === 'case' ? undefined : r.t, c: r.c, x: +r.x || 0, u: r.name, ts: Date.parse(r.ts) - liveOff, mine: !!(st.user && r.uid === st.user.id), id: r.id, sk: +r.sk || 0 }; }
 function initLive() {
   const now = Math.floor(liveNow() / 1000);
   for (let sec = now; sec > now - 400 && liveBuf.length < 60; sec--) { const d = fakeDropAt(sec); if (d) liveBuf.push(d); }
@@ -3153,7 +3255,8 @@ async function liveSync() {
 }
 // свой дроп: сразу в ленту и в базу — его увидят все
 function liveMine(d) {
-  pushLive({ ...d, u: st.user.name, uid: st.user.id, mine: true, ts: liveNow() });
+  const sk = !skMe ? 0 : d.t || skMe.today ? +skMe.days || 0 : (+skMe.days || 0) + 1; // свой стрик: дроп кейса уже засчитал сегодняшний день (как на сервере)
+  pushLive({ ...d, u: st.user.name, uid: st.user.id, mine: true, ts: liveNow(), sk });
   if (false) sb.from('live_drops').insert({ uid: st.user.id, name: st.user.name, n: d.n, t: d.t || 'case', c: d.c || null, x: d.x ? Math.round(d.x * 100) / 100 : 0 }).then(() => {}, () => {});
 }
 
@@ -3277,6 +3380,7 @@ async function loadCaseCfg() {
   const an = data.find(r => r.k === 'announce'); ANN = an && an.v && typeof an.v === 'object' ? an.v : null; annMaybe(); // объявление при входе (вкладка «Объявление»)
   const tc = data.find(r => r.k === 'tower'); if (tc && tc.v) { if (+tc.v.rtp >= .3 && +tc.v.rtp <= .98) TOWER.rtp = +tc.v.rtp; TOWER.off = !!tc.v.off; if (Array.isArray(tc.v.top) && tc.v.top.length === 3) TOWER.top = tc.v.top.map(Number); if ($('#twTower') && !tw.game) drawTower(); }
   const sk = data.find(r => r.k === 'skins'); if (sk && sk.v && sk.v.hold != null) SK_HOLD = Math.max(0, +sk.v.hold || 0);
+  const skc = data.find(r => r.k === 'streak'); if (skc) skCfg(skc.v); // стрик: шаг дней, траты для награды, награды
   const bc = data.find(r => r.k === 'build'); if (bc && bc.v) { if (+bc.v.rtp >= .3 && +bc.v.rtp <= .98) BUILD.rtp = +bc.v.rtp; BUILD.off = !!bc.v.off; if ($('#bdSet')) drawBuild(); }
   const ug = data.find(r => r.k === 'upg'); if (ug && ug.v && +ug.v.rtp >= .3 && +ug.v.rtp <= .98 && +ug.v.rtp !== UPG.rtp) { UPG.rtp = +ug.v.rtp; if ($('#upgQ') && !upg.busy) { drawUpg(); drawTargets(); } } // окупаемость апгрейда (админка → «Апгрейд»)
   const bl = data.find(r => r.k === 'blocks');
@@ -3513,8 +3617,8 @@ function mnRankDraw(pts) {   // над головой агента: значок
   const el = $('#mnRank'); if (!el) return;
   pts = Math.max(0, pts | 0); let i = 0; while (i < RR_RANKS.length - 1 && pts >= RR_RANKS[i + 1][1]) i++;
   const [nm, lo] = RR_RANKS[i], nx = RR_RANKS[i + 1], pc = nx ? (pts - lo) / (nx[1] - lo) * 100 : 100;
-  el.innerHTML = `<span class="mnr-t">${nm}</span><img src="assets/rr/ranks/rank-${i + 1}.svg" alt="${nm}" decoding="async"><i class="mnr-bar"><b style="width:${pc.toFixed(1)}%"></b></i><span class="mnr-n">${pts}${nx ? `<small> / ${nx[1]}</small>` : ''}</span>`;
-  el.hidden = false;
+  el.innerHTML = `<span class="mnr-t">${nm}</span><span class="mnr-ic"><img src="assets/rr/ranks/rank-${i + 1}.svg" alt="${nm}" decoding="async"><span class="mnr-strk" data-sk-own></span></span><i class="mnr-bar"><b style="width:${pc.toFixed(1)}%"></b></i><span class="mnr-n">${pts}${nx ? `<small> / ${nx[1]}</small>` : ''}</span>`;
+  el.hidden = false; skPaint();
 }
 async function mnRank() {   // очки за всё время — сумма rr_points игрока (ему видны только свои строки)
   const el = $('#mnRank'); if (!el) return;
@@ -4575,7 +4679,7 @@ async function mountPlayer(id) {
         <div class="pf2-me-hd">
           <span class="pf2-ava">${ava({ name: p.name, ava: p.ava }, 'xl')}</span>
           <div class="pf2-me-id">
-            <div class="pf2-nick"><b>${esc(p.name)}</b>${p.steamid ? `<a class="pf2-sv" href="https://steamcommunity.com/profiles/${encodeURIComponent(p.steamid)}" target="_blank" rel="noopener" title="Профиль Steam" aria-label="Профиль Steam">${ic.steam}</a>` : ''}</div>
+            <div class="pf2-nick"><b>${esc(p.name)}</b><span class="pf2-strk"${me ? ' data-sk-own' : ' id="ppSk"'}>${me && skMe ? skBadge(skMe.days, { own: 1, dim: 1 }) : ''}</span>${p.steamid ? `<a class="pf2-sv" href="https://steamcommunity.com/profiles/${encodeURIComponent(p.steamid)}" target="_blank" rel="noopener" title="Профиль Steam" aria-label="Профиль Steam">${ic.steam}</a>` : ''}</div>
             <button class="pf2-pid" type="button" data-act="copy" data-copy="${p.pid}" title="Скопировать ID">ID:<span>${p.pid}</span></button>
             ${rkHtml}
           </div>
@@ -4609,6 +4713,7 @@ async function mountPlayer(id) {
     <div id="pfBody"></div>`;
   $$('#ppTabs button').forEach(b => b.onclick = () => { if (ppTab === b.dataset.tab) return; ppTab = b.dataset.tab; drawPp(); });
   drawPp();
+  if (me) skPaint(); else sb.rpc('streak_of', { p_id: p.id }).then(r => { const el = $('#ppSk'); if (el && +r.data) el.innerHTML = skBadge(+r.data); }, () => {}); // стрик игрока у ника
 }
 function drawPp() {
   const body = $('#pfBody'), p = ppData; if (!body || !p || !$('#ppTabs')) return;
@@ -7246,7 +7351,7 @@ function pfTopHtml() {
     <div class="pf2-me-hd">
       <span class="pf2-ava">${ava(u, 'xl')}</span>
       <div class="pf2-me-id">
-        <div class="pf2-nick"><b>${esc(u.name)}</b>${u.steamid ? `<a class="pf2-sv" href="https://steamcommunity.com/profiles/${encodeURIComponent(u.steamid)}" target="_blank" rel="noopener" title="Профиль Steam" aria-label="Профиль Steam">${ic.steam}</a>` : ''}</div>
+        <div class="pf2-nick"><b>${esc(u.name)}</b><span class="pf2-strk" data-sk-own>${skMe ? skBadge(skMe.days, { own: 1, dim: 1 }) : ''}</span>${u.steamid ? `<a class="pf2-sv" href="https://steamcommunity.com/profiles/${encodeURIComponent(u.steamid)}" target="_blank" rel="noopener" title="Профиль Steam" aria-label="Профиль Steam">${ic.steam}</a>` : ''}</div>
         <button class="pf2-pid" type="button" data-act="copy" data-copy="${u.pid || u.rid}" title="Скопировать ID">ID:<span class="priv">${u.pid || u.rid}</span></button>
         ${rkHtml}
       </div>
@@ -7492,6 +7597,7 @@ async function pfEvLoad() {
     if (s.p >= 1000) ev.push({ ts: x.ts, k: 'drop', img: img(s), t: x.from === 'upgrade' ? 'Победа в апгрейде' : 'Крупный дроп', s: `${esc(s.name)} · ${fromName(x.from)}`, v: prc(s.p), c: 'gold' });
   });
   (st.rlog || []).forEach(r => { if (r.v > 0 && !/^Кейс/.test(r.note || '')) ev.push({ ts: r.ts, k: 'bal', t: 'Бонус R-COIN', s: esc(r.note || ''), v: '+' + rc(r.v) + ' R', c: 'ok' }); });
+  ((skMe && skMe.hist) || []).forEach(h => ev.push({ ts: +h.ts, k: 'bal', t: 'Награда за стрик', s: `${skDn(+h.days)} подряд`, v: '+' + prc(+h.amount), c: 'ok' }));
   const by = {}; ev.filter(e => e.ts).sort((a, b) => b.ts - a.ts).forEach(e => { (by[e.k] = by[e.k] || []).length < 40 && by[e.k].push(e); }); // не больше 40 каждого вида — продажи не вытесняют пополнения и выводы
   return pfEvList = Object.values(by).flat().sort((a, b) => b.ts - a.ts);
 }
@@ -7921,7 +8027,7 @@ async function sbLoadProfile(session) {
   if (p.is_admin) try { localStorage.setItem('rc.adm', '1'); } catch (e) { /* */ }
   try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* приватный режим */ }
   authWait = false; renderUser(); route();
-  tutSync(); jpClaim(false); jpResolveMine(); claimGrants(); ntcCheck(); gaWinCheck(); refHello(); supInit(); supAdmInit();
+  skMe = null; skSync(); tutSync(); jpClaim(false); jpResolveMine(); claimGrants(); ntcCheck(); gaWinCheck(); refHello(); supInit(); supAdmInit();
   return true;
 }
 // начисления от администратора: забираем при входе, раз в 30 с и при возврате на вкладку
