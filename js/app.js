@@ -3096,12 +3096,9 @@ const skSoon = () => { clearTimeout(skT); skT = setTimeout(skSync, 3500); }; // 
 // подсказка при наведении: одна на весь сайт (у ленты обрезка по краю, поэтому не внутри значка)
 function skTipShow(b) {
   let t = $('#skTip'); if (!t) { t = document.createElement('div'); t.id = 'skTip'; t.className = 'strk-tip'; t.setAttribute('role', 'tooltip'); document.body.appendChild(t); }
-  const d = +b.dataset.sk || 0, lv = skLvl(d), own = !!b.dataset.own;
-  const sub = !lv && own ? `До первого значка — ${skDn(STREAK.step - d % STREAK.step)}` : '';
-  t.style.setProperty('--skc', SK_COL[Math.max(1, lv) - 1]);
-  t.innerHTML = `<small>Стрик</small><b>${skDn(d)} подряд</b>${sub ? `<span>${sub}</span>` : ''}<em>Нажмите — правила</em>`;
+  t.textContent = `${skDn(+b.dataset.sk || 0)} подряд`; // владелец 29.11: без подложки и подписей — только сколько дней подряд
   const r = b.getBoundingClientRect(); t.classList.add('on');
-  const w = t.offsetWidth, h = t.offsetHeight, top = r.top - h - 8 < 6 ? r.bottom + 8 : r.top - h - 8;
+  const w = t.offsetWidth, h = t.offsetHeight, top = r.top - h - 4 < 6 ? r.bottom + 4 : r.top - h - 4;
   t.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px'; t.style.top = top + 'px';
 }
 const skTipHide = () => { const t = $('#skTip'); if (t) t.classList.remove('on'); };
