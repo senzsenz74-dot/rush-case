@@ -3043,7 +3043,7 @@ function renderFooter() {
     <div class="ft-col"><h4>Поддержка</h4><a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a><a href="https://t.me/rushcasse" target="_blank" rel="noopener">Telegram-канал</a>
       <div class="pay"><span>СБП</span><span>МИР</span><span>VISA</span><span>MC</span></div></div>
   </div>
-  <div class="container ft-bottom"><span class="age">18+</span><p class="ft-legal">© ${new Date().getFullYear()} RUSH CASE. ${LEGAL.name}, ИНН ${LEGAL.inn}, ОГРНИП ${LEGAL.ogrnip}. Сайт не аффилирован с Valve Corporation. Counter-Strike 2 и Steam — товарные знаки Valve Corporation. Все изображения предметов принадлежат их правообладателям.</p><p class="ft-req"><a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a><span>Кодовое слово: пейпинг</span></p></div>`;
+  <div class="container ft-bottom"><span class="age">18+</span><p class="ft-legal">© ${new Date().getFullYear()} RUSH CASE. ${LEGAL.name}, ИНН ${LEGAL.inn}, ОГРНИП ${LEGAL.ogrnip}. Сайт не аффилирован с Valve Corporation. Counter-Strike 2 и Steam — товарные знаки Valve Corporation. Все изображения предметов принадлежат их правообладателям.</p><p class="ft-req"><a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a></p></div>`;
 }
 
 /* ---------- live feed ---------- */
@@ -3458,7 +3458,7 @@ function pageMain() {
       <div class="mn-req" role="tooltip"><small>Продавец</small><b>${LEGAL.name}</b><span>ИНН ${LEGAL.inn}</span><span>ОГРНИП ${LEGAL.ogrnip}</span>
         <span>E-mail: <a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a></span>
         <nav><a href="#/terms">Пользовательское соглашение</a><a href="#/privacy">Политика конфиденциальности</a><a href="#/payment">Оплата и возврат</a><a href="#/cookies">Политика cookie</a></nav></div></div>
-    <p class="mn-legal"><span class="mn-18">18+</span> © ${new Date().getFullYear()} RUSH CASE. Сайт не связан с Valve Corporation и не одобрен ею. Counter-Strike 2 и Steam — товарные знаки Valve Corporation, изображения предметов принадлежат правообладателям. Все совпадения случайны. <span class="mn-code">Кодовое слово: <b>пейпинг</b></span></p>
+    <p class="mn-legal"><span class="mn-18">18+</span> © ${new Date().getFullYear()} RUSH CASE. Сайт не связан с Valve Corporation и не одобрен ею. Counter-Strike 2 и Steam — товарные знаки Valve Corporation, изображения предметов принадлежат правообладателям. Все совпадения случайны.</p>
   </section>`;
 }
 // «Новое и популярное»: до 5 кейсов (сначала новые, потом популярные), листаются сами раз в 5 с и стрелками
