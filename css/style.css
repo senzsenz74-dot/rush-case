@@ -5493,9 +5493,8 @@ body.pg-cases::after{background:radial-gradient(120% 85% at 50% 0%,rgba(6,8,12,.
   background:linear-gradient(180deg,rgba(30,24,8,.4),rgba(18,14,4,.62));-webkit-backdrop-filter:blur(8px) saturate(120%);backdrop-filter:blur(8px) saturate(120%);
   box-shadow:inset 0 0 0 1px rgba(255,236,180,.18),0 8px 20px rgba(0,0,0,.3);transition:box-shadow .3s}
 .ixs.big{height:clamp(240px,19vw,350px)}
-.ixs::before{content:"";position:absolute;left:12%;right:12%;top:14%;bottom:14%;z-index:-1;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--jc) 60%,transparent),transparent);filter:blur(12px);opacity:.5;transition:opacity .4s,transform .6s cubic-bezier(.2,.8,.2,1)}
-.ixs:hover{box-shadow:inset 0 0 0 1px rgba(255,236,180,.5),0 14px 30px rgba(0,0,0,.45),0 0 30px -8px color-mix(in srgb,var(--jc) 80%,transparent)}
-.ixs:hover::before{opacity:.9}
+/* цветное свечение за предметом (.ixs::before, цвет редкости --jc) и цветной ореол при наведении убраны — владелец 29.11 */
+.ixs:hover{box-shadow:inset 0 0 0 1px rgba(255,236,180,.5),0 14px 30px rgba(0,0,0,.45)}
 .ixs:focus-visible{box-shadow:inset 0 0 0 2px #84d9fd}
 .ixs-hd{position:absolute;left:16px;right:16px;top:14px;z-index:3;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:500 18px/28px 'Oswald',var(--ff);letter-spacing:.01em;text-transform:uppercase;text-shadow:0 1px 4px rgba(0,0,0,.6)}
 .ixs-ic{display:inline-block;width:28px;height:28px;margin:-3px 9px 0 0;vertical-align:middle;object-fit:contain;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
