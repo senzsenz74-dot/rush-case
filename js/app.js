@@ -2253,6 +2253,27 @@ let refNew = null; // код из адреса этой загрузки — д�
 // пришёл по ссылке друга: запоминаем код до входа и убираем его из адреса; после входа — привязка на сервере (только новые аккаунты)
 (() => { try { const r = new URLSearchParams(location.search).get('ref'); if (r && REF_RX.test(r)) { localStorage.setItem('rc.ref', r); refNew = r; const u = new URL(location.href); u.searchParams.delete('ref'); history.replaceState(null, '', u.pathname + u.search + u.hash); } } catch (e) { /* приватный режим */ } })();
 let refGiftCase = null; // кейс в подарок по ссылке, ещё не открыт (id) — на странице кейса кнопка «Открыть бесплатно»
+// подарок стримера ждёт проверки Steam (supabase/ref_steam_wait.sql, 29.11): {bal, case, why, until, steam_days, cs2_hours} или null
+let refWait = null;
+const REF_STEAM_URL = 'https://steamcommunity.com/my/edit/settings';
+function refSteamWhy(w) {
+  const h = String(+w.cs2_hours || 0).replace('.', ','), d = +w.steam_days || 0;
+  return ({
+    closed: 'Профиль Steam закрыт — сервер не видит дату аккаунта. В Steam: <b>Профиль → Редактировать профиль → Приватность</b> → «Мой профиль»: <b>Открытый</b>.',
+    nogame: 'Сервер не видит CS2 в вашей библиотеке. В Steam: <b>Приватность</b> → «Доступ к игровой информации»: <b>Открытый</b>.',
+    hours: `Нужно от <b>${h} ч</b> в CS2. Если наиграно больше — в Steam: <b>Приватность</b> → снимите галочку «Всегда скрывать общее время в игре».`,
+    young: `Аккаунту Steam меньше <b>${d} ${plural(d, 'дня', 'дней', 'дней')}</b> — подарок деньгами и кейсом не положен.`,
+  })[w.why] || 'Нажмите «Проверить снова» — сервер заново посмотрит ваш Steam.';
+}
+// блок «Ждёт проверки Steam» для окон: что ждёт, почему, что сделать
+function refWaitHtml(w) {
+  const until = w.until ? new Date(w.until).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : '';
+  return `<p class="rf-mt">Ждёт проверки Steam</p>${refGiftList({ bal: w.bal, case: w.case }, { bal: ['ждёт', 'wait'], case: ['ждёт', 'wait'] })}
+    <p class="rf-mn">${refSteamWhy(w)}</p>
+    <p class="rf-mn"><a class="rf-lnk" href="${REF_STEAM_URL}" target="_blank" rel="noopener">Открыть настройки приватности Steam</a>, затем нажмите «Проверить снова» — вход через Steam обновит данные.${until ? ` Подарок ждёт до <b>${until}</b>.` : ''}</p>`;
+}
+// «Проверить снова»: повторный вход через Steam (steam-auth обновит данные), после входа ref_hello перепроверит и выдаст подарок
+function refRecheck() { try { localStorage.setItem('rc.refchk', '1'); } catch (e) { /* */ } closeModal(); steamLogin(); }
 const REF_WHY = { device: 'Реферальная ссылка не сработала: вход с того же устройства или сети, что и у пригласившего', old: 'Реферальная ссылка действует только для новых аккаунтов', 'not found': 'Реферальная ссылка устарела — такого кода нет' };
 // при каждом входе: сервер запоминает IP и устройство (защита от мультиаккаунтов); пришёл по ссылке — привязка и подарок
 async function refHello() {
@@ -2261,12 +2282,17 @@ async function refHello() {
   const { data, error } = await sb.rpc('ref_hello', { p_sid: SID, p_ref: r });
   if (error) return; // нет связи — попробуем при следующем входе
   if (r) try { localStorage.removeItem('rc.ref'); } catch (e) { /* */ }
-  const b = data && data.bind, was = refGiftCase;
+  const b = data && data.bind, late = data && data.late, was = refGiftCase, wasW = JSON.stringify(refWait);
   if (b && b.data) sbApply(b.data);
+  if (late && late.data) sbApply(late.data);
   refGiftCase = (data && data.gift_case) || null;
+  refWait = late && late.wait ? late : null;
+  let chk = false; try { chk = localStorage.getItem('rc.refchk') === '1'; localStorage.removeItem('rc.refchk'); } catch (e) { /* */ }
   if (b && b.ok) refGiftWin(b);
+  else if (late && late.ok) refLateWin(late);
+  else if (refWait && chk) refWaitWin(refWait); // нажал «Проверить снова», а Steam ещё не пропускает — объяснить снова
   else if (b && REF_WHY[b.why]) toast(REF_WHY[b.why], 'err');
-  if (refGiftCase !== was) refCaseRedraw();
+  if (refGiftCase !== was || JSON.stringify(refWait) !== wasW) refCaseRedraw();
 }
 function refCaseRedraw() { // на странице подарочного кейса — перерисовать кнопки
   const id = (location.hash.match(/^#\/case\/([^/?#]+)/) || [])[1], c = id && caseById(decodeURIComponent(id));
@@ -2289,11 +2315,27 @@ function refGiftWin(b) {
   const m = modal(`<div class="ga-mod" style="--gl:#5be38f"><header class="ga-mh"><small>Реферальная программа</small><h3>Вас пригласил ${esc(b.name)}</h3></header>
     <div class="rf-mb"><p class="rf-mt">Ваш подарок</p>${refGiftList(b, { bal: +b.bal ? ['зачислено', 'ok'] : null })}
       ${+b.bal || b.case ? '<p class="rf-mn">Вывод скинов откроется после первого пополнения.</p>' : ''}
-      ${b.steam === false ? '<p class="rf-mn">Подарок деньгами и кейсом получают только «живые» аккаунты Steam: не новые, с CS2 и открытым профилем.</p>' : ''}
-      <div class="rf-mbtn">${b.case ? `<a class="ga-go" id="rfGo" href="#/case/${encodeURIComponent(b.case)}">Открыть кейс</a>` : ''}<button class="ga-go${b.case ? ' rf-ghost' : ''}" id="rfDep">Пополнить</button></div></div></div>`, 'm-ga m-rf');
+      ${b.wait ? refWaitHtml(Object.assign({ steam_days: b.steam_days, cs2_hours: b.cs2_hours, until: refWait && refWait.until }, b.wait))
+        : b.steam === false ? `<p class="rf-mn">${b.steam_why ? refSteamWhy({ why: b.steam_why, steam_days: b.steam_days, cs2_hours: b.cs2_hours }) : 'Подарок деньгами и кейсом получают только «живые» аккаунты Steam: не новые, с CS2 и открытым профилем.'}</p>` : ''}
+      <div class="rf-mbtn">${b.wait ? '<button class="ga-go" id="rfChk">Проверить снова</button>' : ''}${b.case ? `<a class="ga-go" id="rfGo" href="#/case/${encodeURIComponent(b.case)}">Открыть кейс</a>` : ''}<button class="ga-go${b.case ? ' rf-ghost' : ''}" id="rfDep">Пополнить</button></div></div></div>`, 'm-ga m-rf');
   const go = $('#rfGo', m); if (go) go.onclick = () => closeModal();
+  const ck = $('#rfChk', m); if (ck) ck.onclick = refRecheck;
   $('#rfDep', m).onclick = () => { closeModal(); openDeposit(); };
   Snd.coin(); burst(30);
+}
+// подарок ждал проверки Steam и теперь выдан
+function refLateWin(L) {
+  const m = modal(`<div class="ga-mod" style="--gl:#5be38f"><header class="ga-mh"><small>Проверка Steam пройдена</small><h3>Подарок получен</h3></header>
+    <div class="rf-mb"><p class="rf-mt">Подарок${L.name ? ' от ' + esc(L.name) : ''}</p>${refGiftList({ bal: L.bal, case: L.case }, { bal: +L.bal ? ['зачислено', 'ok'] : null })}
+      <div class="rf-mbtn">${L.case ? `<a class="ga-go" id="rfGo" href="#/case/${encodeURIComponent(L.case)}">Открыть кейс</a>` : '<button class="ga-go" id="rfGo">Отлично</button>'}</div></div></div>`, 'm-ga m-rf');
+  $('#rfGo', m).onclick = () => closeModal();
+  Snd.coin(); burst(30);
+}
+// подарок всё ещё ждёт проверки Steam (после «Проверить снова» или из «Пригласить друзей»)
+function refWaitWin(w) {
+  const m = modal(`<div class="ga-mod" style="--gl:#f5c26b"><header class="ga-mh"><small>Реферальная программа</small><h3>Как получить подарок</h3></header>
+    <div class="rf-mb">${refWaitHtml(w)}<div class="rf-mbtn"><button class="ga-go" id="rfChk">Проверить снова</button></div></div></div>`, 'm-ga m-rf');
+  $('#rfChk', m).onclick = refRecheck;
 }
 // гость пришёл по ссылке: кто пригласил и что подарит после входа
 async function refWelcome() {
@@ -2303,7 +2345,7 @@ async function refWelcome() {
   if (!R || st.user || $('#modal-root .modal-ov')) return;
   const m = modal(`<div class="ga-mod" style="--gl:#84d9fd"><header class="ga-mh"><small>Приглашение на RUSH CASE</small><h3>Вас пригласил ${esc(R.name)}</h3></header>
     <div class="rf-mb"><div class="rf-who">${refAva(R)}<div><b>${esc(R.name)}</b><span>дарит вам после входа через Steam</span></div></div>${refGiftList(R)}
-      ${R.partner && (+R.bal || R.case) ? `<p class="rf-mn">Осталось подарков: <b>${fmt(R.left)}</b>. Деньги и кейс — для аккаунтов Steam${R.steam_days ? ` старше ${R.steam_days} ${plural(R.steam_days, 'дня', 'дней', 'дней')}` : ''} с CS2 и открытым профилем.</p>` : ''}
+      ${R.partner && (+R.bal || R.case) ? `<p class="rf-mn">Осталось подарков: <b>${fmt(R.left)}</b>. Деньги и кейс — для аккаунтов Steam${R.steam_days ? ` старше ${R.steam_days} ${plural(R.steam_days, 'дня', 'дней', 'дней')}` : ''} с CS2, открытым профилем и библиотекой игр.</p>` : ''}
       <button class="ga-go rf-mgo" id="rfLogin">${STEAM_LOGO}Войти через Steam</button></div></div>`, 'm-ga m-rf');
   $('#rfLogin', m).onclick = () => openAuth('login');
 }
@@ -4128,6 +4170,7 @@ function rfDraw() {
     <button class="rf-btn" id="rfRules">${ic.help}Как это работает</button></header>
   ${by ? `<div class="rf-card rf-by">${refAva(by)}<span class="rf-by-t">Вас пригласил ${plink(by.pid, `<b>${esc(by.name)}</b>`)}</span>
     ${mine ? `<span class="rf-by-g">${refGiftList(mine, { pct: mine.dep ? ['получен', 'ok'] : ['ждёт первого пополнения', 'wait'], bal: +mine.bal ? ['зачислено', 'ok'] : null, case: mine.case ? (mine.case_used ? ['открыт', 'ok'] : ['ждёт', 'wait']) : null })}</span>` : ''}
+    ${refWait ? `<span class="rf-by-g">${refGiftList({ bal: refWait.bal, case: refWait.case }, { bal: ['ждёт Steam', 'wait'], case: ['ждёт Steam', 'wait'] })}</span><button class="ga-go rf-sm" id="rfChkW">Как получить</button>` : ''}
     ${refGiftCase ? `<a class="ga-go rf-sm" href="#/case/${encodeURIComponent(refGiftCase)}">${ic.box}Открыть кейс</a>` : ''}</div>` : ''}
   <div class="rf-top">
     <article class="rf-card rf-c">
@@ -4180,6 +4223,7 @@ function rfDraw() {
     <div class="rf-more" id="rfMore"></div>
   </section>`;
   $('#rfRules').onclick = () => rfRules(D);
+  const cw = $('#rfChkW'); if (cw) cw.onclick = () => { if (refWait) refWaitWin(refWait); };
   $('#rfCode').onclick = () => rfCodeWin(D);
   const ge = $('#rfGiftEd'); if (ge) ge.onclick = () => rfGiftEd(D);
   const gz = $('#rfGa'); if (gz) gz.onclick = gaStrWin;
@@ -9675,7 +9719,7 @@ async function admStaff(box) {
 }
 /* ---------- промокоды: создать (общий или персональный), % к пополнению или ₽ на баланс, срок, лимит активаций, вкл/выкл ---------- */
 /* ---------- админка: «Рефералы» (supabase/referral2.sql, только владелец): настройки, стримеры и их лимиты, подозрительные, топ, журнал ---------- */
-const REF_LOG = { bind: 'привязка', block: 'отказ: одно устройство/IP', case: 'открыл подарочный кейс', claim: 'забрал из кошелька', code: 'сменил код', freeze: 'кошелёк заморожен',
+const REF_LOG = { bind: 'привязка', gift: 'подарок после проверки Steam', block: 'отказ: одно устройство/IP', case: 'открыл подарочный кейс', claim: 'забрал из кошелька', code: 'сменил код', freeze: 'кошелёк заморожен',
   unfreeze: 'кошелёк разморожен', writeoff: 'списано из кошелька', partner: 'права стримера', earn: 'начислено с пополнения' };
 async function admRef(box) {
   box.innerHTML = '<div class="ax-load"><span class="spinner"></span>Загружаем…</div>';
