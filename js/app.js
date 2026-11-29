@@ -4193,7 +4193,7 @@ function rfDraw() {
       <h2 class="rf-h">Подарок друзьям</h2>
       ${refGiftList(rfGiftNow(D))}
       ${P ? `<div class="rf-meter"><span>Подарков осталось</span><b>${fmt(left)} из ${fmt(total)}</b><i style="--p:${total ? left / total : 0}"></i></div>
-        ${!left ? '<p class="rf-mute">Подарки закончились — друзья получают обычный бонус. Добавьте ещё в настройке.</p>' : ''}
+        ${!left ? `<p class="rf-mute">${total ? 'Подарки закончились' : 'Подарок выключен'} — друзья получают обычный бонус. Нажмите «Настроить подарок» и укажите, сколько друзей его получат.</p>` : ''}
         <button class="rf-btn rf-btn-w" id="rfGiftEd">${ic.gift}Настроить подарок</button>
         <button class="rf-btn rf-btn-w" id="rfGa">${ic.gift}Розыгрыш для зрителей</button>`
       : '<p class="rf-mute">Друг получает подарок, когда входит по вашей ссылке через Steam (только новый аккаунт).</p>'}
@@ -4331,13 +4331,15 @@ function rfCodeWin(D) {
 function rfGiftEd(D) {
   const P = D.partner, c = D.cfg, minP = +c.friend_pct, maxP = Math.max(+P.max_pct, minP);
   const cases = CASES.filter(x => !x.rc && !x.bcid && !x.disabled && x.price <= +P.max_case).sort((a, b) => a.price - b.price);
-  const g = { pct: P.g_pct != null ? +P.g_pct : minP, bal: +P.g_bal || 0, case: P.g_case || '', n: +P.g_n || 0 };
+  // «Сколько ещё друзей» вместо «скольким всего» (владелец 29.11: стримеры оставляли 0 — подарок не включался). На сервер уходит n = выдано + ещё
+  const used = +P.used || 0, room = Math.max(0, +P.max_gifts - used), leftNow = Math.max(0, Math.min(+P.g_n || 0, +P.max_gifts) - used);
+  const g = { pct: P.g_pct != null ? +P.g_pct : minP, bal: +P.g_bal || 0, case: P.g_case || '', left: leftNow || room };
   const m = modal(`<div class="ga-mod" style="--gl:#5be38f"><header class="ga-mh"><small>Партнёрская программа</small><h3>Подарок друзьям</h3></header>
     <form class="stf-f rf-ge" id="rfGF" novalidate>
       <label class="stf-fl"><span>Бонус к первому пополнению, %</span><div class="rf-rg"><input type="range" id="rfGPr" min="${minP}" max="${maxP}" step="1" value="${g.pct}"><div class="stf-in"><input id="rfGPn" type="number" min="${minP}" max="${maxP}" step="1" value="${g.pct}"></div></div></label>
       ${+P.max_bal > 0 ? `<label class="stf-fl"><span>Деньги на баланс сразу после входа, ₽ (до ${money(+P.max_bal)})</span><div class="stf-in"><input id="rfGB" type="number" min="0" max="${+P.max_bal}" step="1" value="${g.bal}"></div></label>` : ''}
       ${+P.max_case > 0 ? `<label class="stf-fl"><span>Кейс в подарок (до ${money(+P.max_case)})</span><div class="stf-in"><select id="rfGC"><option value="">Без кейса</option>${cases.map(x => `<option value="${esc(x.id)}"${x.id === g.case ? ' selected' : ''}>${esc(x.name)} — ${money(x.price)}</option>`).join('')}</select></div></label>` : ''}
-      <label class="stf-fl"><span>Скольким друзьям (уже выдано ${fmt(P.used)}, максимум ${fmt(P.max_gifts)})</span><div class="stf-in"><input id="rfGN" type="number" min="0" max="${P.max_gifts}" step="1" value="${g.n}"></div></label>
+      <label class="stf-fl"><span>Сколько ещё друзей получат подарок (уже выдано ${fmt(used)}, можно ещё до ${fmt(room)})</span><div class="stf-in"><input id="rfGN" type="number" min="0" max="${room}" step="1" value="${g.left}"></div></label>
       <p class="rf-mn">Подарок получают первые друзья по вашей ссылке, пока не закончится количество. Деньги и кейс — только «живым» аккаунтам Steam${c.steam_check ? ` (старше ${c.steam_days} ${plural(+c.steam_days, 'дня', 'дней', 'дней')}, с CS2 и открытым профилем)` : ''}; вывести скины друг сможет после первого пополнения.</p>
       <p class="stf-msg" id="rfGM" role="alert"></p><button class="bw-go stf-go" type="submit">Сохранить подарок</button></form></div>`, 'm-ga m-rf');
   const pr = $('#rfGPr', m), pn = $('#rfGPn', m);
@@ -4345,7 +4347,10 @@ function rfGiftEd(D) {
   $('#rfGF', m).onsubmit = async e => {
     e.preventDefault();
     const v = id => { const el = $('#' + id, m); return el ? el.value : ''; };
-    const { error } = await sb.rpc('ref_partner_gift', { p: { pct: v('rfGPn'), bal: v('rfGB') || 0, case: v('rfGC'), n: v('rfGN') } });
+    const left = Math.max(0, Math.floor(+v('rfGN') || 0)), some = +v('rfGPn') > minP || +(v('rfGB') || 0) > 0 || !!v('rfGC');
+    if (some && !left) return ($('#rfGM', m).textContent = 'Укажите, сколько друзей получат подарок — с нулём подарок не работает');
+    if (left > room) return ($('#rfGM', m).textContent = `Можно ещё до ${fmt(room)} — больше даёт администрация`);
+    const { error } = await sb.rpc('ref_partner_gift', { p: { pct: v('rfGPn'), bal: v('rfGB') || 0, case: v('rfGC'), n: used + left } });
     if (error) { const k = Object.keys(SRV_ERR).find(x => error.message.includes(x)); return ($('#rfGM', m).textContent = k ? SRV_ERR[k] : 'Ошибка: ' + error.message); }
     closeModal(); toast('Подарок для друзей сохранён'); rfLoad();
   };
