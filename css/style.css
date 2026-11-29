@@ -5483,7 +5483,7 @@ body.pg-cases::after{background:radial-gradient(120% 85% at 50% 0%,rgba(6,8,12,.
 .ix-closed .ix-name,.ix-closed .ix-price{opacity:.6}
 
 /* «Особые кейсы»: блок во всю ширину на видео-фоне (золотое знамя из CS2), сверху золотая полоса, справа флажок */
-.ix-spec{position:relative;isolation:isolate;overflow:hidden;margin:0 calc(var(--ixg) * -1) 46px;padding:28px var(--ixg) 34px;border-top:3px solid #f0c75a;background:#4a3c14 url("../assets/bg-special.webp") center/cover no-repeat}
+.ix-spec{position:relative;isolation:isolate;overflow:hidden;margin:0 calc(var(--ixg) * -1) 46px;padding:28px var(--ixg) 34px;border-top:3px solid #f0c75a;background:#3e0c0b url("../assets/bg-special-ny.webp") center/cover no-repeat} /* новогодний фон 29.11; был #4a3c14 + bg-special.webp */
 .ix-spv{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .ix-spec::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,rgba(24,18,4,.55),rgba(24,18,4,.2) 32%,rgba(24,18,4,.25) 70%,rgba(14,10,2,.62)),radial-gradient(90% 80% at 28% 40%,transparent 30%,rgba(12,9,2,.4))}
 .ix-spec::after{content:"";position:absolute;left:0;right:0;top:0;z-index:-1;height:30px;pointer-events:none;background:linear-gradient(180deg,rgba(240,199,90,.35),transparent)}
