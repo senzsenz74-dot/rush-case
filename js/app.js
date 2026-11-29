@@ -3315,6 +3315,28 @@ const caseBlockId = c => {
   if (CASE_BLOCKS.some(b => b.id === id)) return id;
   const b = CASE_BLOCKS.find(x => !!x.rc === !!c.rc) || CASE_BLOCKS[0]; return b && b.id; // раздел удалён — в первый подходящий
 };
+/* разделы страницы «Кейсы» (владелец 29.11): порядок и «показывать / скрыт» — из админки, окно «Разделы витрины».
+   Кроме разделов с кейсами (CASE_BLOCKS) там два системных: «Новые кейсы» (кейсы с меткой «Новое») и «Особые кейсы» (большие карточки).
+   Раздел «Про игроки» (IX_AUTH_BLOCK) на странице называется «Авторские кейсы». Всё хранится в site_cfg 'blocks', системные — { id, sys, t, off } */
+const SEC_SYS = { new: 'Новые кейсы', spec: 'Особые кейсы' };
+// порядок, пока в админке не сохранили список с системными разделами (владелец 29.11): НОВЫЙ 2027, CS2 CASE, Особые,
+// «В гостях у бабушки», дальше остальные как были; «Новые кейсы» выключены — включит сам в админке
+const SEC_TOP = ['ny2027', 'bmw5dfjvu', 'spec', 'babushka'], SEC_OFF = ['new'];
+let SEC_SAVED = null; // [{ id, off }] из site_cfg 'blocks' (если там уже есть системные разделы)
+function secOrder() {
+  const has = id => !!SEC_SYS[id] || CASE_BLOCKS.some(b => b.id === id), offOf = id => !!(CASE_BLOCKS.find(b => b.id === id) || {}).off;
+  let L;
+  if (SEC_SAVED) {
+    L = SEC_SAVED.filter(s => has(s.id)).map(s => ({ id: s.id, off: SEC_SYS[s.id] ? s.off : offOf(s.id) }));
+    const miss = CASE_BLOCKS.filter(b => !L.some(s => s.id === b.id)).map(b => ({ id: b.id, off: !!b.off })); // раздела нет в списке (новый из кода) — первым
+    L = [...miss, ...L];
+    Object.keys(SEC_SYS).forEach(k => { if (!L.some(s => s.id === k)) L.push({ id: k, off: SEC_OFF.includes(k) }); });
+  } else {
+    const top = SEC_TOP.filter(has), ids = [...top, ...CASE_BLOCKS.map(b => b.id), ...Object.keys(SEC_SYS)].filter((id, i, a) => a.indexOf(id) === i);
+    L = ids.map(id => ({ id, off: SEC_SYS[id] ? SEC_OFF.includes(id) : offOf(id) }));
+  }
+  return L.map(s => ({ ...s, sys: !!SEC_SYS[s.id] }));
+}
 const caseOrd = c => c.ord != null ? c.ord : DEF_ORD[c.id] != null ? DEF_ORD[c.id] : 1000 + c.price / 1e7;
 const isNewCase = c => c.isNew != null ? !!c.isNew : NEW_CASES.includes(c.id);
 const isHitCase = c => c.hit != null ? !!c.hit : HOME_POP.includes(c.id);
@@ -3382,9 +3404,12 @@ async function loadCaseCfg() {
   const ug = data.find(r => r.k === 'upg'); if (ug && ug.v && +ug.v.rtp >= .3 && +ug.v.rtp <= .98 && +ug.v.rtp !== UPG.rtp) { UPG.rtp = +ug.v.rtp; if ($('#upgQ') && !upg.busy) { drawUpg(); drawTargets(); } } // окупаемость апгрейда (админка → «Апгрейд»)
   const bl = data.find(r => r.k === 'blocks');
   if (bl && Array.isArray(bl.v) && bl.v.length) {
-    const fresh = CASE_BLOCKS.filter(b => b.fresh && !bl.v.some(x => x.id === b.id)); // новые разделы из кода, которых нет в сохранённом списке
-    const codeFresh = id => !!(CASE_BLOCKS.find(x => x.id === id) || {}).fresh; // пометка «первым» (fresh) — из кода: в сохранённом списке её нет, раздел НОВЫЙ 2027 уезжал вниз (владелец 25.11)
-    CASE_BLOCKS.splice(0, CASE_BLOCKS.length, ...fresh.map(b => ({ ...b, ids: [] })), ...bl.v.map(b => ({ ...b, ids: [], fresh: b.fresh || codeFresh(b.id) })));
+    const real = bl.v.filter(b => b && !SEC_SYS[b.id]); // разделы с кейсами; «Новые» и «Особые» — системные, в CASE_BLOCKS их нет
+    const fresh = CASE_BLOCKS.filter(b => b.fresh && !real.some(x => x.id === b.id)); // новые разделы из кода, которых нет в сохранённом списке, — первыми
+    CASE_BLOCKS.splice(0, CASE_BLOCKS.length, ...fresh.map(b => ({ ...b, ids: [] })), ...real.map(b => ({ ...b, ids: [] })));
+    // порядок из админки — главный (владелец 29.11: «всё, что делаю в админке, не применяется»). Раньше пометка fresh из кода всегда
+    // поднимала НОВЫЙ 2027 наверх, а «Новые», «Авторские», «Особые» стояли на местах, заданных в коде
+    SEC_SAVED = bl.v.some(b => b && SEC_SYS[b.id]) ? bl.v.filter(Boolean).map(b => ({ id: b.id, off: !!b.off })) : null;
   }
   CASES.forEach(applyCaseCfg); CASES.sort((a, b) => a.price - b.price);
 }
@@ -4489,29 +4514,32 @@ function ixPlan() {
   const seen = c => c && caseSeen(c) && !c.disabled, byId = id => CASES.find(c => c.id === id);
   const specOwn = [...IX_SPEC_CASES, ...IX_SPEC_SPARE].map(byId).filter(seen).slice(0, IX_SPEC_CASES.length);
   const blk = id => CASE_BLOCKS.find(b => b.id === id);
-  const fresh = [...specOwn, ...homeNew().filter(c => !specOwn.includes(c))].slice(0, IX_NEW_MAX);
+  // «Новые кейсы» — только кейсы с меткой «Новое» из админки (владелец 29.11: раньше новогодние вставали сюда силой, даже с выключенной меткой)
+  const fresh = homeNew().slice(0, IX_NEW_MAX);
   const auth = blk(IX_AUTH_BLOCK) ? shopCases(blk(IX_AUTH_BLOCK)) : [];
   // «Собери сам» в «Особых» больше нет (владелец 29.11); кейсы «Всё или ничего» — и в «Особых», и своим разделом в общем списке
   const spec = [...specOwn, ...(blk(IX_SPEC_BLOCK) ? shopCases(blk(IX_SPEC_BLOCK)) : [])];
-  // особые кейсы остаются и в своих разделах (как «Всё или ничего», владелец 29.11): новогодние — в «НОВЫЙ 2027», BLAST/MAJOR/Элита — в «CS2 CASE»
-  const rest = CASE_BLOCKS.filter(b => b.id !== IX_AUTH_BLOCK)
-    .map(b => [b, shopCases(b)]).filter(([, L]) => L.length);
-  return { fresh, auth, spec, rest };
+  return { fresh, auth, spec };
 }
 function pageCases() {
   const P = ixPlan(), tabs = [], secs = [];
-  const top = P.rest.filter(([b]) => b.fresh); P.rest = P.rest.filter(([b]) => !b.fresh); // новый раздел (НОВЫЙ 2027) — самым первым
-  top.forEach(([b, L]) => { tabs.push([b.id, ixTab(b)]); secs.push(ixSec(b.id, esc(b.t), `<div class="ix-grid">${L.map((c, i) => ixTile(c, i)).join('')}</div>`)); });
-  if (P.fresh.length) { tabs.push(['new', 'Новые']); secs.push(ixSec('new', 'Новые кейсы', `<div class="ix-grid">${P.fresh.map((c, i) => ixTile(c, i)).join('')}</div>`)); }
-  tabs.push(['auth', 'Авторские']);
-  secs.push(ixSec('auth', 'Авторские кейсы', P.auth.length ? `<div class="ix-grid">${P.auth.map((c, i) => ixTile(c, i, { risk: true })).join('')}</div>` : '<p class="ix-soon">Скоро здесь появятся кейсы, которые соберут сами игроки.</p>',
-    { side: '<button class="ix-create" id="ixCreate" type="button">Создать свой кейс<span class="ix-crs">Скоро</span></button>' }));
-  tabs.push(['spec', 'Особые']);
-  // фон блока — новогодний (владелец 29.11): красный потрёпанный флаг с оленем в гирлянде, 1-в-1 по CS2 background_movie_op10
+  // фон блока «Особые» — новогодний (владелец 29.11): красный потрёпанный флаг с оленем в гирлянде, 1-в-1 по CS2 background_movie_op10
   // (сцена blender/scenes/bg-special-ny.blend, ветка blender). Старый золотой фон — assets/bg-special.* (оставлен, чтобы вернуть после праздников)
   const spBg = '<video class="ix-spv" muted loop playsinline preload="metadata" poster="assets/bg-special-ny.webp" aria-hidden="true"><source src="assets/bg-special-ny.webm" type="video/webm"><source src="assets/bg-special-ny.mp4" type="video/mp4"></video>';
-  secs.push(ixSec('spec', 'Особые кейсы', `<div class="ixs-grid">${ixSpecGrid(P.spec)}</div>`, { cls: 'ix-spec', pre: spBg })); // плашку SPECIAL убрали (владелец 29.11)
-  P.rest.forEach(([b, L]) => { tabs.push([b.id, ixTab(b)]); secs.push(ixSec(b.id, esc(b.t), `<div class="ix-grid">${L.map((c, i) => ixTile(c, i)).join('')}</div>`)); });
+  // разделы — в порядке из админки («Разделы витрины»), выключенные не показываем; особые кейсы остаются и в своих разделах
+  secOrder().forEach(({ id, off }) => {
+    if (off) return;
+    if (id === 'new') { if (P.fresh.length) { tabs.push(['new', 'Новые']); secs.push(ixSec('new', SEC_SYS.new, `<div class="ix-grid">${P.fresh.map((c, i) => ixTile(c, i)).join('')}</div>`)); } return; }
+    if (id === 'spec') { if (P.spec.length) { tabs.push(['spec', 'Особые']); secs.push(ixSec('spec', SEC_SYS.spec, `<div class="ixs-grid">${ixSpecGrid(P.spec)}</div>`, { cls: 'ix-spec', pre: spBg })); } return; } // плашку SPECIAL убрали (владелец 29.11)
+    if (id === IX_AUTH_BLOCK) { // раздел «Про игроки» на странице — «Авторские кейсы»
+      tabs.push(['auth', 'Авторские']);
+      secs.push(ixSec('auth', 'Авторские кейсы', P.auth.length ? `<div class="ix-grid">${P.auth.map((c, i) => ixTile(c, i, { risk: true })).join('')}</div>` : '<p class="ix-soon">Скоро здесь появятся кейсы, которые соберут сами игроки.</p>',
+        { side: '<button class="ix-create" id="ixCreate" type="button">Создать свой кейс<span class="ix-crs">Скоро</span></button>' }));
+      return;
+    }
+    const b = CASE_BLOCKS.find(x => x.id === id), L = b ? shopCases(b) : []; if (!L.length) return;
+    tabs.push([b.id, ixTab(b)]); secs.push(ixSec(b.id, esc(b.t), `<div class="ix-grid">${L.map((c, i) => ixTile(c, i)).join('')}</div>`));
+  });
   return `<section class="ixp">
     <div class="ix-bar" id="ixBar">
       <div class="ix-tw" id="ixTw"><button class="ix-arr l" type="button" data-d="-1" aria-label="Разделы левее">${NW_ARR(-1)}</button>
@@ -10198,25 +10226,42 @@ function admCases(box) {
 /* ---------- разделы витрины: название, подпись, значок, цвет, порядок; создать / удалить ---------- */
 const BLOCK_ICONS = ['fire', 'trophy', 'crown', 'gem', 'bolt', 'globe', 'trend', 'gift', 'star', 'knife', 'box', 'shield', 'users', 'coins', 'leaf', 'eye'];
 function admBlocks(done) {
-  const B = CASE_BLOCKS.map(b => ({ id: b.id, t: b.t, sub: b.sub || '', wm: b.wm || '', ic: b.ic || 'box', a: b.a || '#f3c14f', ...(b.rc ? { rc: true } : {}) }));
-  const m = modal(`<div class="ced abl"><h2>Разделы витрины</h2><p class="abl-note">Порядок — как на главной и на странице «Кейсы». Кейсы удалённого раздела переходят в первый раздел. Бонусный раздел (R-COIN) удалить нельзя.</p>
+  // все разделы страницы «Кейсы» одним списком (владелец 29.11): разделы с кейсами и системные «Новые кейсы», «Особые кейсы»;
+  // у каждого — стрелки порядка и «Показывать / Скрыт». Сайт строит страницу ровно по этому списку (secOrder)
+  const P = ixPlan();
+  const B = secOrder().map(s => {
+    if (s.sys) return { id: s.id, sys: true, t: SEC_SYS[s.id], off: s.off };
+    const b = CASE_BLOCKS.find(x => x.id === s.id);
+    return { id: b.id, t: b.t, sub: b.sub || '', wm: b.wm || '', ic: b.ic || 'box', a: b.a || '#f3c14f', ...(b.rc ? { rc: true } : {}), off: s.off };
+  });
+  const SYS_NOTE = { new: 'Кейсы с меткой «Новое» (кнопка «Новое» у кейса), до двух рядов', spec: 'Большие карточки с джекпотом' };
+  const m = modal(`<div class="ced abl"><h2>Разделы витрины</h2><p class="abl-note">Порядок — как на странице «Кейсы». «Скрыт» — раздела нет на сайте, кейсы из него открываются по прямой ссылке. Раздел «Про игроки» на сайте называется «Авторские кейсы». Кейсы удалённого раздела переходят в первый раздел. Бонусный раздел (R-COIN) удалить нельзя.</p>
     <div class="abl-list" id="ablList"></div>
     <div class="ced-foot"><button class="ax-btn" id="ablAdd">${ic.plus}Добавить раздел</button><span style="flex:1"></span><button class="ax-btn" id="ablCancel">Отмена</button><button class="ax-ok" id="ablSave">Сохранить</button></div></div>`, 'm-ax m-ced');
   const draw = () => {
-    $('#ablList', m).innerHTML = B.map((b, i) => `<div class="abl-row" data-i="${i}" style="--bc:${b.a}">
-      <span class="ac-ord"><button data-mv="-1"${i ? '' : ' disabled'}>▲</button><button data-mv="1"${i < B.length - 1 ? '' : ' disabled'}>▼</button></span>
+    const ord = i => `<span class="ac-ord"><button data-mv="-1"${i ? '' : ' disabled'}>▲</button><button data-mv="1"${i < B.length - 1 ? '' : ' disabled'}>▼</button></span>`;
+    const vis = b => `<button class="abl-vis${b.off ? '' : ' on'}" data-vis type="button" title="${b.off ? 'Раздел скрыт: на сайте его нет. Нажмите, чтобы показать' : 'Раздел виден на сайте. Нажмите, чтобы скрыть'}">${b.off ? 'Скрыт' : 'Показывать'}</button>`;
+    $('#ablList', m).innerHTML = B.map((b, i) => b.sys ? `<div class="abl-row abl-sysr${b.off ? ' abl-off' : ''}" data-i="${i}" style="--bc:#84d9fd">
+      ${ord(i)}
+      <b class="abl-st">${esc(b.t)}<i>системный</i></b>
+      <span class="abl-sn">${SYS_NOTE[b.id] || ''}</span>
+      ${vis(b)}
+      <span class="abl-n">${b.id === 'new' ? P.fresh.length : P.spec.length}</span><span></span></div>` : `<div class="abl-row${b.off ? ' abl-off' : ''}" data-i="${i}" style="--bc:${b.a}">
+      ${ord(i)}
       <select class="inp abl-ic" data-f="ic">${BLOCK_ICONS.map(k => `<option value="${k}"${k === b.ic ? ' selected' : ''}>${k}</option>`).join('')}</select>
       <input class="inp" data-f="t" value="${esc(b.t)}" placeholder="Название раздела" maxlength="40">
       <input class="inp" data-f="sub" value="${esc(b.sub)}" placeholder="Подпись" maxlength="120">
       <input class="inp abl-wm" data-f="wm" value="${esc(b.wm)}" placeholder="Метка" maxlength="12">
       <input class="inp ced-color" data-f="a" type="color" value="${esc(b.a)}">
+      ${vis(b)}
       <span class="abl-n">${blockCases(CASE_BLOCKS.find(x => x.id === b.id) || { id: b.id }).length}</span>
       <button class="ced-x" data-del title="Удалить раздел"${b.rc && B.filter(x => x.rc).length < 2 ? ' disabled' : ''}>×</button></div>`).join('');
     $$('.abl-row', m).forEach(el => {
-      const i = +el.dataset.i;
+      const i = +el.dataset.i, del = $('[data-del]', el);
       $$('[data-f]', el).forEach(inp => inp.oninput = () => { B[i][inp.dataset.f] = inp.value; if (inp.dataset.f === 'a') el.style.setProperty('--bc', inp.value); });
       $$('[data-mv]', el).forEach(btn => btn.onclick = () => { const j = i + +btn.dataset.mv; [B[i], B[j]] = [B[j], B[i]]; draw(); });
-      $('[data-del]', el).onclick = () => { if (!confirm(`Удалить раздел «${B[i].t}»? Его кейсы перейдут в первый раздел.`)) return; B.splice(i, 1); draw(); };
+      $('[data-vis]', el).onclick = () => { B[i].off = !B[i].off; draw(); };
+      if (del) del.onclick = () => { if (!confirm(`Удалить раздел «${B[i].t}»? Его кейсы перейдут в первый раздел.`)) return; B.splice(i, 1); draw(); };
     });
   };
   $('#ablAdd', m).onclick = () => { B.push({ id: 'b' + Date.now().toString(36), t: 'Новый раздел', sub: '', wm: 'NEW', ic: 'star', a: '#f3c14f' }); draw(); const l = $('#ablList', m); l.scrollTop = l.scrollHeight; };
@@ -10224,15 +10269,19 @@ function admBlocks(done) {
   $('#ablSave', m).onclick = async () => {
     if (B.some(b => !b.t.trim())) return toast('У каждого раздела должно быть название', 'err');
     const btn = $('#ablSave', m); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
-    const v = B.map(b => ({ ...b, t: b.t.trim(), sub: b.sub.trim(), wm: b.wm.trim() || b.t.trim().slice(0, 8).toUpperCase() }));
+    // системный раздел — { id, sys, t, off } (t — чтобы старая версия сайта из кэша не сломалась); у обычного off пишем, только если скрыт
+    const v = B.map(({ off, ...b }) => b.sys ? { id: b.id, sys: true, t: b.t, off: !!off }
+      : { ...b, t: b.t.trim(), sub: b.sub.trim(), wm: b.wm.trim() || b.t.trim().slice(0, 8).toUpperCase(), ...(off ? { off: true } : {}) });
     if (!admCan('shop')) {
-      const was = CASE_BLOCKS.map(b => b.t).join(', '), now = v.map(b => b.t).join(', ');
+      const nm = s => (SEC_SYS[s.id] || (CASE_BLOCKS.find(x => x.id === s.id) || s).t) + (s.off ? ' (скрыт)' : '');
+      const was = secOrder().map(nm).join(', '), now = v.map(b => b.t + (b.off ? ' (скрыт)' : '')).join(', ');
       if (await shopAsk([`Разделы витрины: ${was === now ? 'подписи, значки, цвета' : was + ' → ' + now}`], [{ t: 'cfg', k: 'blocks', v }])) { closeModal(); done && done(); } else { btn.disabled = false; btn.textContent = 'Сохранить'; }
       return;
     }
     const e = await cfgSave([{ k: 'blocks', v }]);
     if (e) { btn.disabled = false; btn.textContent = 'Сохранить'; return cfgErr(e); }
-    CASE_BLOCKS.splice(0, CASE_BLOCKS.length, ...v.map(b => ({ ...b, ids: [] })));
+    CASE_BLOCKS.splice(0, CASE_BLOCKS.length, ...v.filter(b => !b.sys).map(b => ({ ...b, ids: [] })));
+    SEC_SAVED = v.map(b => ({ id: b.id, off: !!b.off }));
     closeModal(); toast('Разделы сохранены'); done && done();
   };
   draw();

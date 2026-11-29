@@ -7334,8 +7334,16 @@ label.ax-btn,label.ax-ok{position:relative}
 /* окно «Разделы витрины» */
 .abl{padding:26px}.abl-note{margin:4px 0 14px;font-size:13px;color:var(--ax-mut)}
 .abl-list{display:flex;flex-direction:column;gap:6px;max-height:58vh;overflow-y:auto;padding-right:4px}
-.abl-row{display:grid;grid-template-columns:24px 96px minmax(150px,1fr) minmax(180px,1.6fr) 90px 52px 34px 30px;gap:8px;align-items:center;padding:7px 10px;border-radius:2px;background:rgba(255,255,255,.03);box-shadow:inset 3px 0 0 var(--bc),inset 0 0 0 1px var(--ax-line)}
+.abl-row{display:grid;grid-template-columns:24px 96px minmax(150px,1fr) minmax(180px,1.6fr) 90px 52px 104px 34px 30px;gap:8px;align-items:center;padding:7px 10px;border-radius:2px;background:rgba(255,255,255,.03);box-shadow:inset 3px 0 0 var(--bc),inset 0 0 0 1px var(--ax-line)}
 .abl-row .inp{height:34px}.abl-n{font:500 14px var(--ax-oz);color:var(--ax-mut);text-align:center}
+/* «Показывать / Скрыт» у раздела и системные разделы («Новые кейсы», «Особые кейсы») — 29.11 */
+.abl-vis{height:34px;padding:0 8px;border:0;border-radius:2px;background:rgba(255,255,255,.05);color:var(--ax-mut);font:500 12px var(--ax-oz);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;cursor:pointer;transition:color .15s,background .15s}
+.abl-vis:hover{color:#fff;background:rgba(255,255,255,.09)}
+.abl-vis.on{color:var(--ax-blue);background:rgba(132,217,253,.12);box-shadow:inset 0 0 0 1px rgba(132,217,253,.5)}
+.abl-row.abl-off>:not(.abl-vis):not(.ac-ord){opacity:.45}
+.abl-st{grid-column:2/4;display:flex;align-items:center;gap:8px;min-height:34px;padding:0 4px;font:500 15px var(--ax-oz);text-transform:uppercase;letter-spacing:.03em;color:#fff}
+.abl-st i{padding:2px 6px;border-radius:2px;background:rgba(132,217,253,.1);color:var(--ax-blue);font:500 10px var(--ax-oz);font-style:normal;letter-spacing:.06em}
+.abl-sn{grid-column:4/7;font-size:12px;color:var(--ax-mut)}
 /* редактор кейса */
 .ced{display:flex;flex-direction:column;gap:16px;padding:26px 26px 22px}
 .ced-note{margin:-6px 0 0;padding:9px 12px;border-radius:2px;background:rgba(245,199,107,.08);box-shadow:inset 0 0 0 1px rgba(245,199,107,.3);color:#f3d58a;font-size:13px;line-height:1.45}
@@ -7568,7 +7576,7 @@ label.ax-btn,label.ax-ok{position:relative}
   .at-h{display:none}.at-r{grid-template-columns:1fr 1fr 1fr;row-gap:6px}.at-r .at-u{grid-column:1/-1}.at-r .at-acts{grid-column:1/-1;justify-content:flex-start}
   .bn-row{grid-template-columns:auto 120px minmax(0,1fr);row-gap:8px}.bn-img{width:120px}
   .nwa-body{grid-template-columns:1fr}
-  .abl-row{grid-template-columns:24px 1fr 1fr;row-gap:6px}
+  .abl-row{grid-template-columns:24px 1fr 1fr;row-gap:6px}.abl-st,.abl-sn{grid-column:auto}
   #supStats .ax-kpis,#axSupDash .sup-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:900px){
