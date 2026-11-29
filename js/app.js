@@ -4510,7 +4510,7 @@ function pageCases() {
   // фон блока — новогодний (владелец 29.11): красный потрёпанный флаг с оленем в гирлянде, 1-в-1 по CS2 background_movie_op10
   // (сцена blender/scenes/bg-special-ny.blend, ветка blender). Старый золотой фон — assets/bg-special.* (оставлен, чтобы вернуть после праздников)
   const spBg = '<video class="ix-spv" muted loop playsinline preload="metadata" poster="assets/bg-special-ny.webp" aria-hidden="true"><source src="assets/bg-special-ny.webm" type="video/webm"><source src="assets/bg-special-ny.mp4" type="video/mp4"></video>';
-  secs.push(ixSec('spec', 'Особые кейсы', `<div class="ixs-grid">${ixSpecGrid(P.spec)}</div>`, { cls: 'ix-spec', pre: spBg, side: '<i class="ix-flag">Special</i>' }));
+  secs.push(ixSec('spec', 'Особые кейсы', `<div class="ixs-grid">${ixSpecGrid(P.spec)}</div>`, { cls: 'ix-spec', pre: spBg })); // плашку SPECIAL убрали (владелец 29.11)
   P.rest.forEach(([b, L]) => { tabs.push([b.id, ixTab(b)]); secs.push(ixSec(b.id, esc(b.t), `<div class="ix-grid">${L.map((c, i) => ixTile(c, i)).join('')}</div>`)); });
   return `<section class="ixp">
     <div class="ix-bar" id="ixBar">
