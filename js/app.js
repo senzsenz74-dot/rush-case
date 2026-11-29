@@ -3379,7 +3379,7 @@ async function loadCaseCfg() {
   const sk = data.find(r => r.k === 'skins'); if (sk && sk.v && sk.v.hold != null) SK_HOLD = Math.max(0, +sk.v.hold || 0);
   const skc = data.find(r => r.k === 'streak'); if (skc) skCfg(skc.v); // стрик: шаг дней, траты для награды, награды
   const bc = data.find(r => r.k === 'build'); if (bc && bc.v) { if (+bc.v.rtp >= .3 && +bc.v.rtp <= .98) BUILD.rtp = +bc.v.rtp; BUILD.off = !!bc.v.off; if ($('#bdSet')) drawBuild(); }
-  const ug = data.find(r => r.k === 'upg'); if (ug && ug.v && +ug.v.rtp >= .3 && +ug.v.rtp <= .98 && +ug.v.rtp !== UPG.rtp) { UPG.rtp = +ug.v.rtp; if ($('#upgQ') && !upg.busy) { drawUpg(); drawTargets(); } } // окупаемость апгрейда (админка → «Апгрейд»)
+  const ug = data.find(r => r.k === 'upg'); if (ug && ug.v && typeof ug.v === 'object' && !Array.isArray(ug.v)) { const was = JSON.stringify(UPG); UPG.rtp = typeof ug.v.rtp === 'number' ? ug.v.rtp : .8; UPG.pts = upgPts(ug.v.pts); if (JSON.stringify(UPG) !== was && $('#upgQ') && !upg.busy) { drawUpg(); drawTargets(); } } // окупаемость апгрейда по иксам (админка → «Апгрейд»)
   const bl = data.find(r => r.k === 'blocks');
   if (bl && Array.isArray(bl.v) && bl.v.length) {
     const fresh = CASE_BLOCKS.filter(b => b.fresh && !bl.v.some(x => x.id === b.id)); // новые разделы из кода, которых нет в сохранённом списке
@@ -6246,10 +6246,19 @@ function upgValue() { return upgItems().reduce((a, x) => a + SK[x.n].p, 0) + upg
 const UPG_SOFT = 20;
 const UPG_MAX = .70; // максимальный шанс апгрейда (как на сервере; владелец 29.11 — 70% вместо 75%)
 const UPG_MIN_X = 1.7; // минимальный множитель: цель — от ×1,7 ставки (владелец 29.11, было ×1,05; сервер — supabase/upg_min17.sql)
-// окупаемость апгрейда: одно число на всех множителях, по умолчанию 80%; владелец 28.11 — правится в админке (вкладка «Апгрейд», 30–98%).
-// Хранится в site_cfg 'upg'.rtp, читает loadCaseCfg; сервер — то же число (supabase/upg_rtp_admin.sql, _upg_rtp). Выше ×UPG_SOFT шанс дополнительно режется.
-const UPG = { rtp: .8 };
-const upgRtp = () => UPG.rtp;
+// окупаемость апгрейда по иксам (владелец 29.11): точки «икс → окупаемость» из site_cfg 'upg'.pts (×2 70%, ×5 55%, ×10 10%), правятся в админке («Апгрейд»).
+// Ниже первой точки — как у первой, между — по прямой, выше последней — как у последней; нет точек — одно число 'upg'.rtp. Всегда 1–98%.
+// Сервер считает так же (supabase/upg_rtp_pts.sql, _upg_rtp). Выше ×UPG_SOFT шанс дополнительно режется.
+const UPG = { rtp: .8, pts: null };
+const upgPts = v => Array.isArray(v) ? v.filter(p => Array.isArray(p) && typeof p[0] === 'number' && typeof p[1] === 'number' && p[0] > 1).map(p => [p[0], Math.min(.98, Math.max(.01, p[1]))]).sort((a, b) => a[0] - b[0]) : [];
+function upgRtp(x, pts = UPG.pts) {
+  let r = UPG.rtp;
+  if (pts && pts.length) {
+    const lo = pts.filter(p => p[0] <= x).pop(), hi = pts.find(p => p[0] >= x);
+    r = lo && hi ? (hi[0] === lo[0] ? lo[1] : lo[1] + (hi[1] - lo[1]) * (x - lo[0]) / (hi[0] - lo[0])) : (lo || hi)[1];
+  }
+  return Math.min(.98, Math.max(.01, r));
+}
 const upgChance = (v, t) => { if (!v || !t) return 0; const x = t.p / v; return Math.min(UPG_MAX, upgRtp(x) / x * (x > UPG_SOFT ? (UPG_SOFT / x) ** 3 : 1) * myLuck()); };
 /* процент шанса: мелкие значения — без округления в ноль (0,0000118%) */
 const pctTxt = ch => { const p = ch * 100; if (p < 1e-6) return '<0,000001%'; const d = p >= 10 ? 1 : p >= 1 ? 2 : Math.min(12, 1 - Math.floor(Math.log10(p))); return p.toFixed(d).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1').replace('.', ',') + '%'; };
@@ -9247,7 +9256,7 @@ function axUpg(box, D) {
       ${axKpi('Прибыль с апгрейда', sgn(pr), '', tone(pr))}
       ${axKpi('Крупнейший выигрыш', money(+U.maxWin || 0), +U.maxX ? `×${(+U.maxX).toFixed(1).replace('.', ',')}` : '')}
     </div>
-    ${axCard('Окупаемость апгрейда', '<div id="axUpgRtp"></div>')}
+    ${axCard('Окупаемость апгрейда по иксам', '<div id="axUpgRtp"></div>')}
     ${axCard(`Прибыль с апгрейда по ${D.hours ? 'часам' : 'дням'}`, axBars(D.rows, r => r.upgP, { day: !D.hours, tip: r => [['Попыток', fmt(r.uN)], ['Побед', fmt(r.uWins)], ['Поставлено', money(r.uStake)], ['Выдано', money(r.uWon)], ['Прибыль', sgn(r.upgP)]] }))}
     <div class="ax-g2">
       ${axCard('По множителям', axTable([['Множитель', r => band(+r.lo)], ['Попыток', r => fmt(r.n), num], ['Побед', r => pctOr(+r.wins, +r.n), num], ['Поставлено', r => money(+r.stake), num], ['Выдано', r => money(+r.won), num], ['Отдаёт', r => pctOr(+r.won, +r.stake), r => 'num ' + (+r.won > +r.stake ? 'neg' : '')], ['Прибыль', r => sgn(+r.stake - +r.won), r => 'num ' + tone(+r.stake - +r.won)]], D.UX) + '<p class="ax-foot">Прибыль = поставлено (скины и деньги, которые игроки закинули) − выдано (скины, которые они выиграли). Если игрок гоняет выигранный скин по кругу, каждая попытка считается заново, поэтому «поставлено» может быть больше пополнений. Админские аккаунты не учитываются.</p>')}
@@ -9257,25 +9266,37 @@ function axUpg(box, D) {
     <p class="ax-foot">Удача игрока (меняется в «Игроки») умножает шанс поверх окупаемости. Минимальный множитель ×1,7, максимальный шанс — 70%, выше ×20 шанс дополнительно режется.</p>`;
   axUpgRtp(box);
 }
-/* окупаемость апгрейда (владелец 28.11): site_cfg 'upg' → {rtp}, 30–98%; сервер — supabase/upg_rtp_admin.sql (_upg_rtp), сайт — UPG.rtp */
-const upgRtpHint = r => [2, 5, 10].map(x => `×${x} — ${String(+(Math.min(UPG_MAX, r / x) * 100).toFixed(1)).replace('.', ',')}%`).join(' · ');
+/* окупаемость апгрейда по иксам (владелец 29.11): site_cfg 'upg' → {rtp, pts: [[икс, доля], …]}; сервер — supabase/upg_rtp_pts.sql (_upg_rtp), сайт — upgRtp */
+const upgPct = v => String(+(v * 100).toFixed(v < .01 ? 2 : 1)).replace('.', ',') + '%';
 function axUpgRtp(box) {
   const el = $('#axUpgRtp', box); if (!el) return;
-  el.innerHTML = `<div class="ax-bd">
-    <label class="ax-bd-f">Окупаемость, %<input class="inp" id="auRtp" type="number" min="30" max="98" step="1" value="${Math.round(UPG.rtp * 100)}" inputmode="numeric"></label>
-    <button class="ax-ok ax-sm" id="auSave">${ic.check}Сохранить</button>
-    <span class="ax-mute" id="auHint">Шанс: ${upgRtpHint(UPG.rtp)}</span></div>
-    <p class="ax-foot">Сколько в среднем возвращается игрокам от ставок в апгрейде (80% = сайт оставляет себе 20%, 70% — 30%). Шанс = окупаемость ÷ икс. Действует сразу для новых апгрейдов; игрок видит уже новый шанс.</p>`;
-  const inp = $('#auRtp', el);
-  inp.oninput = () => { const v = Math.round(+inp.value); $('#auHint', el).textContent = v >= 30 && v <= 98 ? 'Шанс: ' + upgRtpHint(v / 100) : 'От 30 до 98%'; };
+  const pts = UPG.pts && UPG.pts.length ? UPG.pts : [[2, UPG.rtp], [5, UPG.rtp], [10, UPG.rtp]];
+  el.innerHTML = `<div class="ax-upts">${pts.map((p, i) => `<div class="ax-bd">
+      <label class="ax-bd-f">Икс<input class="inp" data-x="${i}" type="number" min="1.7" max="100" step="0.1" value="${+p[0].toFixed(2)}" inputmode="decimal"></label>
+      <label class="ax-bd-f">Окупаемость, %<input class="inp" data-r="${i}" type="number" min="1" max="98" step="1" value="${Math.round(p[1] * 100)}" inputmode="numeric"></label>
+      <span class="ax-mute" data-h="${i}"></span></div>`).join('')}
+    <div class="ax-bd"><button class="ax-ok ax-sm" id="auSave">${ic.check}Сохранить</button><span class="ax-mute" id="auHint"></span></div></div>
+    <p class="ax-foot">Сколько в среднем возвращается игрокам от ставки на этом иксе (70% = сайт оставляет себе 30%). Ниже первого икса — как у первого, между иксами — плавно, выше последнего — как у последнего. Шанс = окупаемость ÷ икс. Действует сразу для новых апгрейдов; игрок видит уже новый шанс.</p>`;
+  const xs = $$('[data-x]', el), rs = $$('[data-r]', el);
+  const read = () => xs.map((x, i) => [Math.round(parseFloat(String(x.value).replace(',', '.')) * 100) / 100, Math.round(+rs[i].value) / 100]);
+  const bad = a => a.some(([x, r]) => !(x >= 1.7 && x <= 100) || !(r >= .01 && r <= .98)) || new Set(a.map(p => p[0])).size !== a.length;
+  const hint = () => {
+    const a = read();
+    a.forEach(([x, r], i) => { $(`[data-h="${i}"]`, el).textContent = x > 1 && r > 0 ? 'шанс ' + upgPct(Math.min(UPG_MAX, r / x)) : ''; });
+    if (bad(a)) return ($('#auHint', el).textContent = 'Икс — от 1,7 до 100 (без повторов), окупаемость — от 1 до 98%');
+    const s = upgPts(a);
+    $('#auHint', el).textContent = 'Шанс: ' + [1.7, 3, 7, 20].map(x => `×${String(x).replace('.', ',')} — ${upgPct(Math.min(UPG_MAX, upgRtp(x, s) / x * (x > UPG_SOFT ? (UPG_SOFT / x) ** 3 : 1)))}`).join(' · ');
+  };
+  [...xs, ...rs].forEach(i => { i.oninput = hint; }); hint();
   $('#auSave', el).onclick = async () => {
-    const v = Math.round(+inp.value);
-    if (!(v >= 30 && v <= 98)) return toast('Окупаемость апгрейда — от 30 до 98%', 'err');
+    const a = read();
+    if (bad(a)) return toast('Икс — от 1,7 до 100 (без повторов), окупаемость — от 1 до 98%', 'err');
+    const pts = a.sort((p, q) => p[0] - q[0]);
     const b = $('#auSave', el); b.disabled = true;
-    const { error } = await sb.from('site_cfg').upsert({ k: 'upg', v: { rtp: v / 100 }, updated_at: new Date().toISOString() });
+    const { error } = await sb.from('site_cfg').upsert({ k: 'upg', v: { rtp: UPG.rtp, pts }, updated_at: new Date().toISOString() });
     b.disabled = false;
     if (error) return cfgErr(error);
-    UPG.rtp = v / 100; toast('Сохранено: окупаемость апгрейда ' + v + '%');
+    UPG.pts = upgPts(pts); toast('Сохранено: ' + pts.map(([x, r]) => `×${String(x).replace('.', ',')} — ${Math.round(r * 100)}%`).join(', '));
   };
 }
 /* ---------- краш (supabase/crash_admin.sql): только реальные игроки — без ботов и админов, только завершённые раунды ---------- */

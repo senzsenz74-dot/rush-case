@@ -7509,6 +7509,7 @@ label.ax-btn,label.ax-ok{position:relative}
 .cr-adm-l button{padding:2px 0;border:0;background:none;font:500 11.5px var(--ax-oz);letter-spacing:.03em;text-transform:uppercase;color:var(--ax-mut);cursor:pointer;text-align:center}
 .cr-adm-l button.on{color:var(--ax-blue)}.cr-adm small{font-size:11.5px;line-height:1.4;color:var(--ax-mut)}
 .ax-bd{display:flex;align-items:flex-end;gap:12px 16px;flex-wrap:wrap}
+.ax-upts{display:grid;gap:10px}.ax-upts .ax-bd{align-items:flex-end}.ax-upts [data-h]{padding-bottom:9px;min-width:90px}
 .ax-bd-f{display:flex;flex-direction:column;gap:5px;font:500 11.5px var(--ax-oz);letter-spacing:.06em;text-transform:uppercase;color:var(--ax-mut)}
 .ax .ax-bd-f .inp{width:140px}
 /* турниры (админ) */
