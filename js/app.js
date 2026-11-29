@@ -1767,7 +1767,7 @@ const CASES = [
   {
     id: 'karambit', name: 'KARAMBIT', price: 39999, tag: 'Ножевой', tagIc: 'knife', rtp: 0.8614,
     sub: 'Только керамбиты: от 32 тыс. до Crimson Web FN — 46 позиций разной изношенности',
-    th: { a: '#e11d48' }, img: 'assets/case-karambit.webp', overlay: 'shine',
+    th: { a: '#e11d48' }, img: 'assets/case-karambit.webp', // overlay: 'shine' (белая полоса по кейсу) убран — владелец 29.11
     // добавлено 16 керамбитов разной изношенности (32–60 тыс.) (окупаемость 85.8% и «дороже кейса» 18.4% — с удачей кейса из админки)
     exact: [
       ['★ Karambit | Safari Mesh', 'BS', 0.2281], ['★ Karambit | Safari Mesh', 'FT', 0.2154], ['★ Karambit | Boreal Forest', 'BS', 0.1458],
@@ -2601,9 +2601,9 @@ const OVERLAYS = {
   // «Баба Боря»: лампа то разгорается, то притухает (огонь — 17,8% / 23,5% картинки 900×855), вокруг летают светлячки
   babka: () => `<i class="bb-lamp" style="left:17.8%;top:23.5%" aria-hidden="true"></i><i class="bb-lamp bb-core" style="left:17.8%;top:23.5%" aria-hidden="true"></i>${Array.from({ length: 14 }, () => `<i class="bb-fly" aria-hidden="true" style="left:${rand(4, 96).toFixed(1)}%;top:${rand(6, 92).toFixed(1)}%;--d:${rand(6, 11).toFixed(1)}s;--dl:-${rand(0, 10).toFixed(1)}s;--x1:${rand(-40, 40).toFixed(0)}px;--y1:${rand(-30, 30).toFixed(0)}px;--x2:${rand(-50, 50).toFixed(0)}px;--y2:${rand(-40, 20).toFixed(0)}px;--x3:${rand(-30, 30).toFixed(0)}px;--y3:${rand(-50, 10).toFixed(0)}px"></i>`).join('')}`,
   // «БАБА ЧАЙ»: цепь с замком (видео, чёрный фон убирается режимом «экран»), фары машины, дым из ствола AWP
-  // «Ножевое ранение» (1254×1254): блики на кончиках клинков, блеск стали по кейсу, искры над ножами
-  knife: (c, src) => `${[[10.5, 22], [25, 18.5], [47, 55], [72.5, 23.5], [81, 25.5], [92.5, 29]].map(([x, y], i) => `<i class="kn-glint" aria-hidden="true" style="left:${x}%;top:${y}%;--dl:${(i * .73).toFixed(2)}s"></i>`).join('')}
-    ${Array.from({ length: 10 }, () => `<i class="kn-ember" aria-hidden="true" style="left:${rand(12, 90).toFixed(1)}%;top:${rand(22, 52).toFixed(1)}%;--d:${rand(2.4, 4.2).toFixed(2)}s;--dl:-${rand(0, 4).toFixed(2)}s;--x:${rand(-26, 26).toFixed(0)}px"></i>`).join('')}${OVERLAYS.shine(c, src)}`,
+  // «Ножевое ранение» (1254×1254): блики на кончиках клинков, искры над ножами (белую полосу блеска по кейсу убрали — владелец 29.11)
+  knife: (c, src) =>`${[[10.5, 22], [25, 18.5], [47, 55], [72.5, 23.5], [81, 25.5], [92.5, 29]].map(([x, y], i) => `<i class="kn-glint" aria-hidden="true" style="left:${x}%;top:${y}%;--dl:${(i * .73).toFixed(2)}s"></i>`).join('')}
+    ${Array.from({ length: 10 }, () => `<i class="kn-ember" aria-hidden="true" style="left:${rand(12, 90).toFixed(1)}%;top:${rand(22, 52).toFixed(1)}%;--d:${rand(2.4, 4.2).toFixed(2)}s;--dl:-${rand(0, 4).toFixed(2)}s;--x:${rand(-26, 26).toFixed(0)}px"></i>`).join('')}`,
   // блики, пробегающие по форме кейса
   shine: (c, src = c.img) => `<span class="ca-shine" aria-hidden="true" style="-webkit-mask-image:url(${src});mask-image:url(${src})"></span>`,
   // DONK666: молнии из глаз (координаты глаз — % от картинки кейса 900×888)
