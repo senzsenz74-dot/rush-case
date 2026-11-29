@@ -4398,11 +4398,15 @@ function mountKrot(arg) {
    справа выезжает кейс), дальше остальные разделы. Над блоками строка вкладок (не уезжает при прокрутке), поиск, цена, «По балансу».
    Плитка: серая картинка, под ней тёмная полоса с названием и ценой (цена — числом и значком баланса). */
 const IX_NEW_MAX = 10;                       // «Новые кейсы» — не больше двух рядов
-const IX_SPEC_CASES = ['cs2', 'major', 'elite'];               // особые кейсы (кроме раздела «Всё или ничего»); они же первыми в «Новых»
+// особые кейсы — верхний ряд «Особых» (кроме раздела «Всё или ничего»); они же первыми в «Новых».
+// 29.11 (владелец): новогодние вместо BLAST/MAJOR/Элиты (те — в своём разделе «CS2 CASE»).
+// Закрытые в админке («Закончился») витрина не показывает — тогда их место занимают запасные IX_SPEC_SPARE, чтобы ряд не пустел
+const IX_SPEC_CASES = ['ginger', 'snowflake', 'apple'], IX_SPEC_SPARE = ['cs2', 'major', 'elite'];
 const IX_SPEC_BLOCK = 'allin', IX_AUTH_BLOCK = 'pro';
 // какой скин показать на карточке особого кейса вместо самого дорогого (владелец 29.11: на BLAST нож привлекательнее, чем Karambit Safari Mesh;
-// Karambit, Premium, «Ножевое ранение» были все красные — сделаны разноцветными). Имя без износа и StatTrak; если такого скина в кейсе нет — как раньше, самый дорогой
-const IX_SPEC_SHOW = { cs2: '★ Shadow Daggers | Marble Fade', karambit: '★ Karambit | Fade', premium: 'AK-47 | Вулкан', knife: '★ Karambit | Case Hardened' };
+// Karambit, Premium, «Ножевое ранение» были все красные — сделаны разноцветными; новогодние — тоже «красивые скины»). Имя без износа и StatTrak; если такого скина в кейсе нет — как раньше, самый дорогой
+const IX_SPEC_SHOW = { cs2: '★ Shadow Daggers | Marble Fade', karambit: '★ Karambit | Fade', premium: 'AK-47 | Вулкан', knife: '★ Karambit | Case Hardened',
+  ginger: 'M4A1-S | Hyper Beast', snowflake: '★ Sport Gloves | Frosty', apple: '★ Butterfly Knife | Lore' };
 const IX_RC = { common: '#b0c3d9', uncommon: '#5e98d9', milspec: '#4b69ff', restricted: '#8847ff', classified: '#d32ce6', covert: '#eb4b4b', rare: '#e4ae39' };
 const ixTab = b => String(b.t || '').replace(/\s+кейс(ы|ов)$/i, '') || b.t; // «Оружейные кейсы» → «Оружейные»
 const IX_PRICE = [['all', 'Все'], ['0-100', `до ${prc(100)}`], ['100-500', `${prc(100)} – ${prc(500)}`], ['500-1e9', `от ${prc(500)}`]];
@@ -4483,14 +4487,15 @@ const ixSec = (id, t, body, o = {}) => `<section class="ix-sec${o.cls ? ' ' + o.
 // что в каком блоке
 function ixPlan() {
   const seen = c => c && caseSeen(c) && !c.disabled, byId = id => CASES.find(c => c.id === id);
-  const specOwn = IX_SPEC_CASES.map(byId).filter(seen);
+  const specOwn = [...IX_SPEC_CASES, ...IX_SPEC_SPARE].map(byId).filter(seen).slice(0, IX_SPEC_CASES.length);
   const blk = id => CASE_BLOCKS.find(b => b.id === id);
   const fresh = [...specOwn, ...homeNew().filter(c => !specOwn.includes(c))].slice(0, IX_NEW_MAX);
   const auth = blk(IX_AUTH_BLOCK) ? shopCases(blk(IX_AUTH_BLOCK)) : [];
   // «Собери сам» в «Особых» больше нет (владелец 29.11); кейсы «Всё или ничего» — и в «Особых», и своим разделом в общем списке
   const spec = [...specOwn, ...(blk(IX_SPEC_BLOCK) ? shopCases(blk(IX_SPEC_BLOCK)) : [])];
+  // особые кейсы остаются и в своих разделах (как «Всё или ничего», владелец 29.11): новогодние — в «НОВЫЙ 2027», BLAST/MAJOR/Элита — в «CS2 CASE»
   const rest = CASE_BLOCKS.filter(b => b.id !== IX_AUTH_BLOCK)
-    .map(b => [b, shopCases(b).filter(c => !IX_SPEC_CASES.includes(c.id))]).filter(([, L]) => L.length);
+    .map(b => [b, shopCases(b)]).filter(([, L]) => L.length);
   return { fresh, auth, spec, rest };
 }
 function pageCases() {
