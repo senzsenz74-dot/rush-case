@@ -4400,6 +4400,9 @@ function mountKrot(arg) {
 const IX_NEW_MAX = 10;                       // «Новые кейсы» — не больше двух рядов
 const IX_SPEC_CASES = ['cs2', 'major', 'elite'];               // особые кейсы (кроме раздела «Всё или ничего»); они же первыми в «Новых»
 const IX_SPEC_BLOCK = 'allin', IX_AUTH_BLOCK = 'pro';
+// какой скин показать на карточке особого кейса вместо самого дорогого (владелец 29.11: на BLAST нож привлекательнее, чем Karambit Safari Mesh;
+// Karambit, Premium, «Ножевое ранение» были все красные — сделаны разноцветными). Имя без износа и StatTrak; если такого скина в кейсе нет — как раньше, самый дорогой
+const IX_SPEC_SHOW = { cs2: '★ Shadow Daggers | Marble Fade', karambit: '★ Karambit | Fade', premium: 'AK-47 | Вулкан', knife: '★ Karambit | Case Hardened' };
 const IX_RC = { common: '#b0c3d9', uncommon: '#5e98d9', milspec: '#4b69ff', restricted: '#8847ff', classified: '#d32ce6', covert: '#eb4b4b', rare: '#e4ae39' };
 const ixTab = b => String(b.t || '').replace(/\s+кейс(ы|ов)$/i, '') || b.t; // «Оружейные кейсы» → «Оружейные»
 const IX_PRICE = [['all', 'Все'], ['0-100', `до ${prc(100)}`], ['100-500', `${prc(100)} – ${prc(500)}`], ['500-1e9', `от ${prc(500)}`]];
@@ -4428,7 +4431,9 @@ function ixPicks(list) {
   list.forEach(c => {
     if (c === 'build') return;
     const its = (c.items || []).slice().sort((a, b) => b.p - a.p), top = its[0]; if (!top) return;
-    const lo = Math.max(c.price * 2, top.p * .02); // запасной порог: дороже кейса хотя бы вдвое
+    const want = IX_SPEC_SHOW[c.id] && its.find(x => ixBase(x) === IX_SPEC_SHOW[c.id]);
+    if (want) { usedT.add(ixType(want)); usedB.add(ixBase(want)); out.set(c, [want, want === top]); return; }
+    const lo =Math.max(c.price * 2, top.p * .02); // запасной порог: дороже кейса хотя бы вдвое
     const s = its.find(x => !usedT.has(ixType(x)) && x.p >= top.p * .2) || its.find(x => !usedB.has(ixBase(x)) && x.p >= top.p * .2)
       || its.find(x => !usedT.has(ixType(x)) && x.p >= lo) || its.find(x => !usedB.has(ixBase(x)) && x.p >= lo) || top;
     usedT.add(ixType(s)); usedB.add(ixBase(s)); out.set(c, [s, s === top]);
@@ -4482,8 +4487,9 @@ function ixPlan() {
   const blk = id => CASE_BLOCKS.find(b => b.id === id);
   const fresh = [...specOwn, ...homeNew().filter(c => !specOwn.includes(c))].slice(0, IX_NEW_MAX);
   const auth = blk(IX_AUTH_BLOCK) ? shopCases(blk(IX_AUTH_BLOCK)) : [];
-  const spec = [...specOwn.slice(0, 1), 'build', ...specOwn.slice(1), ...(blk(IX_SPEC_BLOCK) ? shopCases(blk(IX_SPEC_BLOCK)) : [])];
-  const rest = CASE_BLOCKS.filter(b => b.id !== IX_AUTH_BLOCK && b.id !== IX_SPEC_BLOCK)
+  // «Собери сам» в «Особых» больше нет (владелец 29.11); кейсы «Всё или ничего» — и в «Особых», и своим разделом в общем списке
+  const spec = [...specOwn, ...(blk(IX_SPEC_BLOCK) ? shopCases(blk(IX_SPEC_BLOCK)) : [])];
+  const rest = CASE_BLOCKS.filter(b => b.id !== IX_AUTH_BLOCK)
     .map(b => [b, shopCases(b).filter(c => !IX_SPEC_CASES.includes(c.id))]).filter(([, L]) => L.length);
   return { fresh, auth, spec, rest };
 }
