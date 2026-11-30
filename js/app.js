@@ -4359,7 +4359,8 @@ function rfGiftEd(D) {
 Object.assign(SRV_ERR, { 'ga not partner': 'Розыгрыши доступны только стримерам-партнёрам', 'ga busy': 'У вас уже идёт розыгрыш — дождитесь итогов',
   'ga bad time': 'Длительность — от 10 минут до 7 дней', 'ga bad min': 'Сумма пополнения — от 100 ₽', 'ga bad item': 'Этот предмет нельзя разыграть: нужен скин из инвентаря от 50 ₽',
   'ga has players': 'Уже есть участники — отменить нельзя', 'ga not found': 'Розыгрыш не найден или уже закончился', 'ga no skins': 'В этом диапазоне цен нет скинов',
-  'ga bad price': 'Проверьте цены приза: «до» не меньше «от»', 'ga bad kind': 'Неизвестный вид розыгрыша' });
+  'ga bad price': 'Проверьте цены приза: «до» не меньше «от»', 'ga bad kind': 'Неизвестный вид розыгрыша',
+  'ga not sub': 'Без пополнения участвуют только те, кто пришёл на сайт по ссылке этого стримера' });
 const GA_DUR = [[10, '10 минут'], [30, '30 минут'], [60, '1 час'], [120, '2 часа'], [360, '6 часов'], [720, '12 часов'], [1440, '1 день'], [4320, '3 дня'], [10080, '7 дней']];
 const gaLeft = ms => { const s = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
   return d ? `${d} д ${h} ч` : h ? `${h} ч ${m} мин` : `${m} мин ${s % 60} с`; };
@@ -4374,7 +4375,7 @@ async function gaStrWin() {
     const s = gaSk(G.item) || { w: G.item, f: '', r: 'common' };
     body = `<div class="rf-mb gs-live">
       <div class="gs-it r-${s.r}">${s.name ? `<img src="${imgUrl(s, 'm')}" alt="">` : ''}<div><span>${esc(s.w)}</span><b>${esc(s.f)}</b><em>${prc(+G.price)}</em></div></div>
-      <dl class="gs-dl"><div><dt>Участников</dt><dd>${fmt(+G.n)}</dd></div><div><dt>Пополнить от</dt><dd>${prc(+G.min)}</dd></div><div><dt>До конца</dt><dd id="gsLeft">${gaLeft(G.end - Date.now() - off)}</dd></div></dl>
+      <dl class="gs-dl"><div><dt>Участников</dt><dd>${fmt(+G.n)}</dd></div><div><dt>Пополнить от</dt><dd>${prc(+G.min)}${G.subs ? '<small>подписчики — без пополнения</small>' : ''}</dd></div><div><dt>До конца</dt><dd id="gsLeft">${gaLeft(G.end - Date.now() - off)}</dd></div></dl>
       <p class="rf-mn">Розыгрыш виден всем на странице «Бонусы» — с вашей аватаркой и ником. Если к концу никто не участвует, скин вернётся в инвентарь.</p>
       <div class="rf-mbtn"><a class="ga-go" href="#/bonus">Открыть «Бонусы»</a>${+G.n ? '' : '<button class="ga-go rf-ghost" type="button" id="gsCancel">Отменить</button>'}</div></div>`;
   } else {
@@ -4383,6 +4384,7 @@ async function gaStrWin() {
       <div class="stf-fl"><span>Приз — скин из вашего инвентаря (от ${money(L.price)})</span><div class="gs-grid">${items.map(x => { const s = SK[x.n];
         return `<button type="button" class="gs-o r-${s.r}" data-id="${esc(x.id)}" title="${esc(s.name)}"><img src="${imgUrl(s, 'm')}" alt="" loading="lazy"><span>${esc(s.f)}</span><em>${prc(s.p)}</em></button>`; }).join('')}</div></div>
       <label class="stf-fl"><span>Участвует, кто пополнит за время розыгрыша от, ₽</span><div class="stf-in"><input id="gsMin" type="number" min="${L.min}" step="50" value="${Math.max(L.min, 500)}"></div></label>
+      <label class="ga-sub"><input type="checkbox" id="gsSubs"><i aria-hidden="true"></i><span>Подписчики — без пополнения<small>Кто пришёл по вашей реф-ссылке, участвует кнопкой «Участвовать», пополнять не нужно</small></span></label>
       <label class="stf-fl"><span>Длительность</span><div class="stf-in"><select id="gsDur">${GA_DUR.filter(([v]) => v >= L.from && v <= L.to).map(([v, t]) => `<option value="${v}"${v === 60 ? ' selected' : ''}>${t}</option>`).join('')}</select></div></label>
       <p class="rf-mn">Скин заморожен до итогов: продать или вывести его нельзя. Победителя выбирает сервер среди тех, кто пополнил баланс деньгами на эту сумму за время розыгрыша. Вы сами не участвуете. Нет участников — скин вернётся.</p>
       <p class="stf-msg" id="gsM" role="alert"></p><button class="bw-go stf-go" type="submit">Запустить розыгрыш</button></form>`
@@ -4409,7 +4411,7 @@ async function gaStrWin() {
     if (!pick) return (msg.textContent = 'Выберите скин для розыгрыша');
     if (!(min >= L.min)) return (msg.textContent = `Сумма пополнения — от ${money(L.min)}`);
     const btn = $('.stf-go', f); btn.disabled = true;
-    const r = await srv('ga_str_create', { p_inv: pick, p_min: min, p_minutes: dur });
+    const r = await srv('ga_str_create', { p_inv: pick, p_min: min, p_minutes: dur, p_subs: $('#gsSubs', f).checked });
     btn.disabled = false; if (!r) return;
     closeModal(); GA = null; toast('Розыгрыш запущен — он уже на странице «Бонусы»'); location.hash = '#/bonus';
   };
@@ -7215,7 +7217,9 @@ const GA_IC_INFO = sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.
 function gaFoot(g) {
   const me = g.me, min = +g.min, dep = me ? +me.dep : 0;
   if (me && me.own) return `<span class="ga-st ga-st-own">${ic.gift || ''}Ваш розыгрыш</span><span class="ga-min"><small>При пополнении от:</small>${prc(min)}</span>`;
+  if (me && me.in) return `<span class="ga-st">${ic.check}Вы участвуете</span><span class="ga-min"><small>Как подписчик:</small>без пополнения</span>`;
   if (me && dep >= min) return `<span class="ga-st">${ic.check}Вы участвуете</span><span class="ga-min"><small>Пополнено:</small>${prc(dep)}</span>`;
+  if (me && me.sub) return `<button class="ga-go ga-join" type="button" data-id="${g.id}">Участвовать</button><span class="ga-min"><small>Для подписчиков:</small>без пополнения</span>`;
   if (dep > 0) return `<button class="ga-go" type="button" data-act="deposit" data-need="${Math.ceil(min - dep)}">Пополнить ещё</button><span class="ga-min"><small>Осталось пополнить:</small>${prc(min - dep)}</span>`;
   return `<button class="ga-go" type="button" data-act="deposit">Пополнить</button><span class="ga-min"><small>При пополнении от:</small>${prc(min)}</span>`;
 }
@@ -7234,7 +7238,7 @@ function gaCard(g) {
     <button class="ga-win" type="button" data-id="${g.id}">Последние победители</button>
   </article>`;
 }
-const gaSig = L => (L || []).map(g => [g.id, g.n, g.me ? g.me.dep : '', g.past.length ? g.past[0].id : ''].join(':')).join('|');
+const gaSig = L => (L || []).map(g => [g.id, g.n, g.me ? g.me.dep + (g.me.in ? 'j' : '') : '', g.past.length ? g.past[0].id : ''].join(':')).join('|');
 const gaAgo = t => { const m = Math.max(1, Math.round((gaNow() - t) / 6e4)); return m < 60 ? m + ' мин назад' : m < 1440 ? Math.round(m / 60) + ' ч назад' : Math.round(m / 1440) + ' д назад'; };
 function gaDraw() {
   const sec = $('#gaSec'), grid = $('#gaGrid'); if (!sec || !grid) return;
@@ -7264,6 +7268,7 @@ function gaMount() {
     'Когда таймер дойдёт до нуля, сервер выберет победителя среди участников. Приз сразу попадёт в его инвентарь.',
     'Честность можно проверить: в начале розыгрыша сервер показывает хэш секретного кода, после итогов открывает сам код. По коду и списку участников победитель вычисляется заново — подменить его нельзя.',
     'Розыгрыши стримеров проходят по тем же правилам, приз — скин стримера. Сам стример в своём розыгрыше не участвует.',
+    'Стример может открыть розыгрыш для своих подписчиков — тех, кто пришёл на сайт по его ссылке: им пополнять не нужно, достаточно нажать «Участвовать».',
     'Сайт может менять призы и условия новых розыгрышей. Начатый розыгрыш проводится по тем условиям, с которыми он начался.',
   ];
   const r = $('#gaRules'); if (r) r.onclick = () => {
@@ -7272,7 +7277,14 @@ function gaMount() {
       <footer class="ga-mf"><button class="bw-go ga-ok" type="button">Понятно</button></footer></div>`, 'm-ga');
     $('.ga-ok', m).onclick = closeModal;
   };
-  const grid = $('#gaGrid'); if (grid) grid.onclick = e => {
+  const grid = $('#gaGrid'); if (grid) grid.onclick = async e => {
+    const j = e.target.closest('.ga-join');
+    if (j) { // подписчик стримера — участвует без пополнения (supabase/ga_subs.sql)
+      j.disabled = true; const r = await srv('ga_join', { p_id: +j.dataset.id });
+      if (!r) return (j.disabled = false);
+      const g = (GA || []).find(x => x.id === +j.dataset.id); if (g) { g.n = r.n; g.me.in = true; gaDraw(); }
+      return toast('Вы участвуете в розыгрыше');
+    }
     const b = e.target.closest('.ga-win'); if (!b) return;
     const g = (GA || []).find(x => x.id === +b.dataset.id); if (g) gaWinners(g);
   };
