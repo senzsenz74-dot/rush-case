@@ -11,10 +11,7 @@ alter table public.crash_bets add column if not exists bot boolean not null defa
 
 create or replace function public._crash_bots(r public.crash_rounds) returns void language plpgsql as $$
 declare
-  names text[] := (select array_agg(n order by random()) from unnest(array[
-    'Kirill_KZ','ShadowFox','Clutch_King','toxic_ivan','Zeus77','dimon228','ProSniper','lazy_cat','Smurfik','Vanya_AWP',
-    'Gromila','Kolya','rush_b','FragMaster','HeadHunter','Снайпер','Сашка','Мангуст','ПашаТехник','Lynx','Bober',
-    'xXx_Sniper','monkey_d','Flick_God','Tima','Raptor','NeoNoir','Artem2009','Viper','Kenny']) n);
+  names text[] := (select array_agg(n order by random()) from unnest(public._bot_nicks()) n); -- ники — supabase/bot_nicks.sql
   cnt int := 3 + floor(random() * 7)::int; i int; k int; j int; tgt numeric; one numeric; it text; its jsonb; s numeric; u double precision; ax numeric;
 begin
   for i in 1..cnt loop
