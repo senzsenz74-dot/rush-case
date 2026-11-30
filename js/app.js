@@ -12158,7 +12158,6 @@ async function crPoll(gen) {
   cr.err = 0;
   // часы сервера: доверяем замерам с быстрой связью
   if (cr.off == null || t1 - t0 <= cr.rtt * 1.5) { const o = data.now - (t0 + t1) / 2; cr.off = cr.off == null || t1 - t0 < cr.rtt ? o : cr.off * .8 + o * .2; cr.rtt = Math.min(cr.rtt, t1 - t0); }
-  const invBefore = st.inv.length;
   if (data.data) sbApply(data.data);
   const prevId = cr.r && cr.r.id, prevPh = cr.r && cr.r.phase, me0 = crMe();
   cr.r = data.round; cr.bets = data.bets || []; cr.hist = (data.hist || []).slice(0, CR_HIST);
@@ -12168,7 +12167,7 @@ async function crPoll(gen) {
   if (prevId !== cr.r.id) { cr.boomed = 0; if (cr.g) cr.g.boomT = 0; }
   // эффекты не должны останавливать опрос: ошибка в них — только в консоль
   try { if (cr.r.phase === 'crash' && prevPh && prevPh !== 'crash' && prevId === cr.r.id && cr.boomed !== cr.r.id) crBoom(); crRender(); } catch (e) { console.error(e); }
-  if (data.data && st.inv.length !== invBefore) crDrawInv();
+  if (data.data) crDrawInv(); // автовывод или итог раунда — дроп сразу в окне ставки
   const ph = crPhase();
   cr.poll = setTimeout(() => crPoll(gen), document.hidden ? 3000 : ph === 'fly' ? 350 : ph === 'bet' && cr.r.start - crNow() < 2500 ? 300 : 1000);
 }
@@ -12304,12 +12303,13 @@ async function crPlaceBet() {
 async function crCashout() {
   if (cr.busy || !cr.r) return;
   cr.busy = true;
-  const b = $('#crCash'); if (b) { b.disabled = true; b.classList.add('is-busy'); }
-  const r = await srv('crash_cashout', { p_round: cr.r.id });
+  const x0 = crCurX(); // икс на экране в момент клика — его и засчитает сервер, пока раунд летит (supabase/crash_cash_x.sql)
+  const b = $('#crCash'); if (b) { b.disabled = true; b.classList.add('is-busy'); b.textContent = 'Забираем ' + crTxt(x0) + '…'; }
+  const r = await srv('crash_cashout', { p_round: cr.r.id, p_x: x0 });
   cr.busy = false;
   if (!r) { if (b) { b.disabled = false; b.classList.remove('is-busy'); } crRender(); return; }
   const me = crMe();
-  if (r.win) { if (me) { me.cash = r.x; me.prize = r.prize; } crWon(r.x, r.prize); }
+  if (r.win) { if (me) { me.cash = r.x; me.prize = r.prize; } crWon(r.x, r.prize); crDrawInv(); } // дроп сразу в окне ставки
   else { toast('Не успели — бомба взорвалась', 'err'); crPoll(); }
   crRender();
 }
