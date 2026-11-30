@@ -2230,7 +2230,10 @@ const SRV_ERR = { 'weekly locked': 'Сначала откройте 20 кейс�
 async function srv(fn, args) {
   if (!sb || !st.user || !st.user.sb) { toast('Войдите в аккаунт', 'err'); return null; }
   const { data, error } = await sb.rpc(fn, args || {});
-  if (error) { const k = Object.keys(SRV_ERR).find(k => error.message.includes(k)); toast(k ? SRV_ERR[k] : 'Ошибка сервера: ' + error.message, 'err'); return null; }
+  if (error) {
+    const wb = /wd blocked:\s*([\s\S]*)/.exec(error.message); // вывод заблокирован админом — с причиной (supabase/wd_block.sql)
+    if (wb) { withdrawalBlock.showReason(modal, closeModal, wb[1].trim()); return null; }
+    const k = Object.keys(SRV_ERR).find(k => error.message.includes(k)); toast(k ? SRV_ERR[k] : 'Ошибка сервера: ' + error.message, 'err'); return null; }
   if (data && data.data) sbApply(data.data);
   if (/^(open_case|open_case_free|build_open|ref_gift_open)$/.test(fn)) skSoon(); // стрик: день засчитан, может быть награда
   return data || {};
@@ -7817,12 +7820,11 @@ function pfWdWin() {
    site_cfg 'wd'.min_dep (100 ₽) — вывод закрыт для всего инвентаря. Сервер: триггер на withdrawals → ошибка 'dep lock';
    wd_gate() → { min, dep, ok }. Владельцы и стримеры (ref_partners.active) — без запрета (no_reg_bonus.sql, 24.11). Здесь — окно с замком и зелёной «Пополнить» вместо окна вывода ---------- */
 const WDL_IC = sv('<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>');
-let wdOpen = false, wdBusy = false; // вывод уже открыт (после пополнения не закрывается)
+let wdBusy = false;
 async function wdGate() {
-  if (wdOpen || !sb || !st.user || !st.user.sb) return { ok: true };
+  if (!sb || !st.user || !st.user.sb) return { ok: true };
   const { data, error } = await sb.rpc('wd_gate');
   if (error || !data) return { ok: true }; // функции ещё нет на сервере — решит сам вывод
-  if (data.ok) wdOpen = true;
   return data;
 }
 // окно как пропуск пикема (pkBuyWin, одобрено владельцем 23.11): без рамки, скин парит над затемнённым сайтом, на нём замок,
@@ -7854,6 +7856,7 @@ async function withdraw(id, btn) {
   wdBusy = true; if (btn) btn.disabled = true;
   try {
     const g = await wdGate();
+    if (g.note) return withdrawalBlock.showReason(modal, closeModal, g.note);
     if (!g.ok) return wdLockWin(it, g);
     if (!st.trade) { toast('Сначала укажите трейд-ссылку Steam', 'err'); return pfSettings('trade'); }
     const r = await srv('withdraw', { p_id: id });
@@ -10717,8 +10720,11 @@ async function admPlayers(box) {
   let t = 0;
   $('#admQ').oninput = e => { admQ = e.target.value.trim(); clearTimeout(t); t = setTimeout(load, 350); };
   const load = async () => {
-    const list = $('#admList'); if (!list) return;
-    const { data, error } = await sb.rpc('admin_players', { p_q: admQ, p_limit: 100 });
+    const list = $('#admList', box); if (!list) return;
+    const query = admQ;
+    const [{ data, error }, wb] = await Promise.all([sb.rpc('admin_players', { p_q: admQ, p_limit: 100 }), admOwner() ? sb.rpc('admin_wd_blocks') : Promise.resolve(null)]);
+    if (!list.isConnected || query !== admQ) return;
+    const B = wb && !wb.error && wb.data ? wb.data : null; // блокировки вывода (supabase/wd_block.sql) — видит и меняет только владелец
     if (error) return (list.innerHTML = admErr(error));
     if (!data.length) return (list.innerHTML = `<div class="empty">${ic.users}Никого не нашли</div>`);
     const ago = ts => { const m = (Date.now() - Date.parse(ts)) / 60000; return m < 10 ? '<em class="on">онлайн</em>' : m < 60 ? Math.round(m) + ' мин назад' : m < 1440 ? Math.round(m / 60) + ' ч назад' : new Date(ts).toLocaleDateString('ru-RU'); };
@@ -10726,15 +10732,28 @@ async function admPlayers(box) {
       ${data.map(p => `<div class="at-r" data-uid="${p.id}" data-name="${esc(p.name)}" data-luck="${+p.luck || 1}" data-pid="${p.pid || ''}">
         <span class="at-u">${axAva({ name: p.name }, 'xs')}<span><b>${p.pid ? `<i class="at-id">#${p.pid}</i>` : ''}${plink(p.pid, esc(p.name))}${p.is_admin ? ' <i class="at-adm">админ</i>' : ''}</b><small>${esc(p.email || '')} · с ${new Date(p.created_at).toLocaleDateString('ru-RU')}</small></span></span>
         <span class="at-bal">${money(+p.balance)}<small>R ${rc(+p.rcoin)}</small></span><span>${fmt(+p.opened)}</span><span>${money(+p.spent)}</span><span><button class="at-luck${(+p.luck || 1) > 1 ? ' up' : (+p.luck || 1) < 1 ? ' dn' : ''}"${own ? '' : ' disabled'}>×${(+p.luck || 1).toFixed(2).replace('.', ',')}</button></span><span>${ago(p.last_seen)}</span>
-        <span class="at-acts"><button class="at-ntc" title="Написать уведомление игроку">${ic.chat}Уведомление</button>${own ? `<button class="ax-btn ax-sm at-give">${ic.plus}Начислить</button>` : ''}</span></div>`).join('')}</div>`;
+        <span class="at-acts"><button class="at-ntc" title="Написать уведомление игроку">${ic.chat}Уведомление</button>${own ? `<button class="ax-btn ax-sm at-give">${ic.plus}Начислить</button>` : ''}${B ? withdrawalBlock.button(B[p.id]) : ''}</span></div>`).join('')}</div>`;
     $$('.at-ntc', list).forEach(b => b.onclick = () => { const r = b.closest('.at-r'); admNotice(r.dataset.uid, r.dataset.name, r.dataset.pid); }); // уведомление — и сотруднику с вкладкой «Игроки»
+    if (wb && wb.error) list.insertAdjacentHTML('afterbegin', '<p role="status">Не удалось загрузить ограничения вывода.</p>');
+    if (B) $$('.at-wdb', list).forEach(b => b.onclick = () => { const r = b.closest('.at-r'); admWdBlock(r.dataset.uid, r.dataset.name, r.dataset.pid, B[r.dataset.uid], load); });
     if (!own) return; // сотрудник: только поиск, просмотр и уведомления
     $$('.at-give', list).forEach(b => b.onclick = () => { const r = b.closest('.at-r'); admGive(r.dataset.uid, r.dataset.name, load); });
     $$('.at-luck', list).forEach(b => b.onclick = () => { const r = b.closest('.at-r'); admLuck(r.dataset.uid, r.dataset.name, r.dataset.pid, +r.dataset.luck, load); });
   };
   load();
 }
-/* личная удача игрока: ×шанс дорогого дропа в кейсах и ×шанс апгрейда; применяется у игрока в течение 30 с */
+function admWdBlock(uid, name, pid, note, done) {
+  withdrawalBlock.edit({ modal, close: closeModal, name, pid, note,
+    async save(reason) {
+      const { error } = reason
+        ? await sb.rpc('admin_wd_block', { p_uid: uid, p_note: reason })
+        : await sb.rpc('admin_wd_unblock', { p_uid: uid });
+      if (error) throw error;
+    },
+    saved() { toast('Настройки вывода сохранены'); done(); }
+  });
+}
+/* личная удача игрока */
 function admLuck(uid, name, pid, cur, done) {
   const m = modal(`<div class="ax-mod adm-give"><h2>Удача <em>${esc(name)}</em>${pid ? ` <small class="at-id">#${pid}</small>` : ''}</h2>
     <p class="ax-msub">Множитель шансов игрока: в кейсах — шанс предметов дороже кейса, в апгрейде — шанс победы (игрок видит изменённый шанс на колесе). ×1 — как у всех. Применится у игрока в течение 30 секунд.</p>

@@ -8105,3 +8105,96 @@ body.streamer .ug-sl-bal .prc-i::before{content:"Д";font:500 62px/1 'Oswald',va
   .gsh-r{grid-template-columns:1fr}
   .gsh-win{flex-direction:row;align-items:center;justify-content:flex-start;text-align:left}
 }
+/* ---------- админка «Игроки»: блокировка вывода у ника (supabase/wd_block.sql, 30.11) ---------- */
+.at-wdb{margin-left:6px;padding:2px 7px;border:0;border-radius:2px;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);color:#8a92a1;font:500 10.5px/1.4 var(--ff);cursor:pointer;vertical-align:middle;transition:color .15s,box-shadow .15s}
+.at-wdb:hover{color:#ff8a8a;box-shadow:inset 0 0 0 1px rgba(255,90,90,.5)}
+.at-wdb.on{background:rgba(255,70,70,.14);box-shadow:inset 0 0 0 1px rgba(255,90,90,.6);color:#ff8a8a}
+.ax-wdb-t{height:auto;min-height:84px;padding:10px 12px;border-radius:2px;resize:vertical;font:400 14px/1.45 var(--ff)}
+.at-acts{flex-wrap:wrap}.at-acts .at-wdb{margin:0;padding:5px 9px;font-size:12px}
+.m-wb{--gl:#84d9fd}
+.m-wb .wb-body{display:grid;gap:12px;padding:20px 26px 0}
+.m-wb .wb-body p{margin:0;color:#aab4c0;line-height:1.5}
+.wb-reason{display:grid;gap:6px}.wb-reason textarea{width:100%;box-sizing:border-box}
+.wb-reason textarea:disabled,.m-wb .bw-go:disabled{opacity:.45}
+.m-wb .wb-error{color:#ffaaaa}.wb-error:empty{display:none}
+.m-wb .wb-message{color:#fff;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Окно игрока в админке. Галочка переключает знак на щите и цвет всей плашки. */
+.modal.wb-editor {
+  --wb-accent:#9abed1; --wb-line:#394852;
+  width:min(524px,calc(100vw - 28px));overflow:auto;
+  background:linear-gradient(148deg,#20262e,#13171d 55%,#11151b);
+}
+.wb-editor.wb-selected { --wb-accent:#ff8986; --wb-line:#854449 }
+.wb-editor .ga-mh {padding:23px 64px 16px 26px;background:transparent}
+.wb-editor .ga-mh::before {background:linear-gradient(90deg,var(--wb-accent),transparent 82%)}
+.wb-editor .ga-mh small {color:#aeb7c4;letter-spacing:.14em}
+.wb-editor .ga-mh h3 {font-size:30px;letter-spacing:.02em}
+.wb-editor .wb-player {display:block;margin-top:9px;color:#b6c3ce;font:500 13px/1.4 var(--ff)}
+.wb-editor .wb-body {gap:20px;padding-top:18px}
+.wb-panel {
+  position:relative;isolation:isolate;display:grid;grid-template-columns:55px minmax(0,1fr) 20px;
+  align-items:center;gap:14px;padding:14px 16px;cursor:pointer;color:var(--wb-accent);
+  border:1px solid var(--wb-line);border-left:3px solid var(--wb-accent);border-radius:2px;
+  background:#202932;
+}
+.wb-panel::before {
+  content:"";position:absolute;inset:0;z-index:-1;opacity:0;
+  background:linear-gradient(95deg,#492831,#2e2028 65%,#271e25);pointer-events:none;
+}
+.wb-selected .wb-panel::before {opacity:1;animation:wb-panel-in .28s ease-out}
+.wb-panel-copy strong,.wb-panel-copy small {display:block}
+.wb-panel-copy strong {font:600 18px/1.25 var(--ff);color:#f5f3f4}
+.wb-panel-copy small {margin-top:5px;font:400 12px/1.4 var(--ff);color:#b5b7c2}
+.wb-panel input {width:18px;height:18px;margin:0;accent-color:var(--wb-accent);cursor:pointer}
+.wb-panel:focus-within {outline:1px solid var(--wb-accent);outline-offset:3px}
+.wb-seal {display:block;width:52px;height:56px}
+.wb-shield {fill:#212c35;stroke:var(--wb-line);stroke-width:2}
+.wb-shield-in {stroke:var(--wb-accent);stroke-opacity:.55}
+.wb-ready,.wb-cross {stroke:currentColor;stroke-width:4;stroke-linecap:square;stroke-linejoin:round}
+.wb-cross {display:none}
+.wb-selected .wb-shield {fill:#41252d}
+.wb-selected .wb-ready {display:none}
+.wb-selected .wb-cross {display:inline}
+.wb-selected .wb-cross path {stroke-dasharray:1;animation:wb-draw .23s .09s ease-out backwards}
+.wb-selected .wb-cross path + path {animation-delay:.23s}
+.wb-editor .wb-reason {font:600 13px/1.4 var(--ff);color:#d7dde4}
+.wb-editor .ax-wdb-t {min-height:78px;margin-top:3px;background:#11151a;border:1px solid #3c414b;color:#edf0f4}
+.wb-editor .ax-wdb-t:focus {border-color:var(--wb-accent);outline:none;box-shadow:0 0 0 2px #ff878512}
+.wb-editor .ga-mf {padding-top:16px}
+@keyframes wb-draw {from {stroke-dashoffset:1} to {stroke-dashoffset:0}}
+@keyframes wb-panel-in {from {opacity:0;transform:scaleX(.97);transform-origin:left} to {opacity:1;transform:scaleX(1);transform-origin:left}}
+@media (max-width:460px) {
+  .wb-editor .ga-mh,.wb-editor .wb-body,.wb-editor .ga-mf {padding-left:16px;padding-right:16px}
+  .wb-panel {gap:10px;padding:12px;grid-template-columns:40px minmax(0,1fr) 18px}
+  .wb-seal {width:40px;height:44px}.wb-panel-copy strong {font-size:16px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .wb-selected .wb-cross path,.wb-selected .wb-panel::before {animation:none}
+}
+html.gfx-low .wb-selected .wb-cross path,html.gfx-low .wb-selected .wb-panel::before {animation:none}
+
+.modal.wb-notice {
+  --wb-accent:#ff8784;--wb-line:#a4555c;
+  width:min(440px,calc(100vw - 28px));overflow:auto;
+  background:linear-gradient(180deg,#282029,#17191f 65%);border-top:2px solid #d46768;
+}
+.wb-notice-head {
+  display:grid;justify-items:center;gap:15px;padding:25px 24px 18px;text-align:center;
+  background:radial-gradient(ellipse at 50% 20%,rgba(215,80,90,.16),transparent 64%);
+}
+.wb-notice-head .wb-seal {width:70px;height:74px;color:var(--wb-accent)}
+.wb-notice-head h3 {margin:0;font:500 clamp(23px,5vw,30px)/1.12 'Oswald',var(--ff);text-transform:uppercase;color:#fff}
+.wb-notice-reason {
+  margin:0 24px;padding:13px 16px 15px;border-left:3px solid #d46768;
+  background:linear-gradient(95deg,#35262d,#28242b);
+}
+.wb-notice-reason strong {display:block;color:#f2a7a6;font:600 12px/1.4 var(--ff)}
+.wb-notice-reason .wb-message {margin:6px 0 0;font:500 16px/1.5 var(--ff)}
+.wb-notice .ga-mf {padding:18px 24px 22px;gap:10px;flex-wrap:wrap;align-items:center}
+.wb-notice .ga-mf button {min-height:40px;padding:0 16px;border:0;border-radius:2px;font:500 16px/1.2 'Oswald',var(--ff);text-transform:uppercase;letter-spacing:.02em;cursor:pointer}
+.wb-help {background:rgba(132,217,253,.07);color:#a8dbf2;box-shadow:inset 0 0 0 1px rgba(132,217,253,.35)}
+.wb-help:hover {background:rgba(132,217,253,.15)}
+.wb-ok {background:linear-gradient(180deg,rgba(46,178,98,.42),rgba(20,116,60,.42));color:#8af5b0;box-shadow:inset 0 0 0 1px #33c873}
+.wb-ok:hover {background:linear-gradient(180deg,rgba(52,196,108,.6),rgba(24,134,68,.6));color:#c2ffd8}
+.wb-notice .ga-mf button:focus-visible {outline:2px solid currentColor;outline-offset:2px}
