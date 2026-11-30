@@ -4365,6 +4365,31 @@ const GA_DUR = [[10, '10 минут'], [30, '30 минут'], [60, '1 час'], 
 const gaLeft = ms => { const s = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
   return d ? `${d} д ${h} ч` : h ? `${h} ч ${m} мин` : `${m} мин ${s % 60} с`; };
 const GA_ST = { done: 'разыгран', empty: 'без участников — скин вернулся', cancelled: 'отменён' };
+// история розыгрышей стримера: итог за всё время + список по 20 (supabase/ga_hist.sql)
+const gaDt = t => new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+async function gaStrHist(box, off) {
+  if (!off) box.innerHTML = '<p class="gsh-ld">Загружаем историю…</p>';
+  const { data: H, error } = await sb.rpc('ga_str_hist', { p_off: off });
+  if (error || !H) { if (!off) box.innerHTML = `<p class="gsh-ld">${error && /function|does not exist|schema cache/i.test(error.message) ? 'История ещё не включена на сервере' : 'Не удалось загрузить историю'}</p>`; return; }
+  box.dataset.ok = 1;
+  const row = h => { const s = gaSk(h.item) || { w: h.item, f: '', r: 'common' };
+    return `<article class="gsh-r gsh-${h.status}">
+      <div class="gs-it r-${s.r || 'common'}">${s.name ? `<img src="${imgUrl(s, 'm')}" alt="" loading="lazy">` : ''}<div><span>${esc(s.w)}</span><b>${esc(s.f)}</b><em>${prc(+h.price)}</em></div></div>
+      <div class="gsh-mid"><small>${gaDt(h.start)} — ${gaDt(h.end)}</small><span class="gsh-st">${GA_ST[h.status] || ''}${h.subs ? '<i>подписчики без пополнения</i>' : ''}</span>
+        <dl><div><dt>Участников</dt><dd>${fmt(+h.n)}${+h.nsub ? `<small>подписчиков ${fmt(+h.nsub)}</small>` : ''}</dd></div><div><dt>Пополнили</dt><dd>${prc(+h.money)}</dd></div><div><dt>Условие</dt><dd>от ${prc(+h.min)}</dd></div></dl></div>
+      <div class="gsh-win">${h.status === 'done' && h.win ? `<small>Победитель</small>${ava({ name: h.win.name || 'Игрок', ava: h.win.ava }, 'gsh-ava')}${plink(h.win.pid, esc(h.win.name || 'Игрок'))}` : '<small>Победителя нет</small><b>—</b>'}</div>
+    </article>`; };
+  const L = (H.list || []).map(row).join('');
+  if (!off) {
+    const T = H.tot || {};
+    box.innerHTML = +T.cnt ? `<dl class="gs-dl gsh-tot"><div><dt>Розыгрышей</dt><dd>${fmt(+T.cnt)}<small>разыграно ${fmt(+T.done)}</small></dd></div><div><dt>Призов на</dt><dd>${prc(+T.prize)}</dd></div>
+      <div><dt>Участников</dt><dd>${fmt(+T.players)}</dd></div><div><dt>Пополнили</dt><dd>${prc(+T.money)}</dd></div></dl><div class="gsh-l">${L}</div>`
+      : '<p class="gsh-ld">Здесь появятся ваши прошлые розыгрыши и победители — после первого розыгрыша.</p>';
+  } else $('.gsh-l', box).insertAdjacentHTML('beforeend', L);
+  const old = $('.gsh-more', box); if (old) old.remove();
+  if (H.more) { box.insertAdjacentHTML('beforeend', '<button type="button" class="ga-go rf-ghost gsh-more">Показать ещё</button>');
+    $('.gsh-more', box).onclick = e => { e.target.disabled = true; gaStrHist(box, off + 20); }; }
+}
 async function gaStrWin() {
   const { data: D, error } = await sb.rpc('ga_str_me');
   if (error || !D) return toast(error && /function|does not exist|schema cache/i.test(error.message) ? 'Розыгрыши ещё не включены на сервере' : 'Ошибка: ' + esc(error ? error.message : 'нет данных'), 'err');
@@ -4390,10 +4415,16 @@ async function gaStrWin() {
       <p class="stf-msg" id="gsM" role="alert"></p><button class="bw-go stf-go" type="submit">Запустить розыгрыш</button></form>`
       : `<div class="rf-mb"><p class="rf-mn">В инвентаре нет скинов от ${money(L.price)}. Положите скин в инвентарь (откройте кейс или апгрейд) — и разыграйте его для зрителей.</p></div>`;
   }
-  const hist = (D.past || []).length ? `<div class="gs-h"><h4 class="rf-mt">Прошлые розыгрыши</h4>${D.past.map(h => { const s = gaSk(h.item) || { w: h.item, f: '' };
-    return `<div class="gs-hr"><span>${esc(s.w)}${s.f ? ' | ' + esc(s.f) : ''}<small>${new Date(h.end).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${GA_ST[h.status] || ''}</small></span>
-      <b>${h.status === 'done' && h.win ? plink(h.win.pid, esc(h.win.name || 'Игрок')) + `<small>из ${fmt(+h.n || 0)}</small>` : '—'}</b></div>`; }).join('')}</div>` : '';
-  const m = modal(`<div class="ga-mod" style="--gl:#46c8ff"><header class="ga-mh"><small>Для стримеров</small><h3>Розыгрыш для зрителей</h3></header>${body}${hist}</div>`, 'm-ga m-rf');
+  // вкладки «Розыгрыш» / «История» (владелец 30.11: история розыгрышей и победителей — supabase/ga_hist.sql)
+  const m = modal(`<div class="ga-mod" style="--gl:#46c8ff"><header class="ga-mh"><small>Для стримеров</small><h3>Розыгрыш для зрителей</h3></header>
+    <nav class="gsh-tabs" role="tablist"><button type="button" role="tab" class="on" data-t="run">Розыгрыш</button><button type="button" role="tab" data-t="hist">История</button></nav>
+    <div class="gsh-p" data-p="run">${body}</div><div class="gsh-p" data-p="hist" hidden></div></div>`, 'm-ga m-rf');
+  const hp = $('.gsh-p[data-p="hist"]', m);
+  $$('.gsh-tabs button', m).forEach(b => b.onclick = () => {
+    $$('.gsh-tabs button', m).forEach(x => x.classList.toggle('on', x === b));
+    $$('.gsh-p', m).forEach(p => (p.hidden = p.dataset.p !== b.dataset.t));
+    if (b.dataset.t === 'hist' && !hp.dataset.ok) gaStrHist(hp, 0);
+  });
   if (G) {
     const t = setInterval(() => { const e = $('#gsLeft', m); if (!e) return clearInterval(t); e.textContent = gaLeft(G.end - Date.now() - off); }, 1000);
     const c = $('#gsCancel', m); if (c) c.onclick = async () => {
