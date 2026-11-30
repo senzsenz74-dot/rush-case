@@ -16,6 +16,8 @@
 //   POST ?action=fin      (база)     {id} — тема финансов: пополнение, скины в ожидании, отчёт за день в 00:00 МСК (pg_cron),
 //                                    баланс маркета меньше 700 ₽ / пополнен (supabase/fin_tg.sql, шлёт один раз)
 //   POST ?action=fin_test (владелец) отчёт за сегодня (на текущий момент) в тему финансов — проверка
+//   Бонус за подписку (supabase/soc_tg.sql): сайт открывает бота «/start sub_КОД» → бот проверяет, что игрок в канале @rushcasse
+//                                    (бот должен быть АДМИНОМ канала), и начисляет 10 ₽; кнопка «Я подписался — проверить» = sub:КОД.
 //   В теме финансов: «/link@бот КОД» (код — вкладка «Сотрудники», «Telegram — финансы»).
 //   В теме выводов: «/link@бот КОД» (код — вкладка «Сотрудники», «Telegram — выводы скинов»). Кнопки «Подтвердить» / «Вернуть игроку»
 //   работают только у владельцев, которые привязали свой Telegram: боту в личные сообщения «/owner КОД» (код — там же).
@@ -35,6 +37,22 @@ const tg = async (method: string, body: Record<string, unknown> = {}) => {
 };
 // секрет вебхука — из токена бота (отдельный секрет заводить не нужно)
 const hookSecret = async () => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('rc-hook:' + env('TG_BOT_TOKEN'))))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 48);
+// бонус за подписку на канал: игрок в канале → _soc_tg_claim начисляет 10 ₽ (один Telegram — один аккаунт на сайте)
+const SOC_CH = '@rushcasse', SOC_URL = 'https://t.me/rushcasse';
+async function socCheck(code: string, tgId: number): Promise<{ text: string; kb?: unknown; ok?: boolean }> {
+  const r = await tg('getChatMember', { chat_id: SOC_CH, user_id: tgId });
+  if (!r.ok) return { text: 'Не получилось проверить подписку 😔 Напишите нам сюда — разберёмся и начислим вручную.' };
+  const st = r.result?.status || '';
+  const inCh = ['member', 'administrator', 'creator'].includes(st) || (st === 'restricted' && r.result?.is_member);
+  if (!inCh) return { text: 'Вы ещё не подписаны на канал RUSH CASE. Подпишитесь и нажмите «Я подписался — проверить».',
+    kb: { inline_keyboard: [[{ text: '📢 Подписаться на канал', url: SOC_URL }], [{ text: '✅ Я подписался — проверить', callback_data: 'sub:' + code }]] } };
+  const { error } = await db.rpc('_soc_tg_claim', { p_code: code, p_tg: tgId });
+  if (!error) return { ok: true, text: 'Подписка подтверждена ✅ +10 ₽ уже на балансе RUSH CASE. Вернитесь на сайт — бонус там отмечен.' };
+  const e = error.message || '';
+  return { text: /already claimed/.test(e) ? 'Бонус за Telegram на этом аккаунте уже получен 👍'
+    : /soc tg used/.test(e) ? 'Этот Telegram уже получил бонус на другом аккаунте сайта. Один Telegram — один бонус.'
+    : /soc code/.test(e) ? 'Ссылка устарела. Вернитесь на сайт и нажмите «Проверить» ещё раз.' : 'Не получилось начислить бонус 😔 Напишите нам сюда — разберёмся.' };
+}
 let botName: string | null = null;
 const getBot = async () => { if (botName === null) { const r = await tg('getMe'); botName = r.ok ? r.result.username : ''; } return botName; };
 async function adminOf(req: Request) {
@@ -213,6 +231,13 @@ ${String(t.text || '').slice(0, 3500)}
       const u = await req.json().catch(() => ({}));
       const cq = u.callback_query;
       if (cq) {
+        const sc = /^sub:([a-f0-9]{16})$/.exec(cq.data || '');
+        if (sc && cq.from?.id) {
+          const r = await socCheck(sc[1], cq.from.id);
+          await tg('answerCallbackQuery', { callback_query_id: cq.id, text: r.ok ? 'Подписка подтверждена ✅' : r.kb ? 'Подписки пока нет' : '' });
+          if (cq.message?.chat?.id) await tg('sendMessage', { chat_id: cq.message.chat.id, text: r.text, ...(r.kb ? { reply_markup: r.kb } : {}) });
+          return json({ ok: true });
+        }
         // вывод скина «ждёт решения»: решает только привязанный владелец и только в теме выводов (проверяет wd_decide_tg)
         const wm = /^wd:(\d+):([ab])$/.exec(cq.data || '');
         if (wm && cq.message?.chat?.id) {
@@ -296,6 +321,8 @@ ${String(t.text || '').slice(0, 3500)}
       let text: string = m.text || m.caption || '';
       if (!text) text = m.photo ? '[фото]' : m.sticker ? `[стикер ${m.sticker.emoji || ''}]` : m.voice ? '[голосовое сообщение]' : m.document ? '[файл]' : m.video ? '[видео]' : '[сообщение]';
       else if (m.photo || m.document) text = (m.photo ? '[фото] ' : '[файл] ') + text;
+      const ss = /^\/start\s+sub_([a-f0-9]{16})$/.exec(text.trim());
+      if (ss && from.id) { const r = await socCheck(ss[1], from.id); await tg('sendMessage', { chat_id: chat, text: r.text, ...(r.kb ? { reply_markup: r.kb } : {}) }); return json({ ok: true }); }
       if (text.trim() === '/start') { await tg('sendMessage', { chat_id: chat, text: WELCOME }); return json({ ok: true }); }
       let { data: th } = await db.from('support_threads').select('id').eq('tg_chat', chat).maybeSingle();
       const isNew = !th;

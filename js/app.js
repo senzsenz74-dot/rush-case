@@ -2224,7 +2224,7 @@ function sbApply(d) {
 }
 const SRV_ERR = { 'weekly locked': 'Сначала откройте 20 кейсов от 50 ₽ за неделю', 'weekly taken': 'Награда этой недели уже получена', 'weekly item': 'Набор обновился — откройте его заново', 'weekly empty': 'Набор сейчас недоступен', 'bad name': 'Название — от 2 до 24 символов', 'build price changed': 'Цены скинов обновились — обновите страницу', 'too many cases': 'В инвентаре уже 50 неоткрытых кейсов — откройте их', 'case not found': 'Этот кейс уже открыт', 'bad build': 'В кейсе должно быть от 4 до 20 скинов', 'amount mismatch': 'Сумма оплаты не совпала — напишите в поддержку', 'steam required': 'Нужен вход через Steam', 'already in team': 'Вы уже состоите в команде', 'bad name': 'Название — от 2 до 24 символов', 'bad tag': 'Тег — 2–5 букв или цифр', 'name taken': 'Такое название уже занято', 'not captain': 'Это может сделать только капитан', 'no team': 'Вы не состоите в команде', 'bad invite': 'Приглашение недействительно', 'team full': 'В команде уже 10 игроков', 'team busy': 'Команда играет турнир — состав сейчас менять нельзя', 'captain cannot leave': 'Капитан не может выйти — передайте капитанство или расформируйте команду', 'bad player': 'Игрок не найден в команде', 'registration closed': 'Регистрация закрыта', 'bad roster': 'Проверьте состав: только игроки вашей команды, без повторов', 'too many subs': 'Слишком много замен', 'tournament full': 'Все места на турнире заняты', 'not enough balance': 'Недостаточно средств', 'bad mults': 'Множитель — от x1,2 до x20', 'payments disabled': 'Онлайн-оплата пока недоступна — пополнение через поддержку', 'not enough rcoin': 'Не хватает R-COIN', 'case closed': 'Кейс временно закрыт', 'case not found': 'Кейс недоступен', 'bad build': 'В кейсе должно быть от 3 до 20 скинов', 'build price changed': 'Цены обновились — проверьте цену кейса и откройте ещё раз', 'case not synced': 'Кейс ещё не загружен на сервер — администратору нужно открыть админ-панель',
   'items unavailable': 'Часть предметов уже недоступна — обновите страницу', 'target too cheap': 'Цель должна быть дороже ставки', 'bad target': 'Этот предмет нельзя выбрать', 'no trade link': 'Сначала укажите трейд-ссылку', 'withdraw limit': 'Лимит выводов на сегодня исчерпан — попробуйте завтра',
-  'too early': 'Ежедневный бонус ещё не доступен', 'promo not found': 'Промокод не найден', 'promo used': 'Этот промокод уже активирован', 'already claimed': 'Бонус уже получен', 'bad trade link': 'Неверная трейд-ссылка', 'bad email': 'Проверьте адрес почты',
+  'too early': 'Ежедневный бонус ещё не доступен', 'soc wait': 'Сначала подпишитесь на канал — проверить можно через 15 секунд', 'soc tg bot': 'Подписку на Telegram проверяет наш бот — нажмите «Проверить»', 'promo not found': 'Промокод не найден', 'promo used': 'Этот промокод уже активирован', 'already claimed': 'Бонус уже получен', 'bad trade link': 'Неверная трейд-ссылка', 'bad email': 'Проверьте адрес почты',
   'not authenticated': 'Войдите в аккаунт', 'closed': 'Ставки уже закрыты — ждите следующий раунд', 'full': 'Лобби заполнено', 'item unavailable': 'Предмет недоступен' };
 // вызов серверной функции: при ошибке — понятное сообщение и null
 async function srv(fn, args) {
@@ -3483,7 +3483,7 @@ const caseCard = c => `<a class="case-card${c.disabled ? ' cc-closed' : ''}" hre
 const HB_SOC = { tg: '#2aabee', vk: '#2787f5', yt: '#ff3b3b' };
 const HB_PCT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M19 5L5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>';
 function homeBonus() {
-  const got = (st.socials || []).length, left = dailyLeft(), all = SOCIALS.length;
+  const got = SOCIALS.filter(x => (st.socials || []).includes(x.k)).length, left = dailyLeft(), all = SOCIALS.length;
   return `<div class="hb2" id="homeBonus">
     <article class="hb2-c hb2-dep" style="--ac:#f5c76b;--ac2:#d99a2b">
       <i class="hb2-wm" aria-hidden="true">%</i>
@@ -3532,7 +3532,7 @@ function mountHomeBonus() {
    ========================================================= */
 /* три окна бонусов — компактно, столбиком справа от баннера */
 function bonusMini() {
-  const got = (st.socials || []).length, left = dailyLeft(), all = SOCIALS.length;
+  const got = SOCIALS.filter(x => (st.socials || []).includes(x.k)).length, left = dailyLeft(), all = SOCIALS.length;
   // три бонуса в одном стиле: значок в золотом квадрате, подпись, крупное золотое число, одна кнопка справа
   return `<div class="hbm bxs" id="homeBonus">
     <article class="bx"><span class="bx-ic" aria-hidden="true"><b>%</b></span>
@@ -7137,7 +7137,7 @@ const dailyLeft = () => Math.max(0, (st.daily || 0) + DAILY_MS - Date.now());
 const dailyText = () => { const s = Math.ceil(dailyLeft() / 1000); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`; };
 /* промокоды проверяет сервер (таблица promo_codes) — на сайте список не нужен */
 // u — ссылка на соцсеть: если указана, «Подписаться» открывает её в новой вкладке
-const SOCIALS = [{ k: 'tg', n: 'Telegram-канал', i: 'tg', c: '#2aabee', u: '' }, { k: 'vk', n: 'Группа ВКонтакте', i: 'vk', c: '#2787f5', u: '' }, { k: 'yt', n: 'YouTube-канал', i: 'yt', c: '#ff3b3b', u: '' }];
+const SOCIALS = [{ k: 'tg', n: 'Telegram-канал', i: 'tg', c: '#2aabee', u: 'https://t.me/rushcasse' }, { k: 'yt', n: 'YouTube-канал', i: 'yt', c: '#ff3b3b', u: 'https://www.youtube.com/@RUSHCASE-ONLINE' }]; // ВК убран (владелец 30.11); Telegram проверяет бот — supabase/soc_tg.sql
 const SOC_BONUS = 10;
 const bonusReady = () => (st.user && !dailyLeft() ? 1 : 0) + SOCIALS.filter(x => !(st.socials || []).includes(x.k)).length;
 /* ---------- еженедельный набор (supabase/weekly_drop.sql): каждую среду 4 скина на выбор, забрать один; нужно 20 кейсов за неделю ---------- */
@@ -7421,13 +7421,30 @@ function mountBonus() {
     $$('[data-soc]').forEach(b => b.onclick = async () => {
       if (!st.user) return openAuth('login');
       if (b.dataset.state === 'check') return;
-      if (!b.dataset.state) {
-        const s = SOCIALS.find(x => x.k === b.dataset.soc); if (s.u) window.open(s.u, '_blank', 'noopener');
-        b.dataset.state = 'sub'; b.textContent = 'Проверить'; b.classList.replace('btn-dark', 'btn-primary'); return toast('Подпишитесь и нажмите «Проверить»', 'info');
+      const s = SOCIALS.find(x => x.k === b.dataset.soc);
+      if (!b.dataset.state) { // шаг 1: открыть канал
+        window.open(s.u, '_blank', 'noopener'); srv('soc_open', { p_k: s.k });
+        b.dataset.state = 'sub'; b.textContent = 'Проверить'; b.classList.replace('btn-dark', 'btn-primary');
+        return toast(s.k === 'tg' ? 'Подпишитесь на канал и нажмите «Проверить» — проверит наш бот' : 'Подпишитесь на канал и нажмите «Проверить»', 'info');
+      }
+      if (s.k === 'tg') { // Telegram — проверяет бот поддержки (supabase/soc_tg.sql + support-bot): он сам смотрит, есть ли игрок в канале
+        b.dataset.state = 'check'; b.innerHTML = '<span class="spinner"></span>';
+        const [r, bot] = await Promise.all([srv('soc_tg_code'), supBotLoad()]);
+        if (!r || !r.code || !bot) { if (r && !bot) toast('Бот проверки сейчас недоступен — попробуйте позже', 'err'); b.dataset.state = 'sub'; b.textContent = 'Проверить'; return; }
+        window.open(`https://t.me/${bot}?start=sub_${r.code}`, '_blank', 'noopener');
+        toast('В Telegram нажмите «Старт» — бот проверит подписку и начислит бонус', 'info');
+        b.textContent = 'Ждём бота…';
+        for (let i = 0; i < 60 && $('#socList'); i++) { // ждём ответа бота до 3 минут
+          await sleep(3000);
+          const { data } = await sb.rpc('soc_me');
+          if (data && data.data) { sbApply(data.data); if ((st.socials || []).includes('tg')) { Snd.coin(); toast(`Подписка подтверждена: <b>+${SOC_BONUS} ₽</b>`); break; } }
+        }
+        if ($('#socList')) { drawSoc(); ready(); }
+        return;
       }
       b.dataset.state = 'check'; b.innerHTML = '<span class="spinner"></span>';
       await sleep(1300);
-      const r = await srv('claim_social', { p_k: b.dataset.soc }); if (r) { Snd.coin(); toast(`Подписка подтверждена: <b>+${SOC_BONUS} ₽</b>`); }
+      const r = await srv('claim_social', { p_k: s.k }); if (r) { Snd.coin(); toast(`Подписка подтверждена: <b>+${SOC_BONUS} ₽</b>`); }
       if ($('#socList')) { drawSoc(); ready(); }
     });
   };
