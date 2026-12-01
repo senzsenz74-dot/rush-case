@@ -9972,6 +9972,10 @@ function admJournal(box) {
   download.textContent = 'Скачать Excel · все игроки';
   download.onclick = () => exportActionJournal(download);
   form.appendChild(download);
+  const addresses = document.createElement('p');
+  addresses.className = 'ax-foot';
+  addresses.hidden = true;
+  form.after(addresses);
   let rows = [], cursor = null, pid = null, version = 0, expiry;
   const value = v => {
     if (Array.isArray(v)) return v.map(value).join('<br>');
@@ -9997,6 +10001,16 @@ function admJournal(box) {
     const request = ++version;
     if (reset) {
       pid = form.elements.pid.value.trim() || null;
+      addresses.hidden = !pid;
+      addresses.dataset.request = String(request);
+      if (pid) {
+        addresses.textContent = 'Загрузка IP…';
+        sb.rpc('admin_journal_player_ip', { p_pid: pid }).then(({ data, error }) => {
+          if (!addresses.isConnected || addresses.dataset.request !== String(request)) return;
+          addresses.textContent = error ? 'Не удалось загрузить IP' : !data ? 'Игрок не найден' :
+            'IP регистрации: ' + (data.registration_ip || 'нет данных') + ' · IP последней сохранённой сессии: ' + (data.session_ip || 'нет данных');
+        });
+      }
       rows = []; cursor = null; clearTimeout(expiry); more.hidden = true;
       list.textContent = 'Загрузка…';
     }
@@ -10029,19 +10043,19 @@ async function exportActionJournal(button) {
       if (v && typeof v === 'object') return Object.entries(v).map(([k, x]) => k + ' — ' + text(x)).join(' · ');
       return v;
     };
-    const rows = [['Время (UTC)', 'Уточнение времени', 'ID игрока', 'Ник', 'Событие', ...fields]];
+    const rows = [['Время (UTC)', 'Уточнение времени', 'ID игрока', 'Ник', 'IP регистрации', 'IP последней сохранённой сессии', 'Событие', ...fields]];
     for (const r of records) {
       const lowerBound = r.action === 'Промокоды до запуска журнала' || r.action.includes('точное время неизвестно');
       const mode = r.action.split(' · ')[0];
       const details = { ...r.details };
       if (!details['Режим'] && ['Crash', 'Джекпот', 'Башня', 'Русская рулетка', 'Апгрейд', 'Открытие кейса'].includes(mode)) details['Режим'] = mode;
       rows.push([Date.parse(r.at) / 86400000 + 25569, lowerBound ? 'Не ранее' : null,
-        r.pid, r.name, r.action, ...fields.map(k => text(details[k]))]);
+        r.pid, r.name, r.registration_ip || 'нет данных', r.session_ip || 'нет данных', r.action, ...fields.map(k => text(details[k]))]);
     }
     const sheet = X.utils.aoa_to_sheet(rows);
     for (let i = 1; i < rows.length; i++) sheet['A' + (i + 1)].z = 'yyyy-mm-dd hh:mm:ss';
     sheet['!autofilter'] = { ref: sheet['!ref'] };
-    sheet['!cols'] = [22, 21, 14, 24, 42, ...fields.map(k => /Предмет|Поставлено|Выдано|Цель/.test(k) ? 58 : Math.max(16, k.length + 3))].map(wch => ({ wch }));
+    sheet['!cols'] = [22, 21, 14, 24, 42, 42, 42, ...fields.map(k => /Предмет|Поставлено|Выдано|Цель/.test(k) ? 58 : Math.max(16, k.length + 3))].map(wch => ({ wch }));
     const workbook = X.utils.book_new();
     X.utils.book_append_sheet(workbook, sheet, 'Журнал');
     X.writeFile(workbook, 'RUSH CASE — Журнал за 48 часов — ' + new Date().toISOString().slice(0, 10) + '.xlsx');

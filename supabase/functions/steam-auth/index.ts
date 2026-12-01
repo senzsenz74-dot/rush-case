@@ -68,7 +68,12 @@ Deno.serve(async (req) => {
   // 4. аккаунт и одноразовый токен входа
   const admin = createClient(base, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
   const email = `steam${sid}@steam.rushcase.app`;
-  await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { nick, steamid: sid, avatar } }); // уже есть — не страшно
+  const { data: created } = await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { nick, steamid: sid, avatar } });
+  const registrationIp = req.headers.get('cf-connecting-ip');
+  if (created?.user && registrationIp) {
+    const { error: saveError } = await admin.rpc('save_registration_ip', { p_uid: created.user.id, p_ip: registrationIp });
+    if (saveError) console.error('Registration IP could not be saved', saveError.code);
+  }
   const { data: link, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email });
   if (error || !link?.properties?.hashed_token) return back('steam_error=link');
   const upd: Record<string, string> = { steamid: sid };
