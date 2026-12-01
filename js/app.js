@@ -9966,6 +9966,12 @@ async function admGa(box) {
 function admJournal(box) {
   box.innerHTML = '<section class="ax-card"><form class="ax-form" data-search><label>ID игрока<input class="ax-inp" name="pid" inputmode="numeric" pattern="[0-9]{1,12}" placeholder="Все игроки"></label><button class="ax-btn">Показать</button></form><p class="ax-foot">Последние 48 часов · время на вашем устройстве</p><div data-rows></div><button class="ax-btn" data-more hidden>Ещё 50</button></section>';
   const form = box.querySelector('[data-search]'), list = box.querySelector('[data-rows]'), more = box.querySelector('[data-more]');
+  const download = document.createElement('button');
+  download.type = 'button';
+  download.className = 'ax-btn';
+  download.textContent = 'Скачать Excel · все игроки';
+  download.onclick = () => exportActionJournal(download);
+  form.appendChild(download);
   let rows = [], cursor = null, pid = null, version = 0, expiry;
   const value = v => {
     if (Array.isArray(v)) return v.map(value).join('<br>');
@@ -10007,6 +10013,44 @@ function admJournal(box) {
   form.onsubmit = e => { e.preventDefault(); read(true); };
   more.onclick = () => read(false);
   read(true);
+}
+async function exportActionJournal(button) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Готовим Excel…';
+  try {
+    const [X, result] = await Promise.all([loadXlsx(), sb.rpc('admin_action_journal_export')]);
+    if (result.error) throw result.error;
+    const records = result.data;
+    const fields = [...new Set(['Режим', 'Раунд', 'Ставка', 'Поставлено', 'Выигрыш',
+      ...records.flatMap(r => Object.keys(r.details))])];
+    const text = v => {
+      if (Array.isArray(v)) return v.map(text).join('\n');
+      if (v && typeof v === 'object') return Object.entries(v).map(([k, x]) => k + ' — ' + text(x)).join(' · ');
+      return v;
+    };
+    const rows = [['Время (UTC)', 'Уточнение времени', 'ID игрока', 'Ник', 'Событие', ...fields]];
+    for (const r of records) {
+      const lowerBound = r.action === 'Промокоды до запуска журнала' || r.action.includes('точное время неизвестно');
+      const mode = r.action.split(' · ')[0];
+      const details = { ...r.details };
+      if (!details['Режим'] && ['Crash', 'Джекпот', 'Башня', 'Русская рулетка', 'Апгрейд', 'Открытие кейса'].includes(mode)) details['Режим'] = mode;
+      rows.push([Date.parse(r.at) / 86400000 + 25569, lowerBound ? 'Не ранее' : null,
+        r.pid, r.name, r.action, ...fields.map(k => text(details[k]))]);
+    }
+    const sheet = X.utils.aoa_to_sheet(rows);
+    for (let i = 1; i < rows.length; i++) sheet['A' + (i + 1)].z = 'yyyy-mm-dd hh:mm:ss';
+    sheet['!autofilter'] = { ref: sheet['!ref'] };
+    sheet['!cols'] = [22, 21, 14, 24, 42, ...fields.map(k => /Предмет|Поставлено|Выдано|Цель/.test(k) ? 58 : Math.max(16, k.length + 3))].map(wch => ({ wch }));
+    const workbook = X.utils.book_new();
+    X.utils.book_append_sheet(workbook, sheet, 'Журнал');
+    X.writeFile(workbook, 'RUSH CASE — Журнал за 48 часов — ' + new Date().toISOString().slice(0, 10) + '.xlsx');
+  } catch (error) {
+    toast('Не удалось скачать журнал. Попробуйте ещё раз.', 'err');
+  } finally {
+    button.textContent = label;
+    button.disabled = false;
+  }
 }
 function admDraw() {
   const box = $('#admBody'); if (!box) return;
