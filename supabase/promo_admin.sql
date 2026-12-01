@@ -21,6 +21,9 @@ create or replace function public.use_promo(p_code text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare d jsonb := public._me(); pr public.promo_codes;
 begin
+  if upper(trim(p_code)) in ('WELCOME', 'PREMIER') and (d->'promos') ?| array['WELCOME', 'PREMIER'] then
+    raise exception 'Вы уже ввели приветственный промокод. Бонус можно получить только один раз.';
+  end if;
   select * into pr from public.promo_codes where code = upper(trim(p_code)) for update;
   if pr.code is null or not public._promo_ok(pr, auth.uid()) then raise exception 'promo not found'; end if;
   if d->'promos' ? pr.code then raise exception 'promo used'; end if;
