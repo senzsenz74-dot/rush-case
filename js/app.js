@@ -7551,7 +7551,8 @@ function pfTopMount() {
     e.preventDefault();
     const i = $('#pfCpnInp'), v = i.value.trim(); if (!v) return i.focus();
     const b = $('#pfCpn button'); b.disabled = true;
-    const r = await srv('use_promo', { p_code: v }); b.disabled = false;
+    const r = await srv('journal_use_promo', { p_code: v }); b.disabled = false;
+    if (r && r.refusal) return toast(SRV_ERR[r.refusal] || r.refusal, 'err');
     if (!r) return;
     i.value = ''; Snd.coin(); pfEvList = null;
     toast(r.t === 'bal' ? `Купон активирован: <b>+${money(+r.v)}</b> на баланс` : `Купон активирован: <b>+${+r.v}%</b> к следующему пополнению`);
@@ -8999,7 +9000,7 @@ function pageAdmin() {
 /* аватарка в админке — квадрат тёмного стекла (новый стиль), буква ника или картинка */
 const axAva = (u, sz = '') => !u ? '' : u.ava ? `<span class="ax-ava ${sz}"><img src="${esc(u.ava)}" alt="" loading="lazy"></span>` : `<span class="ax-ava ${sz}">${esc(((u.name || '?')[0] || '?').toUpperCase())}</span>`;
 // вкладки без выбора периода (настройки, списки) — полоску дат прячем
-const ADM_NOPER = ['shop', 'news', 'ann', 'promo', 'ref', 'ga', 'staff', 'tours', 'build', 'tower', 'pickem'];
+const ADM_NOPER = ['journal', 'shop', 'news', 'ann', 'promo', 'ref', 'ga', 'staff', 'tours', 'build', 'tower', 'pickem'];
 /* роль в админке: владелец — всё; сотрудник — только вкладки, отмеченные владельцем (права проверяет и сервер, supabase/roles.sql) */
 let admMe = null;
 async function admRole() {
@@ -9228,8 +9229,8 @@ const num = 'num', tn = k => r => 'num ' + tone(r[k]);
 const pctOr = (a, b) => b ? pctS(a / b) : '—';
 const dayCol = D => [D.hours ? 'Час' : 'День', r => r.full];
 /* ---------- вкладки ---------- */
-const ADM_GROUPS = [['Деньги', ['dash', 'money', 'books'], 'wallet'], ['Игры', ['cases', 'bets', 'upg', 'crash', 'build', 'pickem'], 'box'], ['Игроки', ['players', 'online', 'out', 'support'], 'users'], ['Сайт', ['shop', 'ann', 'promo', 'tours', 'staff'], 'globe']];
-const ADM_TABS = [['dash', 'Дашборд'], ['money', 'Касса'], ['books', 'Бухгалтерия'], ['online', 'Онлайн'], ['cases', 'Кейсы'], ['bets', 'Ставки'], ['upg', 'Апгрейд'], ['crash', 'Краш'], ['build', 'Собери сам'], ['tower', 'Башня'], ['out', 'Выводы Steam'], ['players', 'Игроки'], ['support', 'Поддержка'], ['promo', 'Промокоды'], ['ga', 'Розыгрыши'], ['ref', 'Рефералы'], ['shop', 'Управление витриной'], ['news', 'Новости'], ['ann', 'Объявление'], ['tours', 'Турниры'], ['pickem', 'Пикем'], ['staff', 'Сотрудники']];
+const ADM_GROUPS = [['Деньги', ['dash', 'money', 'books'], 'wallet'], ['Игры', ['cases', 'bets', 'upg', 'crash', 'build', 'pickem'], 'box'], ['Игроки', ['players', 'journal', 'online', 'out', 'support'], 'users'], ['Сайт', ['shop', 'ann', 'promo', 'tours', 'staff'], 'globe']];
+const ADM_TABS = [['dash', 'Дашборд'], ['money', 'Касса'], ['books', 'Бухгалтерия'], ['online', 'Онлайн'], ['cases', 'Кейсы'], ['bets', 'Ставки'], ['upg', 'Апгрейд'], ['crash', 'Краш'], ['build', 'Собери сам'], ['tower', 'Башня'], ['out', 'Выводы Steam'], ['players', 'Игроки'], ['journal', 'ЖУРНАЛ'], ['support', 'Поддержка'], ['promo', 'Промокоды'], ['ga', 'Розыгрыши'], ['ref', 'Рефералы'], ['shop', 'Управление витриной'], ['news', 'Новости'], ['ann', 'Объявление'], ['tours', 'Турниры'], ['pickem', 'Пикем'], ['staff', 'Сотрудники']];
 function admPeriodBar() {
   const box = $('#axPeriod'); if (!box) return;
   const [f, t] = admRangeDates();
@@ -9668,7 +9669,7 @@ async function axBooks(box, D) {
 }
 /* ---------- сотрудники (только владелец): кому какие вкладки, график смен (для отчётов) ---------- */
 // галочки сотрудника = окна админки (как в меню слева) + «Начисления»; окно «Сотрудники» — только владельцам (supabase/staff_perms.sql)
-const STAFF_PERMS = () => { const T = ADM_TABS.filter(([k]) => k !== 'staff'), inG = new Set(ADM_GROUPS.flatMap(g => g[1]));
+const STAFF_PERMS = () => { const T = ADM_TABS.filter(([k]) => k !== 'staff' && k !== 'journal'), inG = new Set(ADM_GROUPS.flatMap(g => g[1]));
   return [...ADM_GROUPS.map(([g, ks]) => [g, T.filter(([k]) => ks.includes(k))]), ['Другое', T.filter(([k]) => !inG.has(k))], ['Деньги игроков', [['grant', 'Начисления и удача (игрокам и кейсам)']]]].filter(g => g[1].length); };
 const WDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const STAFF_ERR = { 'player not found': 'Игрок с таким ID не найден', 'is owner': 'Это владелец — у него и так все права', 'no grant': 'Удачу меняет только сотрудник с галочкой «Начисления и удача»', forbidden: 'Только владелец может менять сотрудников' };
@@ -9962,6 +9963,51 @@ async function admGa(box) {
     toast('Розыгрыш отменён'); GA = null; admGa(box);
   });
 }
+function admJournal(box) {
+  box.innerHTML = '<section class="ax-card"><form class="ax-form" data-search><label>ID игрока<input class="ax-inp" name="pid" inputmode="numeric" pattern="[0-9]{1,12}" placeholder="Все игроки"></label><button class="ax-btn">Показать</button></form><p class="ax-foot">Последние 48 часов · время на вашем устройстве</p><div data-rows></div><button class="ax-btn" data-more hidden>Ещё 50</button></section>';
+  const form = box.querySelector('[data-search]'), list = box.querySelector('[data-rows]'), more = box.querySelector('[data-more]');
+  let rows = [], cursor = null, pid = null, version = 0, expiry;
+  const value = v => {
+    if (Array.isArray(v)) return v.map(value).join('<br>');
+    if (v && typeof v === 'object') return Object.entries(v).map(([k, x]) => esc(k) + ' — ' + value(x)).join(' · ');
+    return esc(v);
+  };
+  const render = () => {
+    clearTimeout(expiry);
+    if (!list.isConnected) return;
+    const cutoff = Date.now() - 48 * 3600000;
+    rows = rows.filter(r => Date.parse(r.at) > cutoff);
+    list.innerHTML = axTable([
+      ['Время', r => (r.action === 'Промокоды до запуска журнала' || r.action.includes('точное время неизвестно') ? 'После ' : '') + new Date(r.at).toLocaleString('ru-RU')],
+      ['Игрок', r => esc(r.name || '—') + '<br>ID ' + esc(r.pid || '—')],
+      ['Действие', r => esc(r.action)], ['Подробности', r => value(r.details)]
+    ], rows);
+    if (rows.length) {
+      const delay = Math.max(50, Date.parse(rows[rows.length-1].at) - cutoff + 1);
+      expiry = setTimeout(() => { if (list.isConnected) render(); }, Math.min(delay, 60000));
+    }
+  };
+  const read = async reset => {
+    const request = ++version;
+    if (reset) {
+      pid = form.elements.pid.value.trim() || null;
+      rows = []; cursor = null; clearTimeout(expiry); more.hidden = true;
+      list.textContent = 'Загрузка…';
+    }
+    more.disabled = true;
+    const { data, error } = await sb.rpc('admin_action_journal', { p_pid: pid, p_at: cursor?.at || null, p_id: cursor?.id || null });
+    if (!list.isConnected || request !== version) return;
+    more.disabled = false;
+    if (error) { if (reset) list.innerHTML = admErr(error); else toast('Не удалось загрузить записи', 'err'); return; }
+    const page = data.slice(0, 50);
+    rows.push(...page); cursor = page[page.length-1];
+    more.hidden = data.length <= 50;
+    render();
+  };
+  form.onsubmit = e => { e.preventDefault(); read(true); };
+  more.onclick = () => read(false);
+  read(true);
+}
 function admDraw() {
   const box = $('#admBody'); if (!box) return;
   supAdmBadge(); // счётчик новых обращений на вкладке «Поддержка»
@@ -9973,6 +10019,7 @@ function admDraw() {
   if (!sb) return (box.innerHTML = admErr({ message: 'нет связи с базой' }));
   const R = { dash: axDash, money: axMoney, books: axBooks, online: axOnline, cases: axCases, bets: axBets, upg: axUpg, crash: axCrash, out: axOut, players: axPlayers };
   if (!admTabs().some(([k]) => k === admTab)) return;
+  if (admTab === 'journal') return admJournal(box);
   if (admTab === 'staff') return admStaff(box);
   if (admTab === 'tours') return admTours(box);
   if (admTab === 'shop') return admCases(box);
