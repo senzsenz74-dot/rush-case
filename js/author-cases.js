@@ -1,5 +1,6 @@
 const statuses={draft:'Черновик',pending:'На модерации',published:'Опубликован'};
-export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,rar,img,close}) {
+export function authorCases({sb,factory,user,auth,apply,toast,esc,prc,pfWin,items,skins,rar,img,close}) {
+  const stage=(label,note='')=>`<div class="au-stage"><video class="au-factory" src="${factory.mp4}" poster="${factory.poster}" muted autoplay loop playsinline aria-hidden="true"></video><canvas class="au-model" aria-label="${label}"></canvas>${note}</div>`;
   const draft=()=>({id:crypto.randomUUID(),revision:0,title:'',price:0,design:{color:'#446775',stickers:[],preview:''},names:[]});
   async function rpc(fn,args) {
     if(!sb) throw Error('Нет соединения с сервером');
@@ -42,7 +43,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         <p>За каждое оплаченное открытие другим игроком вы получаете 5% в реферальный кошелёк.</p>
       </div></details></header>
       <div class="au-editor"><section class="au-design" aria-label="Оформление кейса">
-        <div class="au-stage"><canvas class="au-model" aria-label="3D-модель кейса"></canvas><p data-note>Загружаем модель…</p></div>
+        ${stage('3D-модель кейса','<p data-note>Загружаем модель…</p>')}
         <div class="au-settings">
           <div class="au-tools"><label class="au-color"><input type="color" value="${esc(a.design.color)}"> Цвет корпуса</label>
           <label class="au-upload"><span aria-hidden="true">＋</span> Добавить фото<input type="file" accept="image/*" aria-label="Добавить фото"></label></div>
@@ -91,7 +92,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         q('[data-scale]').value=percent;
         sizeControl.querySelector('output').value=percent+'%';
       }
-      if(model)q('[data-note]').textContent=selected?'Перетащите фото по корпусу. Нажмите на выбранное фото ещё раз для вращения.':'Потяните за корпус, чтобы повернуть кейс.';
+      if(model)q('[data-note]').textContent=selected?'Тяните за фото, чтобы переместить его, или за корпус, чтобы повернуть кейс.':'Потяните за корпус, чтобы повернуть кейс.';
     }
     q('[data-scale]').oninput=e=>{
       if(!selected)return;
@@ -105,7 +106,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     if(user())list('mine').then(rows=>{
       q('[data-mine]').innerHTML=rows.length?'<b>Мои кейсы</b>'+rows.map(v=>`<button class="au-chip" data-mine-id="${v.id}">${esc(v.title||'Без названия')} · ${statuses[v.status]}</button>`).join(''):'';
     }).catch(report);
-    q('input[type=color]').oninput=e=>{a.design.color=e.target.value;model?.refresh();};
+    q('input[type=color]').oninput=e=>{a.design.color=e.target.value;model?.setColor();};
     q('input[type=file]').onchange=async e=>{
       const file=e.target.files[0]; if(!file)return;
       try{
@@ -160,9 +161,9 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       ${reviewing?`<p>Средняя стоимость дропа · ${prc(a.odds.reduce((s,x)=>s+x.price*x.w/total,0))}</p><ul>${a.odds.map(x=>`<li>${esc(x.name)} · ${(100*x.w/total).toLocaleString('ru',{maximumSignificantDigits:5})}%</li>`).join('')}</ul><label>Причина отказа<input data-reason maxlength="300"></label>`:''}
       <div data-result role="status"></div></div>`,foot:reviewing?btn('Вернуть в черновики','reject')+btn('Одобрить','approve',true):available?btn('Открыть · '+prc(a.price),'open',true):''});
     if(reviewing){
-      const cover=m.querySelector('.au-cover'),canvas=document.createElement('canvas');
-      canvas.className='au-model';canvas.setAttribute('aria-label','Осмотр корпуса на модерации');
-      cover.after(canvas);
+      const cover=m.querySelector('.au-cover');
+      cover.insertAdjacentHTML('afterend',stage('Осмотр корпуса на модерации'));
+      const canvas=m.querySelector('.au-stage canvas');
       const approve=m.querySelector('[data-action=approve]');approve.disabled=true;
       import('./author-model.js').then(x=>x.mountCase(canvas,a.design,()=>null)).then(model=>{
         if(model)approve.disabled=false;

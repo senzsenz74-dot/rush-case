@@ -4610,7 +4610,7 @@ function ixPlan() {
 let authorTools;
 function authorUI() {
   return authorTools ||= import('./author-cases.js').then(({authorCases}) => authorCases({
-    sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
+    sb, factory: C2F, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
     toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal
   }));
 }
