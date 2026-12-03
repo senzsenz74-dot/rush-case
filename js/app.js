@@ -4697,7 +4697,7 @@ function mountCases() {
     scrollTo({ top: Math.max(0, y), behavior: calm ? 'auto' : 'smooth' });
   });
   const cr = $('#ixCreate'), authorGrid = $('#authorCatalog');
-  if (cr) cr.onclick = async () => (await authorUI()).editor();
+  if (cr) cr.onclick = () => { location.hash = '#/author-editor'; };
   if (authorGrid) authorUI().then(ui => ui.catalog(authorGrid)).then(() => { if (root.isConnected) apply(); });
   // фильтры: поиск, цена, «По балансу»; пустые блоки и их вкладки прячутся
   const q = $('#caseQ'), sr = q.closest('.ix-search');
@@ -13037,7 +13037,12 @@ async function mountRrTop() {
   box.innerHTML = rows.length ? rows.map(rrtRow).join('') : '<div class="rrt-msg">Пока никто не набрал очков. Сыграйте быструю игру — и займите первое место.</div>';
   if (d.me && !rows.some(r => r.me)) $('#rrtMe').innerHTML = `<div class="rrt-tb rrt-mine">${rrtRow(d.me)}</div>`;   // своё место — внизу, если не в сотне
 }
+function mountAuthorEditor() {
+  const root = document.getElementById('authorPage');
+  authorUI().then(ui => { if (root.isConnected) ui.editor(root); });
+}
 const ROUTES = {
+  'author-editor': [() => '<div id="authorPage"></div>', mountAuthorEditor],
   '': [pageMain, mountMain], pickem: [pagePickem, mountPickem], krot: [pageKrot, mountKrot], invite: [pageInvite, mountInvite], cases: [pageCases, mountCases], top: [pageTop, mountTop], case: [pageCase, mountCase], upgrade: [pageUpgrade, mountUpgrade], build: [pageBuild, mountBuild], crash: [pageCrash, mountCrash], contracts: [pageContracts, mountContracts],
   bonus: [pageBonus, mountBonus], profile: [pageProfile, mountProfile], faq: [pageFaq, mountFaq], terms: [pageTerms, mountDoc], privacy: [pagePrivacy, mountDoc], payment: [pagePayment, mountDoc], cookies: [pageCookies, mountDoc], admin: [pageAdmin, mountAdmin],
   tournaments: [pageTours, mountTours], tournament: [pageTour, mountTour], join: [pageJoin, mountJoin], u: [pagePlayer, mountPlayer], rrtop: [pageRrTop, mountRrTop],
@@ -13061,6 +13066,7 @@ function route() {
   const lost = gate !== 'open' || !Object.prototype.hasOwnProperty.call(ROUTES, key0);
   const key = lost ? '404' : key0;
   const [page, mount] = !lost ? ROUTES[key] : gate === 'wait' ? [pageDoorWait, null] : [page404, null];
+  document.body.classList.toggle('pg-author-editor', key === 'author-editor');
   const app = $('#app');
   app.innerHTML = page(parts[1]);
   app.classList.remove('page-in'); void app.offsetWidth; app.classList.add('page-in');
@@ -13095,7 +13101,7 @@ function route() {
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));
   closeMenu();
   const c = key === 'case' && caseById(parts[1]);
-  document.title = c ? `Кейс «${c.name}» — RUSH CASE` : ({ pickem: 'Пикем PGL Major Singapore 2026', krot: 'Русская рулетка', rrtop: 'Рейтинг «Русской рулетки»', invite: 'Пригласить друзей', cases: 'Все кейсы', top: 'Топ игроков', upgrade: 'Апгрейд', build: 'Собери сам', crash: 'Краш C4', contracts: 'Контракты', bonus: 'Бонусы', profile: 'Профиль', faq: 'FAQ', terms: 'Соглашение', privacy: 'Конфиденциальность', payment: 'Оплата и возврат', cookies: 'Политика cookie', '404': 'Страница не найдена', admin: 'Админ-панель', tournaments: 'Турниры', tournament: 'Турнир', join: 'Приглашение в команду', u: 'Игрок' }[key] || 'Открытие кейсов CS2') + ' — RUSH CASE';
+  document.title = c ? `Кейс «${c.name}» — RUSH CASE` : ({ 'author-editor': 'Создать свой кейс', pickem: 'Пикем PGL Major Singapore 2026', krot: 'Русская рулетка', rrtop: 'Рейтинг «Русской рулетки»', invite: 'Пригласить друзей', cases: 'Все кейсы', top: 'Топ игроков', upgrade: 'Апгрейд', build: 'Собери сам', crash: 'Краш C4', contracts: 'Контракты', bonus: 'Бонусы', profile: 'Профиль', faq: 'FAQ', terms: 'Соглашение', privacy: 'Конфиденциальность', payment: 'Оплата и возврат', cookies: 'Политика cookie', '404': 'Страница не найдена', admin: 'Админ-панель', tournaments: 'Турниры', tournament: 'Турнир', join: 'Приглашение в команду', u: 'Игрок' }[key] || 'Открытие кейсов CS2') + ' — RUSH CASE';
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo({ top: 0, behavior: 'instant' }); });
 

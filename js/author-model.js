@@ -48,14 +48,32 @@ export async function mountCase(canvas, design, selected) {
   const camera = new THREE.PerspectiveCamera(36,1,.01,50);
   let angle=Math.PI+.32, elevation=.33, drag=null, disposed=false;
   const ray = new THREE.Raycaster();
+  // Fit every corner in camera space so wide and tall canvases frame the same case.
+  const corners = [];
+  for (const mesh of meshes) {
+    if (!mesh.matrixWorld.determinant()) continue;
+    const geometry = mesh.geometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const {min,max} = geometry.boundingBox;
+    for (const x of [min.x,max.x])
+      for (const y of [min.y,max.y])
+        for (const z of [min.z,max.z]) corners.push(new THREE.Vector3(x,y,z).applyMatrix4(mesh.matrixWorld));
+  }
+  const direction = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
   function draw() {
     if(disposed) return;
     const w=canvas.clientWidth||300, h=canvas.clientHeight||230;
     renderer.setSize(w,h,false);
     camera.aspect=w/h;
     camera.updateProjectionMatrix();
-    const distance=3.9/Math.min(1,camera.aspect);
-    camera.position.set(Math.sin(angle)*Math.cos(elevation),Math.sin(elevation),Math.cos(angle)*Math.cos(elevation)).multiplyScalar(distance);
+    direction.set(Math.sin(angle)*Math.cos(elevation),Math.sin(elevation),Math.cos(angle)*Math.cos(elevation));
+    right.crossVectors(camera.up,direction).normalize();
+    up.crossVectors(direction,right);
+    const tangent=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+    const distance=Math.max(...corners.map(p=>p.dot(direction)+1.08*Math.max(
+      Math.abs(p.dot(right))/(camera.aspect*tangent), Math.abs(p.dot(up))/tangent
+    )));
+    camera.position.copy(direction).multiplyScalar(distance);
     camera.lookAt(0,0,0);
     renderer.render(world,camera);
   }
