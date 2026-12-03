@@ -4607,6 +4607,13 @@ function ixPlan() {
   const spec = [...specOwn, ...(blk(IX_SPEC_BLOCK) ? shopCases(blk(IX_SPEC_BLOCK)) : [])];
   return { fresh, auth, spec };
 }
+let authorTools;
+function authorUI() {
+  return authorTools ||= import('./author-cases.js').then(({authorCases}) => authorCases({
+    sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
+    toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal
+  }));
+}
 function pageCases() {
   const P = ixPlan(), tabs = [], secs = [];
   // фон блока «Особые» — новогодний (владелец 29.11): красный потрёпанный флаг с оленем в гирлянде, 1-в-1 по CS2 background_movie_op10
@@ -4619,8 +4626,8 @@ function pageCases() {
     if (id === 'spec') { if (P.spec.length) { tabs.push(['spec', 'Особые']); secs.push(ixSec('spec', SEC_SYS.spec, `<div class="ixs-grid">${ixSpecGrid(P.spec)}</div>`, { cls: 'ix-spec', pre: spBg })); } return; } // плашку SPECIAL убрали (владелец 29.11)
     if (id === IX_AUTH_BLOCK) { // раздел «Про игроки» на странице — «Авторские кейсы»
       tabs.push(['auth', 'Авторские']);
-      secs.push(ixSec('auth', 'Авторские кейсы', P.auth.length ? `<div class="ix-grid">${P.auth.map((c, i) => ixTile(c, i, { risk: true })).join('')}</div>` : '<p class="ix-soon">Скоро здесь появятся кейсы, которые соберут сами игроки.</p>',
-        { side: '<button class="ix-create" id="ixCreate" type="button">Создать свой кейс<span class="ix-crs">Скоро</span></button>' }));
+      secs.push(ixSec('auth', 'Авторские кейсы', `<div id="authorCatalog" class="ix-grid"></div><div class="ix-grid">${P.auth.map((c, i) => ixTile(c, i, { risk: true })).join('')}</div>`,
+        { side: '<button class="ix-create" id="ixCreate" type="button">Создать свой кейс</button>' }));
       return;
     }
     const b = CASE_BLOCKS.find(x => x.id === id), L = b ? shopCases(b) : []; if (!L.length) return;
@@ -4689,8 +4696,9 @@ function mountCases() {
     const y = s.getBoundingClientRect().top + scrollY - (parseFloat(getComputedStyle(bar).top) || 0) - bar.offsetHeight - 14;
     scrollTo({ top: Math.max(0, y), behavior: calm ? 'auto' : 'smooth' });
   });
-  // «Создать свой кейс» — функция будет позже (решение владельца 11.11)
-  const cr = $('#ixCreate'); if (cr) cr.onclick = () => toast('Создание своих кейсов скоро появится');
+  const cr = $('#ixCreate'), authorGrid = $('#authorCatalog');
+  if (cr) cr.onclick = async () => (await authorUI()).editor();
+  if (authorGrid) authorUI().then(ui => ui.catalog(authorGrid)).then(() => { if (root.isConnected) apply(); });
   // фильтры: поиск, цена, «По балансу»; пустые блоки и их вкладки прячутся
   const q = $('#caseQ'), sr = q.closest('.ix-search');
   const apply = () => {
@@ -10375,6 +10383,10 @@ function admCases(box) {
   box.innerHTML = `<div id="shopReq"></div>${admCan('shop') ? "" : `<p class="ax-foot sr-note">Вы — сотрудник: любые правки витрины уходят владельцу на подтверждение (Telegram и админка) и появятся на сайте после одобрения. Удачу кейсов меняет только владелец.</p>`}<div class="adm-panel"><div class="adm-ph"><h3>Кейсы</h3><span class="adm-ph-acts"><button class="ax-btn ax-sm" id="acBlocks">${ic.menu || ''}Разделы</button><button class="ax-btn ax-sm" id="acCloseAll">Закрыть все</button><button class="ax-btn ax-sm" id="acOpenAll">Открыть все</button><button class="ax-ok ax-sm" id="acNew">${ic.plus}Создать кейс</button></span><p>«Изменить» — название, цена, картинка, раздел и наполнение любого кейса. Стрелки — порядок внутри раздела. «Новое» и «Хит» — метки на карточке (хиты показываются в популярных на главной). «Удача» умножает шанс всех предметов дороже кейса. Изменения у игроков — после обновления страницы.</p></div>
     ${groups.map(({ b, list }) => `<div class="ac-grp" style="--bc:${b.a}"><div class="ac-gh"><b>${esc(b.t)}</b><span>${list.length} ${plural(list.length, 'кейс', 'кейса', 'кейсов')}</span></div>
       <div class="adm-cases">${list.length ? list.map((c, i) => row(c, i, list.length)).join('') : '<div class="empty">Пусто — перенесите сюда кейс через «Изменить»</div>'}</div></div>`).join('')}</div>`;
+  if (admCan('shop')) {
+    const queue = document.createElement('section'); queue.className = 'adm-panel au-queue'; box.prepend(queue);
+    authorUI().then(ui => ui.queue(queue));
+  }
   shopReqs($('#shopReq', box));
   $('#acNew', box).onclick = () => admCaseEditor(null, () => admCases(box));
   $('#acBlocks', box).onclick = () => admBlocks(() => admCases(box));
