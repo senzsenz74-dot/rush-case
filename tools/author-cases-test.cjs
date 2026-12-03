@@ -54,7 +54,24 @@ async function test(){
   const ev=odds.reduce((s,x)=>s+x.price*x.w,0)/odds.reduce((s,x)=>s+x.w,0);assert.ok(ev<=76&&ev>75.99);
   await db.exec("update catalog set p=900 where n='low'");await assert.rejects(open(id()),/недоступно/);
   assert.equal(await bal(owner),900);
-  await db.exec('set role anon');await assert.rejects(db.exec('select * from author_cases'),/permission/);
+  // Upgrade a legacy opening ledger, then run the same migration again.
+  await db.exec('alter table author_openings drop column paid');
+  const migration=fs.readFileSync('supabase/author_cases.sql','utf8');
+  await db.exec(migration);await db.exec(migration);
+  await db.query('update author_cases set price=125 where id=$1',[a]);
+  const stats=()=>scalar('select author_my_stats()');
+  let totals=await stats();
+  assert.deepEqual([totals.opens,totals.spent,totals.earned],[2,200,5]);
+  const published=totals.cases.find(c=>c.id===a);
+  assert.deepEqual([published.opens,published.spent,published.earned],[2,200,5]);
+  assert.ok(totals.cases.filter(c=>c.status==='draft').every(c=>!c.opens&&!c.spent&&!c.earned));
+  await uid(buyer);
+  assert.deepEqual(await stats(),{cases:[],opens:0,spent:0,earned:0});
+  await db.exec("update catalog set p=10 where n='low'");
+  await open(id());await uid(owner);
+  totals=await stats();
+  assert.deepEqual([totals.opens,totals.spent,totals.earned],[3,325,11.25]);
+  await db.exec('set role anon');await assert.rejects(stats(),/permission/);await assert.rejects(db.exec('select * from author_cases'),/permission/);
   await assert.rejects(db.exec("select _author_odds(array['low'],100)"),/permission/);
   await db.close();console.log('PASS drafts, fee, refunds, moderation permissions, publication, retries, wallet, own opens, EV, repricing, private odds');
 }

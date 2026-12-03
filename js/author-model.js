@@ -76,7 +76,7 @@ export async function mountCase(canvas, design, selected) {
     right.crossVectors(camera.up,direction).normalize();
     up.crossVectors(direction,right);
     const tangent=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
-    const distance=Math.max(...corners.map(p=>p.dot(direction)+1.12*Math.max(
+    const distance=Math.max(...corners.map(p=>p.dot(direction)+1.28*Math.max(
       Math.abs(p.dot(right))/(camera.aspect*tangent), Math.abs(p.dot(up))/tangent
     )));
     camera.position.copy(direction).multiplyScalar(distance);
@@ -212,12 +212,6 @@ export async function mountCase(canvas, design, selected) {
     const out=document.createElement('canvas');
     out.width=320; out.height=Math.round(320*canvas.height/canvas.width);
     const ctx=out.getContext('2d'); ctx.fillStyle='#242931'; ctx.fillRect(0,0,out.width,out.height);
-    const video=canvas.parentElement.querySelector('.au-factory');
-    if(video?.readyState>=2){
-      const cover=Math.max(out.width/video.videoWidth,out.height/video.videoHeight);
-      const w=video.videoWidth*cover,h=video.videoHeight*cover;
-      ctx.drawImage(video,(out.width-w)/2,(out.height-h)/2,w,h);
-    }
     ctx.drawImage(canvas,0,0,out.width,out.height); return out.toDataURL('image/jpeg',.78);
   }};
 }

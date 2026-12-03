@@ -1,6 +1,6 @@
 const statuses={draft:'Черновик',pending:'На модерации',published:'Опубликован'};
-export function authorCases({sb,factory,user,auth,apply,toast,esc,prc,pfWin,items,skins,rar,img,close}) {
-  const stage=(label,note='')=>`<div class="au-stage"><video class="au-factory" src="${factory.mp4}" poster="${factory.poster}" muted autoplay loop playsinline aria-hidden="true"></video><canvas class="au-model" aria-label="${label}"></canvas>${note}</div>`;
+export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,rar,img,close}) {
+  const stage=(label,note='')=>`<div class="au-stage"><canvas class="au-model" aria-label="${label}"></canvas>${note}</div>`;
   const draft=()=>({id:crypto.randomUUID(),revision:0,title:'',price:0,design:{color:'#446775',stickers:[],preview:''},names:[]});
   async function rpc(fn,args) {
     if(!sb) throw Error('Нет соединения с сервером');
@@ -154,6 +154,47 @@ export function authorCases({sb,factory,user,auth,apply,toast,esc,prc,pfWin,item
       }catch(err){report(err);}finally{busy=false;b.disabled=false;}
     };
   }
+  function loginPrompt(root,message) {
+    root.innerHTML=`<p>${message}</p>${btn('Войти','login')}`;
+    root.querySelector('button').onclick=auth;
+  }
+  async function openDraft(root,id) {
+    if(!user())return loginPrompt(root,'Войдите, чтобы редактировать черновик.');
+    try{
+      const [entry]=await list('mine',id);
+      if(!root.isConnected)return;
+      if(entry?.status!=='draft')throw Error('Черновик недоступен');
+      if(entry.reason)toast(esc(entry.reason),'info');
+      editor(root,entry);
+    }catch(err){root.textContent=err.message;}
+  }
+  async function myCases(root) {
+    root.innerHTML=`<div class="au-studio au-dashboard">
+      <header class="au-studio-head"><a href="#/cases" class="au-back">‹ Кейсы</a><h1>Мои кейсы</h1></header>
+      <section class="au-report" aria-label="Статистика авторских кейсов"><div data-report aria-live="polite">Загружаем статистику…</div></section>
+    </div>`;
+    const box=root.querySelector('[data-report]');
+    if(!user())return loginPrompt(box,'Войдите, чтобы посмотреть свои кейсы и статистику открытий.');
+    try {
+      const stats=await rpc('author_my_stats');
+      if(!box.isConnected)return;
+      const count=n=>Number(n).toLocaleString('ru-RU');
+      box.innerHTML=`<h2>За всё время</h2><dl class="au-metrics">
+        <div><dt>Открытий</dt><dd>${count(stats.opens)}</dd></div>
+        <div><dt>Потрачено на открытия</dt><dd>${prc(stats.spent)}</dd></div>
+        <div><dt>Начислено в реферальный кошелёк</dt><dd>${prc(stats.earned)}</dd></div></dl>
+        ${stats.cases.length?`<table class="au-case-stats"><caption>По кейсам</caption>
+        <thead><tr><th scope="col">Кейс</th><th scope="col">Открытий</th><th scope="col">Потрачено</th><th scope="col">Начислено</th></tr></thead>
+        <tbody>${stats.cases.map(c=>`<tr><th scope="row">
+          ${c.status==='draft'?`<a href="#/author-editor/${esc(c.id)}">${esc(c.title||'Без названия')}</a>`:esc(c.title||'Без названия')}
+          <small>${statuses[c.status]}</small></th><td>${count(c.opens)}</td><td>${prc(c.spent)}</td><td>${prc(c.earned)}</td></tr>`).join('')}</tbody></table>`
+        :'<p>У вас пока нет авторских кейсов.</p><a class="au-back" href="#/author-editor">Создать свой кейс</a>'}`;
+    }catch(err){
+      if(!box.isConnected)return;
+      box.innerHTML=`<p>${esc(err.message)}</p>${btn('Повторить','retry')}`;
+      box.querySelector('button').onclick=()=>myCases(root);
+    }
+  }
   function detail(a,scope,done) {
     const reviewing=scope==='review', available=scope==='public';
     const total=(a.odds||[]).reduce((s,x)=>s+Number(x.w),0);
@@ -206,5 +247,5 @@ export function authorCases({sb,factory,user,auth,apply,toast,esc,prc,pfWin,item
       box.onclick=e=>{const a=rows.find(v=>v.id===e.target.closest('[data-author]')?.dataset.author);if(a)detail(a,'public');};
     }catch(err){box.textContent='Не удалось загрузить авторские кейсы';}
   }
-  return {editor,catalog,queue};
+  return {editor,openDraft,myCases,catalog,queue};
 }

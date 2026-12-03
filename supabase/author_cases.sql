@@ -20,6 +20,13 @@ create table if not exists public.author_openings (
   case_id uuid not null references public.author_cases(id), item text not null, fee numeric not null,
   primary key(buyer,request_id)
 );
+-- Published prices were immutable before the paid amount was recorded.
+alter table public.author_openings add column if not exists paid numeric;
+update public.author_openings o set paid=a.price from public.author_cases a
+where o.case_id=a.id and o.paid is null;
+alter table public.author_openings alter column paid set not null;
+create index if not exists author_openings_case on public.author_openings(case_id);
+
 alter table public.author_cases enable row level security;
 alter table public.author_openings enable row level security;
 revoke all on public.author_cases,public.author_openings from public,anon,authenticated;
@@ -152,10 +159,27 @@ begin
     insert into public.ref_users(uid,bal,earned) values(a.owner_id,fee,fee) on conflict(uid) do update
       set bal=public.ref_users.bal+excluded.bal,earned=public.ref_users.earned+excluded.earned,updated_at=now();
   end if;
-  insert into public.author_openings values(auth.uid(),p_request,p_id,item,fee);
+  insert into public.author_openings(buyer,request_id,case_id,item,fee,paid)
+    values(auth.uid(),p_request,p_id,item,fee,a.price);
   perform public._ev('open',a.price,(part->>'price')::numeric,1,'author-'||a.id);
   return jsonb_build_object('data',d,'item',item);
 end $$;
+create or replace function public.author_my_stats() returns jsonb
+language sql stable security definer set search_path='' as $$
+  with mine as (
+    select a.id,a.title,a.status,a.updated_at,count(o.case_id) as opens,
+           coalesce(sum(o.paid),0) as spent,coalesce(sum(o.fee),0) as earned
+    from public.author_cases a left join public.author_openings o on o.case_id=a.id
+    where a.owner_id=auth.uid()
+    group by a.id
+  )
+  select jsonb_build_object(
+    'opens',coalesce(sum(opens),0),'spent',coalesce(sum(spent),0),'earned',coalesce(sum(earned),0),
+    'cases',coalesce(jsonb_agg(to_jsonb(mine)-'updated_at' order by updated_at desc,id),'[]'::jsonb)
+  ) from mine
+$$;
+revoke all on function public.author_my_stats() from public,anon,authenticated;
+grant execute on function public.author_my_stats() to authenticated;
 revoke all on function public._author_odds(text[],numeric), public.author_save(uuid,int,text,numeric,jsonb,text[]),public.author_submit(uuid,int),public.author_review(uuid,int,boolean,text),public.author_open(uuid,uuid),public.author_list(text,uuid) from public,anon,authenticated;
 grant execute on function public.author_list(text,uuid) to anon,authenticated;
 grant execute on function public.author_save(uuid,int,text,numeric,jsonb,text[]),public.author_submit(uuid,int),public.author_review(uuid,int,boolean,text),public.author_open(uuid,uuid) to authenticated;
