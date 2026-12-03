@@ -23,6 +23,16 @@ async function test(){
   const uid=u=>scalar("select set_config('test.uid',$1,false)",[u]);
   const bal=u=>scalar("select (data->>'balance')::float from profiles where id=$1",[u]);
   await uid(owner);
+  const photo={image:'data:image/jpeg;base64,QQ==',face:'front',u:.5,v:.5};
+  async function savePhoto(sticker){
+    const caseId=id();
+    const styling={color:'#112233',stickers:[sticker],preview:''};
+    await scalar("select author_save($1,0,'Фото',100,$2,array['low'])",[caseId,styling]);
+    return (await scalar("select author_list('mine',$1)",[caseId])).design.stickers[0];
+  }
+  assert.equal((await savePhoto(photo)).scale,undefined);
+  assert.equal((await savePhoto({...photo,scale:2.5})).scale,2.5);
+  await assert.rejects(savePhoto({...photo,scale:3.1}),/фотографии/);
   const design=JSON.stringify({color:'#112233',stickers:[],preview:''});
   const save=(rev,names)=>scalar("select author_save($1,$2,'Тест',100,$3,$4)",[a,rev,design,names]);
   assert.equal(await save(0,['high']),1);

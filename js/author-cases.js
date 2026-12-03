@@ -47,6 +47,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
           <div class="au-tools"><label class="au-color"><input type="color" value="${esc(a.design.color)}"> Цвет корпуса</label>
           <label class="au-upload"><span aria-hidden="true">＋</span> Добавить фото<input type="file" accept="image/*" aria-label="Добавить фото"></label></div>
           <div class="au-controls" data-stickers></div>
+          <label class="au-photo-size" hidden>Размер фото<input type="range" min="25" max="300" step="5" value="100" data-scale><output>100%</output></label>
           <div class="au-fields"><label>Название кейса<input data-title maxlength="60" placeholder="Введите название" value="${esc(a.title)}"></label>
           <label>Цена открытия<div class="au-rubles"><input data-price type="number" min="0.01" step=".01" placeholder="0" value="${a.price||''}"><span>₽</span></div></label></div>
           <div class="au-controls" data-mine></div>
@@ -83,8 +84,22 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     }
     function stickers() {
       q('[data-stickers]').innerHTML=a.design.stickers.map((s,i)=>`<button class="au-chip" data-sticker="${i}" aria-pressed="${s===selected}">Фото ${i+1}</button>`).join('')+(selected?btn('Убрать фото','remove'):'');
+      const sizeControl=q('.au-photo-size');
+      sizeControl.hidden=!selected;
+      if(selected){
+        const percent=Math.round((selected.scale||1)*100);
+        q('[data-scale]').value=percent;
+        sizeControl.querySelector('output').value=percent+'%';
+      }
       if(model)q('[data-note]').textContent=selected?'Перетащите фото по корпусу. Нажмите на выбранное фото ещё раз для вращения.':'Потяните за корпус, чтобы повернуть кейс.';
     }
+    q('[data-scale]').oninput=e=>{
+      if(!selected)return;
+      const percent=Number(e.target.value);
+      selected.scale=percent/100;
+      q('.au-photo-size output').value=percent+'%';
+      model?.resizeSticker(selected);
+    };
     render(); stickers();
     import('./author-model.js').then(x=>x.mountCase(q('canvas'),a.design,()=>selected)).then(x=>{model=x;stickers();}).catch(()=>{q('[data-note]').textContent='Модель не загрузилась. Проверьте подключение и откройте редактор снова.';});
     if(user())list('mine').then(rows=>{

@@ -37,6 +37,7 @@ begin
   if jsonb_array_length(p_design->'stickers')>6 or coalesce(p_design->>'preview','') !~ '^(|data:image/jpeg;base64,[A-Za-z0-9+/=]+)$' then raise exception 'Проверьте оформление'; end if;
   for sticker in select value from jsonb_array_elements(p_design->'stickers') loop
     if coalesce(sticker->>'image','') !~ '^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'
+      or (sticker ? 'scale' and (jsonb_typeof(sticker->'scale') <> 'number' or (sticker->>'scale')::numeric not between .25 and 3))
       or coalesce(sticker->>'face','') not in ('front','back','left','right','top','bottom')
       or coalesce((sticker->>'u')::numeric,-1) not between 0 and 1 or coalesce((sticker->>'v')::numeric,-1) not between 0 and 1
       then raise exception 'Проверьте расположение фотографии'; end if;

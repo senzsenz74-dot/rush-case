@@ -9,11 +9,16 @@ const faces = { front:[0,0,-1], back:[0,0,1], left:[-1,0,0], right:[1,0,0], top:
 export async function mountCase(canvas, design, selected) {
   const {scene} = await new GLTFLoader().loadAsync('assets/cs2case/case.glb');
   const root = scene.getObjectByName('CASE_ROOT') || scene;
+  // This badge is a separate mesh in the shared opening model.
+  const emblem=root.getObjectByName('LOGO_BLAST');
+  if(emblem)emblem.visible=false;
   const world = new THREE.Scene();
+  const caseDisplay=new THREE.Group();
+  world.add(caseDisplay);
   const group = new THREE.Group();
   if(root!==scene)root.quaternion.identity();
   group.add(root);
-  world.add(group);
+  caseDisplay.add(group);
   const bounds = new THREE.Box3().setFromObject(root,true);
   const size = bounds.getSize(new THREE.Vector3());
   const scale = 2.3 / Math.max(size.x,size.y,size.z);
@@ -23,14 +28,17 @@ export async function mountCase(canvas, design, selected) {
   bounds.setFromObject(group,true);
   bounds.getSize(size);
   const meshes = [], paint = new Set(), decals = new Map(), textures = new Map();
-  root.traverse(obj => {
+  root.traverseVisible(obj => {
     if (!obj.isMesh) return;
+    obj.castShadow=true;
     meshes.push(obj);
     for(const material of [].concat(obj.material)) {
       if (/Leather|_Btm|_Top/i.test(material.name)) paint.add(material);
     }
   });
   const renderer = new THREE.WebGLRenderer({canvas,alpha:true,antialias:true,preserveDrawingBuffer:true});
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   const room=new RoomEnvironment();
   const pmrem=new THREE.PMREMGenerator(renderer);
   const environment=pmrem.fromScene(room,.04);
@@ -41,13 +49,36 @@ export async function mountCase(canvas, design, selected) {
     material.metalness=.32; material.roughness=.55;
   }
   renderer.setPixelRatio(Math.min(devicePixelRatio,2));
-  world.add(new THREE.HemisphereLight(0xffffff,0x939eae,2.4));
+  world.add(new THREE.HemisphereLight(0xffffff,0x939eae,1.9));
   const key = new THREE.DirectionalLight(0xfff0df,3.8);
-  key.position.set(-2,4,3);
-  world.add(key);
+  key.position.set(3.2,4.2,-2.5);
+  key.castShadow=true;
+  key.shadow.mapSize.set(1024,1024);
+  Object.assign(key.shadow.camera,{left:-3,right:3,top:3,bottom:-3,near:.1,far:12});
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.normalBias=.012;
+  const workshop=new THREE.Group();
+  workshop.add(key);
+  world.add(workshop);
+  const bench=workbench(draw);
+  workshop.add(bench);
+  let backdrop;
+  new THREE.TextureLoader().load('assets/cs2case/drop-factory.webp',texture=>{
+    if(disposed){texture.dispose();return;}
+    texture.colorSpace=THREE.SRGBColorSpace;
+    backdrop=texture;
+    world.background=texture;
+    draw();
+  });
   const camera = new THREE.PerspectiveCamera(36,1,.01,50);
   let angle=Math.PI+.32, elevation=.33, drag=null, disposed=false;
   const ray = new THREE.Raycaster();
+  const startView=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(
+    new THREE.Vector3(Math.sin(angle)*Math.cos(elevation),Math.sin(elevation),Math.cos(angle)*Math.cos(elevation)),
+    new THREE.Vector3(),camera.up
+  )).invert();
+  const tableNormal=new THREE.Vector3();
+  let dropHeight=0, frame=0;
   // Fit every corner in camera space so wide and tall canvases frame the same case.
   const corners = [];
   for (const mesh of meshes) {
@@ -63,19 +94,51 @@ export async function mountCase(canvas, design, selected) {
   function draw() {
     if(disposed) return;
     const w=canvas.clientWidth||300, h=canvas.clientHeight||230;
-    renderer.setSize(w,h,false);
+    if(renderer.domElement.width!==Math.floor(w*renderer.getPixelRatio()) || renderer.domElement.height!==Math.floor(h*renderer.getPixelRatio())) renderer.setSize(w,h,false);
     camera.aspect=w/h;
     camera.updateProjectionMatrix();
     direction.set(Math.sin(angle)*Math.cos(elevation),Math.sin(elevation),Math.cos(angle)*Math.cos(elevation));
     right.crossVectors(camera.up,direction).normalize();
     up.crossVectors(direction,right);
     const tangent=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
-    const distance=Math.max(...corners.map(p=>p.dot(direction)+1.08*Math.max(
+    const distance=Math.max(...corners.map(p=>p.dot(direction)+1.20*Math.max(
       Math.abs(p.dot(right))/(camera.aspect*tangent), Math.abs(p.dot(up))/tangent
     )));
     camera.position.copy(direction).multiplyScalar(distance);
     camera.lookAt(0,0,0);
+    // Orbit the case in the inspection view while the bench stays level.
+    workshop.quaternion.copy(camera.quaternion).multiply(startView);
+    tableNormal.set(0,1,0).applyQuaternion(workshop.quaternion);
+    bench.position.y=Math.min(...corners.map(p=>p.dot(tableNormal)));
+    caseDisplay.position.copy(tableNormal).multiplyScalar(dropHeight);
+    if(backdrop){
+      const aspect=backdrop.image.width/backdrop.image.height;
+      backdrop.repeat.set(Math.min(1,camera.aspect/aspect),Math.min(1,aspect/camera.aspect));
+      backdrop.offset.set((1-backdrop.repeat.x)/2,(1-backdrop.repeat.y)/2);
+    }
     renderer.render(world,camera);
+  }
+  function finishLanding(){
+    if(frame)cancelAnimationFrame(frame);
+    frame=0;
+    if(dropHeight){dropHeight=0;draw();}
+  }
+  function land(){
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    const start=performance.now();
+    function tick(now){
+      const t=(now-start)/1000;
+      if(disposed)return;
+      if(t>=.82){finishLanding();return;}
+      if(t<.48)dropHeight=1.85*(1-(t/.48)**2);
+      else {
+        const bounce=(t-.48)/.34;
+        dropHeight=.14*4*bounce*(1-bounce);
+      }
+      draw();
+      frame=requestAnimationFrame(tick);
+    }
+    tick(start);
   }
   function place(s) {
     const normal = new THREE.Vector3(...faces[s.face]);
@@ -96,19 +159,21 @@ export async function mountCase(canvas, design, selected) {
       textures.set(s,map);
       decal=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({map,polygonOffset:true,polygonOffsetFactor:-4,depthWrite:false,transparent:true}));
       decals.set(s,decal);
-      world.add(decal);
+      caseDisplay.add(decal);
     }
     decal.geometry.dispose();
-    const volume=new THREE.Vector3(.58,.58,.30);
+    const side=.58*THREE.MathUtils.clamp(Number(s.scale)||1,.25,3);
+    const volume=new THREE.Vector3(side,side,.30);
     const pieces=meshes.map(mesh=>new DecalGeometry(mesh,hit.point,orient.rotation,volume));
     const visible=pieces.filter(g=>g.attributes.position.count);
     decal.geometry=visible.length?mergeGeometries(visible):new THREE.BufferGeometry();
     pieces.forEach(geometry=>geometry.dispose());
   }
   function refresh() {
+    finishLanding();
     paint.forEach(m=>m.color.set(design.color));
     for(const [s,decal] of decals) if(!design.stickers.includes(s)) {
-      world.remove(decal); decal.geometry.dispose(); decal.material.dispose(); textures.get(s).dispose();
+      caseDisplay.remove(decal); decal.geometry.dispose(); decal.material.dispose(); textures.get(s).dispose();
       decals.delete(s); textures.delete(s);
     }
     design.stickers.forEach(place);
@@ -128,6 +193,7 @@ export async function mountCase(canvas, design, selected) {
     place(s); draw();
   }
   canvas.onpointerdown=e=>{
+    finishLanding();
     drag=[e.clientX,e.clientY]; canvas.setPointerCapture(e.pointerId);
     if(selected()) moveSticker(e,selected());
   };
@@ -141,7 +207,7 @@ export async function mountCase(canvas, design, selected) {
   const observer=new ResizeObserver(draw);
   observer.observe(canvas);
   function dispose() {
-    disposed=true; observer.disconnect(); removal.disconnect();
+    disposed=true;cancelAnimationFrame(frame);backdrop?.dispose();key.shadow.dispose(); observer.disconnect(); removal.disconnect();
     world.traverse(o=>{if(o.isMesh){o.geometry.dispose(); [].concat(o.material).forEach(m=>{for(const t of Object.values(m)) if(t?.isTexture)t.dispose(); m.dispose();});}});
     environment.dispose();renderer.dispose();
   }
@@ -149,11 +215,42 @@ export async function mountCase(canvas, design, selected) {
   removal.observe(document.body,{subtree:true,childList:true});
   if(!canvas.isConnected){dispose();return;}
   refresh();
-  return {refresh,preview(){
+  land();
+  return {refresh,resizeSticker(s){finishLanding();place(s);draw();},preview(){
+    finishLanding();
     draw();
     const out=document.createElement('canvas');
     out.width=320; out.height=Math.round(320*canvas.height/canvas.width);
     const ctx=out.getContext('2d'); ctx.fillStyle='#242931'; ctx.fillRect(0,0,out.width,out.height);
     ctx.drawImage(canvas,0,0,out.width,out.height); return out.toDataURL('image/jpeg',.78);
   }};
+}
+
+function workbench(redraw){
+  const bench=new THREE.Group();
+  const steel=new THREE.MeshStandardMaterial({color:0x505c63,metalness:.65,roughness:.65});
+  const loader=new THREE.TextureLoader();
+  function woodTexture(file){
+    const map=loader.load('assets/rr/dwood_'+file+'.webp',redraw);
+    map.wrapS=map.wrapT=THREE.RepeatWrapping;
+    map.repeat.set(2,1);
+    return map;
+  }
+  const grain=woodTexture('diff');
+  grain.colorSpace=THREE.SRGBColorSpace;
+  const wood=new THREE.MeshStandardMaterial({map:grain,normalMap:woodTexture('nor'),roughnessMap:woodTexture('arm'),roughness:.9});
+  const trim=new THREE.MeshStandardMaterial({color:0x27323a,metalness:.5,roughness:.68});
+  function block(width,height,depth,x,y,z,material){
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),material);
+    mesh.position.set(x,y,z);
+    mesh.receiveShadow=true;
+    bench.add(mesh);
+  }
+  // The top face of the wooden slab is the landing surface, y = 0.
+  block(5.2,.13,2.68,0,-.065,0,wood);
+  block(5.23,.035,2.71,0,-.1475,0,steel);
+  block(5.1,.12,2.55,0,-.225,0,trim);
+  for(const x of [-2.4,2.4])for(const z of [-1.22,1.22])
+    block(.11,1.6,.11,x,-1.07,z,steel);
+  return bench;
 }
