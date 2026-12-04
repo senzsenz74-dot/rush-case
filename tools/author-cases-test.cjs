@@ -51,6 +51,12 @@ async function test(){
   await submit(4);await review(5,true);
   await db.exec("set test.mod='off'"); await uid(buyer);
   const row=await scalar("select author_list('public')");assert.equal(row.title,'Тест');assert.equal(row.odds,undefined);
+  assert.equal(row.risk,'High');
+  await db.exec("insert into catalog values ('mid',200,'skin'),('pair A',100,'skin'),('pair B',100,'skin')");
+  const terms=names=>scalar('select _author_card_terms($1)',[names]);
+  assert.deepEqual(await terms(['low','mid']),{price:106,risk:'Medium'});
+  assert.deepEqual(await terms(['low','pair A','pair B']),{price:99,risk:'Low'});
+  assert.deepEqual(await terms(['выведенный предмет']),{price:null,risk:null});
   assert.equal(await scalar("select author_list('mine')"),undefined);
   const open=(token,price=120)=>scalar("select author_open($1,$2,$3)",[a,token,price]);
   const first=await open(req);assert.equal((await open(req)).item,first.item);assert.equal(await bal(buyer),380);

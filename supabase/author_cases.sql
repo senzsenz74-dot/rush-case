@@ -146,11 +146,27 @@ begin
   return true;
 end $$;
 
+-- Send the same qualitative risk bands as the shop, without exposing odds.
+create or replace function public._author_card_terms(names text[]) returns jsonb
+language plpgsql stable set search_path='' as $$
+declare weights jsonb; opening_price numeric; risk text;
+begin
+  weights:=public._author_weights(names);
+  opening_price:=public._author_price(weights);
+  select case when wins<total*.2 then 'High' when wins<total*.4 then 'Medium' else 'Low' end into risk
+    from (select coalesce(sum(w) filter(where item.price>=opening_price),0) wins,sum(w) total
+      from jsonb_to_recordset(weights) as item(price numeric,w numeric)) totals;
+  return jsonb_build_object('price',opening_price,'risk',risk);
+exception when raise_exception then return jsonb_build_object('price',null,'risk',null);
+end $$;
+revoke all on function public._author_card_terms(text[]) from public,anon,authenticated;
+
 create or replace function public.author_list(p_scope text,p_id uuid default null) returns setof jsonb
 language sql stable security definer set search_path='' as $$
-  select jsonb_build_object('id',id,'title',title,'price',case when status='published' then public._author_live_price(names) else price end,'names',names,'status',status,'revision',revision,
+  select jsonb_build_object('id',id,'title',title,'names',names,'status',status,'revision',revision,
     'design',case when p_id is null then jsonb_build_object('preview',design->'preview') else design end,
     'reason',case when owner_id=auth.uid() then reason else '' end)
+    || case when status='published' then public._author_card_terms(names) else jsonb_build_object('price',price) end
     || case when p_scope='review' then jsonb_build_object('odds',reviewed_odds) else '{}'::jsonb end
   from public.author_cases where (p_id is null or id=p_id) and
     ((p_scope='public' and status='published') or (p_scope='mine' and owner_id=auth.uid()) or

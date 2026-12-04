@@ -1,5 +1,48 @@
 const statuses={draft:'Черновик',pending:'На модерации',published:'Опубликован'};
-export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,rar,img,close}) {
+
+// Saved studio previews are JPEGs on a flat backdrop. Extract only the connected
+// backdrop for the catalog so even a dark photo on the case stays intact.
+function fitCatalogCover(img){
+  if(!img.src.startsWith('data:image/jpeg;'))return;
+  const prepare=()=>{
+    if(!img.isConnected||!img.naturalWidth)return;
+    const canvas=document.createElement('canvas'), scale=Math.min(1,512/Math.max(img.naturalWidth,img.naturalHeight));
+    const w=canvas.width=Math.max(1,Math.round(img.naturalWidth*scale)), h=canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(img,0,0,w,h);
+    const frame=ctx.getImageData(0,0,w,h), pixels=frame.data;
+    const [red,green,blue]=pixels;
+    const backdrop=i=>Math.max(Math.abs(pixels[i*4]-red),Math.abs(pixels[i*4+1]-green),Math.abs(pixels[i*4+2]-blue))<=13;
+    if(![w-1,w*(h-1),w*h-1].every(backdrop))return;
+    const queue=new Int32Array(w*h);
+    let read=0,write=0;
+    function clear(i){
+      if(pixels[i*4+3]&&backdrop(i)){pixels[i*4+3]=0;queue[write++]=i;}
+    }
+    for(let x=0;x<w;x++){clear(x);clear((h-1)*w+x);}
+    for(let y=1;y<h-1;y++){clear(y*w);clear(y*w+w-1);}
+    while(read<write){
+      const i=queue[read++], x=i%w;
+      if(x)clear(i-1);
+      if(x<w-1)clear(i+1);
+      if(i>=w)clear(i-w);
+      if(i+w<w*h)clear(i+w);
+    }
+    let left=w,right=-1,top=h,bottom=-1;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      if(!pixels[(y*w+x)*4+3])continue;
+      left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=y;
+    }
+    if(right<left)return;
+    const crop=document.createElement('canvas');
+    crop.width=right-left+1;crop.height=bottom-top+1;
+    crop.getContext('2d').putImageData(frame,-left,-top);
+    img.src=crop.toDataURL('image/webp',.94);
+  };
+  if(img.complete)prepare();else img.addEventListener('load',prepare,{once:true});
+}
+
+export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,rar,img,close,ixTile}) {
   const stage=(label,note='')=>`<div class="au-stage"><canvas class="au-model" aria-label="${label}"></canvas>${note}</div>`;
   const draft=()=>({id:crypto.randomUUID(),revision:0,title:'',price:0,design:{color:'#446775',stickers:[],preview:''},names:[]});
   async function rpc(fn,args) {
@@ -275,9 +318,14 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
   async function catalog(box) {
     try{
       const rows=await list('public');
-      box.innerHTML=rows.map(a=>`<button type="button" class="ix" data-author="${a.id}" data-price="${a.price}" data-q="${esc(a.title.toLowerCase())}"><span class="ix-c"><span class="ix-img"><img src="${preview(a)}" loading="lazy" alt=""></span><span class="ix-info"><b class="ix-name">${esc(a.title)}</b><span class="ix-price">${openingPrice(a.price)}</span></span></span></button>`).join('');
+      if(!box.isConnected)return;
+      box.insertAdjacentHTML('afterbegin',rows.map((a,i)=>ixTile({
+        id:a.id,name:a.title,price:a.price,risk:a.risk,img:preview(a),custom:true,
+        th:{a:'#84d9fd'},items:a.names.map(name=>({name}))
+      },i,{author:true})).join(''));
+      box.querySelectorAll('[data-author] .ca-img').forEach(fitCatalogCover);
       box.onclick=e=>{const a=rows.find(v=>v.id===e.target.closest('[data-author]')?.dataset.author);if(a)detail(a,'public');};
-    }catch(err){box.textContent='Не удалось загрузить авторские кейсы';}
+    }catch(err){if(box.isConnected)box.insertAdjacentHTML('beforebegin','<p role="status">Не удалось загрузить авторские кейсы</p>');}
   }
   const market=(root,id)=>import('./author-market.js').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview}));
   return {editor,openDraft,myCases,catalog,queue,market};

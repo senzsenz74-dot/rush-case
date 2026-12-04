@@ -100,6 +100,7 @@ body:has(#authorPage)::before{inset:-4px;background:var(--mn-bg,url("../assets/b
 
 .au-shop-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}
 .au-shop-actions .ix-create{margin-left:0}
+#authorCatalog button.ix{text-align:start}
 .au-mine-link{display:inline-flex;align-items:center;justify-content:center;height:42px;padding:0 20px;border:1px solid #536674;border-radius:2px;background:#232e37;color:#dfeaf1;font:500 17px 'Oswald',var(--ff);text-transform:uppercase}
 .au-mine-link:hover{border-color:#84d9fd;color:#b9eaff}
 .au-dashboard{display:block;height:auto;min-height:100dvh;background:linear-gradient(145deg,#222d34,#151b21)}

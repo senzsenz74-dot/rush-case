@@ -4523,17 +4523,20 @@ const ixTab = b => String(b.t || '').replace(/\s+кейс(ы|ов)$/i, '') || b.
 const IX_PRICE = [['all', 'Все'], ['0-100', `до ${prc(100)}`], ['100-500', `${prc(100)} – ${prc(500)}`], ['500-1e9', `от ${prc(500)}`]];
 const ixQ = (c, extra = '') => esc((c.name + ' ' + (c.items || []).map(s => s.name).join(' ') + extra).toLowerCase());
 // риск кейса — шанс, что выпадет предмет не дешевле самого кейса
+const IX_RISK_COLOR = { High: '#e5484d', Medium: '#c026d3', Low: '#2fbf71' };
 const ixRisk = c => {
   const ok = (c.items || []).reduce((a, s) => a + (s.p >= c.price ? s.ch : 0), 0);
-  return [ok < .2 ? 'High' : ok < .4 ? 'Medium' : 'Low', ok < .2 ? '#e5484d' : ok < .4 ? '#c026d3' : '#2fbf71', Math.round(ok * 100)];
+  return { level: ok < .2 ? 'High' : ok < .4 ? 'Medium' : 'Low', title: `Риск: шанс окупить кейс — ${Math.round(ok * 100)}%` };
 };
 const NY_ICE = '<i class="ix-ice" aria-hidden="true"></i>'; // новогодний ивент: ледяной слой на карточке, тает при наведении (css/newyear.css, владелец 25.11)
 function ixTile(c, i, o = {}) {
   const tag = c.disabled ? '<i class="ix-tag ix-off">Закончился</i>' : isNewCase(c) ? '<i class="ix-tag ix-new">New</i>' : isHitCase(c) ? '<i class="ix-tag ix-hit">Hot</i>' : '';
-  const rk = o.risk && c.items && c.items.length ? ixRisk(c) : null;
-  return `<a class="ix${c.disabled ? ' ix-closed' : ''}${rk ? ' ix-rk' : ''}" href="#/case/${c.id}" style="--ca:${c.th.a};--i:${i}${rk ? `;--rk:${rk[1]}` : ''}" data-price="${c.price}"${c.rc ? ' data-rc="1"' : ''} data-q="${ixQ(c)}"><span class="ix-c">
-    <span class="ix-img">${caseArt(c)}<i class="ix-fx" aria-hidden="true"></i>${tag}${c2Old(c) ? c2OldTag() : ''}${rk ? `<i class="ix-risk" title="Риск: шанс окупить кейс — ${rk[2]}%">${rk[0]}</i>` : ''}</span>
-    <span class="ix-info"><b class="ix-name">${esc(c.name)}</b><span class="ix-price">${casePrice(c, c.price)}</span></span>${window.NY_ON ? NY_ICE : ''}</span></a>`;
+  const rk = o.author ? (Object.hasOwn(IX_RISK_COLOR,c.risk) && { level: c.risk, title: 'Уровень риска' }) : o.risk && c.items?.length && ixRisk(c);
+  const element = o.author ? 'button' : 'a';
+  const action = o.author ? `type="button" data-author="${esc(c.id)}"` : `href="#/case/${esc(c.id)}"`;
+  return `<${element} class="ix${c.disabled ? ' ix-closed' : ''}${rk ? ' ix-rk' : ''}" ${action} style="--ca:${c.th.a};--i:${i}${rk ? `;--rk:${IX_RISK_COLOR[rk.level]}` : ''}" data-price="${c.price ?? ''}"${c.rc ? ' data-rc="1"' : ''} data-q="${ixQ(c)}"><span class="ix-c">
+    <span class="ix-img">${caseArt(c)}<i class="ix-fx" aria-hidden="true"></i>${tag}${c2Old(c) ? c2OldTag() : ''}${rk ? `<i class="ix-risk" title="${rk.title}">${rk.level}</i>` : ''}</span>
+    <span class="ix-info"><b class="ix-name">${esc(c.name)}</b><span class="ix-price">${c.price == null ? 'Открытие недоступно' : casePrice(c, c.price)}</span></span>${window.NY_ON ? NY_ICE : ''}</span></${element}>`;
 }
 const ixShort = s => String(s.name || '').replace(/ \([^)]+\)$/, '');
 const ixBase = s => ixShort(s).replace('StatTrak™ ', '');            // без износа и StatTrak
@@ -4609,9 +4612,9 @@ function ixPlan() {
 }
 let authorTools;
 function authorUI() {
-  return authorTools ||= import('./author-cases.js').then(({authorCases}) => authorCases({
+  return authorTools ||= import('./author-cases.js?v=catalog-2').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
-    toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal
+    toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile
   }));
 }
 function pageCases() {
@@ -4626,7 +4629,7 @@ function pageCases() {
     if (id === 'spec') { if (P.spec.length) { tabs.push(['spec', 'Особые']); secs.push(ixSec('spec', SEC_SYS.spec, `<div class="ixs-grid">${ixSpecGrid(P.spec)}</div>`, { cls: 'ix-spec', pre: spBg })); } return; } // плашку SPECIAL убрали (владелец 29.11)
     if (id === IX_AUTH_BLOCK) { // раздел «Про игроки» на странице — «Авторские кейсы»
       tabs.push(['auth', 'Авторские']);
-      secs.push(ixSec('auth', 'Авторские кейсы', `<div id="authorCatalog" class="ix-grid"></div><div class="ix-grid">${P.auth.map((c, i) => ixTile(c, i, { risk: true })).join('')}</div>`,
+      secs.push(ixSec('auth', 'Авторские кейсы', `<div id="authorCatalog" class="ix-grid">${P.auth.map((c, i) => ixTile(c, i, { risk: true })).join('')}</div>`,
         { side: '<div class="au-shop-actions"><button class="ix-create" id="ixCreate" type="button">Создать свой кейс</button><a class="au-mine-link" href="#/my-cases">Мои кейсы</a><a class="au-mine-link" href="#/case-market">Биржа кейсов</a></div>' }));
       return;
     }
@@ -4698,7 +4701,11 @@ function mountCases() {
   });
   const cr = $('#ixCreate'), authorGrid = $('#authorCatalog');
   if (cr) cr.onclick = () => { location.hash = '#/author-editor'; };
-  if (authorGrid) authorUI().then(ui => ui.catalog(authorGrid)).then(() => { if (root.isConnected) apply(); });
+  if (authorGrid) authorUI().then(ui => ui.catalog(authorGrid)).then(() => {
+    if (!root.isConnected) return;
+    authorGrid.querySelectorAll('[data-author]').forEach(card => mountCases.io?.observe(card));
+    apply();
+  });
   // фильтры: поиск, цена, «По балансу»; пустые блоки и их вкладки прячутся
   const q = $('#caseQ'), sr = q.closest('.ix-search');
   const apply = () => {
