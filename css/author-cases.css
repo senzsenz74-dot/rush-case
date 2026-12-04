@@ -123,3 +123,47 @@ body:has(#authorPage)::before{inset:-4px;background:var(--mn-bg,url("../assets/b
   .au-metrics>div{flex-direction:row;align-items:center}.au-metrics dd{font-size:23px}
   .au-case-stats :is(th,td){padding:10px 4px;font-size:12px}.au-case-stats tbody th{width:34%}
 }
+
+.au-auto-price{display:flex;align-items:center;min-height:40px;margin-top:6px;color:#e4edf1;font-size:15px}
+.au-auto-price .prc{font-size:20px}.au-head-link{margin-left:auto}
+body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:var(--mn-bg,url("../assets/bg-main.webp")) center/cover no-repeat;filter:blur(2px)}
+#myCases .au-dashboard{background:rgb(18 25 31 / 80%)}
+.am-studio{display:block;height:auto;min-height:100dvh;background:rgb(15 21 25 / 70%)}
+.am-studio .au-studio-head{background:rgb(22 30 37 / 88%)}
+.am-layout{display:grid;grid-template-columns:clamp(210px,21vw,330px) minmax(0,1fr);gap:clamp(14px,2vw,32px);align-items:start;padding:clamp(15px,2.4vw,36px) var(--pad)}
+.am-list,.am-detail{min-width:0}
+.am-list{padding:18px 12px;border:1px solid var(--line);border-radius:4px;background:rgb(20 28 34 / 90%)}
+.am-list h2,.am-history h3,.am-confirm h3,.am-detail>h2{margin:0;color:#ebf1f3;font:500 22px/1.2 'Oswald',var(--ff)}
+.am-list h2{padding:0 6px}
+.am-list input{display:block;width:100%;margin:16px 0 10px;padding:10px 12px;border:1px solid #3a4850;border-radius:3px;background:#141d22;color:#e6edf0;font:inherit}
+.am-list nav{display:grid;gap:3px;max-height:70dvh;overflow:auto;scrollbar-width:thin}
+.am-list a{display:flex;align-items:center;gap:12px;padding:8px;color:#d7e1e6;border:1px solid transparent;border-radius:3px}
+.am-list a:is(:hover,[aria-current]){background:#26333b;border-color:#485a64}
+.am-list img{width:62px;height:47px;object-fit:contain}
+.am-list a span{min-width:0}.am-list strong,.am-list small{display:block}.am-list strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.am-list small{margin-top:4px;color:#c1dba0;font-variant-numeric:tabular-nums}.am-list p{padding:8px}
+.am-detail{display:grid;gap:14px}.am-list[hidden]+.am-detail{grid-column:1/-1}
+.am-hero,.am-history,.am-confirm,.am-info{border:1px solid var(--line);background:rgb(22 30 35 / 91%);border-radius:4px}
+.am-hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(210px,.85fr);overflow:hidden}
+.am-cover{display:grid;place-items:center;min-height:205px;background:radial-gradient(ellipse at 50% 65%,#35404770,transparent 70%),#151c2096;position:relative}
+.am-cover img{display:block;width:100%;height:clamp(188px,25vh,320px);object-fit:contain}
+.am-summary{align-self:center;min-width:0;padding:16px clamp(18px,2.8vw,40px);font-variant-numeric:tabular-nums}
+.am-summary h2{margin:0 0 14px;overflow-wrap:anywhere;font:500 clamp(23px,2.7vw,41px)/1.1 'Oswald',var(--ff)}
+.am-label,.am-opening,.am-ownership{color:#b4c3cb;font-size:13px}
+.am-price{display:block;font:500 clamp(26px,3vw,44px)/1.25 'Oswald',var(--ff)}
+.am-change{display:block;margin:3px 0 13px;font-size:13px;color:#bdc7ce}.am-change.is-up{color:#bed781}.am-change.is-down{color:#e6a698}
+.am-opening b{margin-left:6px;color:#e7eef1}.am-ownership,.am-summary .am-sell{margin-top:10px}
+.am-confirm,.am-history{padding:clamp(14px,2vw,28px)}.am-confirm p,.am-info p{max-width:76ch;color:#c9d5dc;font-size:14px;line-height:1.55}
+.am-history header,.am-history footer,.am-periods{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.am-history header{justify-content:space-between;margin-bottom:12px}.am-history header p{margin:4px 0 0;color:#a6b4bb;font-size:12px}
+.am-periods button{padding:5px 8px;cursor:pointer;background:transparent;color:#becbd3;border:1px solid transparent;border-radius:3px;font:600 12px var(--ff)}
+.am-periods{gap:2px}.am-chart{position:relative;min-width:0}
+.am-chart svg{width:100%;display:block;touch-action:pan-y}.am-chart text{font:11px var(--ff);fill:#acb9be;font-variant-numeric:tabular-nums}
+.am-gridline{stroke:#3a454b;fill:none;stroke-width:.7}.am-line{fill:none;stroke:#b9da63;stroke-width:2;stroke-linejoin:round}.am-bars{stroke:#51aaca}
+.am-cursor line{stroke:#c6d3db;stroke-dasharray:3 3}.am-cursor circle{fill:#b9da63;stroke:#fff;stroke-width:1.4}
+.am-chart output{position:absolute;top:3px;max-width:100%;pointer-events:none;background:#26353d;color:white;border:1px solid #52616a;border-radius:3px;padding:5px 8px;font-size:12px}
+.am-history footer{gap:6px 16px;padding-top:12px;border-top:1px solid var(--line);color:#bfccd3;font-size:12px}
+.am-history footer span{display:inline-flex;align-items:center;gap:6px}.am-history footer i{width:14px;height:3px;background:#b9da63}.am-history footer span:nth-child(2) i{height:8px;width:8px;background:#51aaca}
+.am-history footer b{margin-left:auto;color:#dde6ec}.am-info{padding:12px 16px}.am-info summary{font-size:13px;color:#c7d4da;cursor:pointer}.am-info p{margin:10px 0 0}
+@media(max-width:850px){.am-layout{grid-template-columns:minmax(0,1fr)}.am-list nav{display:flex;max-height:none;overflow:auto}.am-list a{flex:none;max-width:230px}.am-list{padding:12px}.am-list input{margin:10px 0 6px}.am-list h2{font-size:19px}}
+@media(max-width:540px){.am-hero{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.am-cover{min-height:160px}.am-cover img{height:150px}.am-summary{padding:14px 10px}.am-periods{margin-top:4px}.am-history footer b{margin-left:0}.am-layout{padding:12px;gap:10px}.am-studio .au-studio-head{gap:9px}.am-studio .au-head-link{font-size:12px}.am-studio .au-studio-head h1{font-size:19px}.am-info{margin-bottom:16px}}

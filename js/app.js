@@ -4627,7 +4627,7 @@ function pageCases() {
     if (id === IX_AUTH_BLOCK) { // раздел «Про игроки» на странице — «Авторские кейсы»
       tabs.push(['auth', 'Авторские']);
       secs.push(ixSec('auth', 'Авторские кейсы', `<div id="authorCatalog" class="ix-grid"></div><div class="ix-grid">${P.auth.map((c, i) => ixTile(c, i, { risk: true })).join('')}</div>`,
-        { side: '<div class="au-shop-actions"><button class="ix-create" id="ixCreate" type="button">Создать свой кейс</button><a class="au-mine-link" href="#/my-cases">Мои кейсы</a></div>' }));
+        { side: '<div class="au-shop-actions"><button class="ix-create" id="ixCreate" type="button">Создать свой кейс</button><a class="au-mine-link" href="#/my-cases">Мои кейсы</a><a class="au-mine-link" href="#/case-market">Биржа кейсов</a></div>' }));
       return;
     }
     const b = CASE_BLOCKS.find(x => x.id === id), L = b ? shopCases(b) : []; if (!L.length) return;
@@ -13049,7 +13049,12 @@ function mountMyCases() {
   const root = document.getElementById('myCases');
   authorUI().then(ui => { if (root.isConnected) ui.myCases(root); });
 }
+function mountCaseMarket(id) {
+  const root = document.getElementById('caseMarket');
+  authorUI().then(ui => { if (root.isConnected) ui.market(root,id); });
+}
 const ROUTES = {
+  'case-market': [() => '<div id="caseMarket"></div>', mountCaseMarket],
   'my-cases': [() => '<div id="myCases"></div>', mountMyCases],
   'author-editor': [() => '<div id="authorPage"></div>', mountAuthorEditor],
   '': [pageMain, mountMain], pickem: [pagePickem, mountPickem], krot: [pageKrot, mountKrot], invite: [pageInvite, mountInvite], cases: [pageCases, mountCases], top: [pageTop, mountTop], case: [pageCase, mountCase], upgrade: [pageUpgrade, mountUpgrade], build: [pageBuild, mountBuild], crash: [pageCrash, mountCrash], contracts: [pageContracts, mountContracts],
@@ -13075,7 +13080,7 @@ function route() {
   const lost = gate !== 'open' || !Object.prototype.hasOwnProperty.call(ROUTES, key0);
   const key = lost ? '404' : key0;
   const [page, mount] = !lost ? ROUTES[key] : gate === 'wait' ? [pageDoorWait, null] : [page404, null];
-  document.body.classList.toggle('pg-author-editor', key === 'author-editor' || key === 'my-cases');
+  document.body.classList.toggle('pg-author-editor', key === 'author-editor' || key === 'my-cases' || key === 'case-market');
   const app = $('#app');
   app.innerHTML = page(parts[1]);
   app.classList.remove('page-in'); void app.offsetWidth; app.classList.add('page-in');
@@ -13110,7 +13115,7 @@ function route() {
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));
   closeMenu();
   const c = key === 'case' && caseById(parts[1]);
-  document.title = c ? `Кейс «${c.name}» — RUSH CASE` : ({ 'my-cases': 'Мои кейсы', 'author-editor': 'Создать свой кейс', pickem: 'Пикем PGL Major Singapore 2026', krot: 'Русская рулетка', rrtop: 'Рейтинг «Русской рулетки»', invite: 'Пригласить друзей', cases: 'Все кейсы', top: 'Топ игроков', upgrade: 'Апгрейд', build: 'Собери сам', crash: 'Краш C4', contracts: 'Контракты', bonus: 'Бонусы', profile: 'Профиль', faq: 'FAQ', terms: 'Соглашение', privacy: 'Конфиденциальность', payment: 'Оплата и возврат', cookies: 'Политика cookie', '404': 'Страница не найдена', admin: 'Админ-панель', tournaments: 'Турниры', tournament: 'Турнир', join: 'Приглашение в команду', u: 'Игрок' }[key] || 'Открытие кейсов CS2') + ' — RUSH CASE';
+  document.title = c ? `Кейс «${c.name}» — RUSH CASE` : ({ 'case-market': 'Биржа кейсов', 'my-cases': 'Мои кейсы', 'author-editor': 'Создать свой кейс', pickem: 'Пикем PGL Major Singapore 2026', krot: 'Русская рулетка', rrtop: 'Рейтинг «Русской рулетки»', invite: 'Пригласить друзей', cases: 'Все кейсы', top: 'Топ игроков', upgrade: 'Апгрейд', build: 'Собери сам', crash: 'Краш C4', contracts: 'Контракты', bonus: 'Бонусы', profile: 'Профиль', faq: 'FAQ', terms: 'Соглашение', privacy: 'Конфиденциальность', payment: 'Оплата и возврат', cookies: 'Политика cookie', '404': 'Страница не найдена', admin: 'Админ-панель', tournaments: 'Турниры', tournament: 'Турнир', join: 'Приглашение в команду', u: 'Игрок' }[key] || 'Открытие кейсов CS2') + ' — RUSH CASE';
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo({ top: 0, behavior: 'instant' }); });
 

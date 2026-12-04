@@ -2,7 +2,7 @@
 const {PGlite}=require('@electric-sql/pglite');
 const fs=require('node:fs');
 const assert=require('node:assert/strict');
-async function test(){
+async function createDb(){
   const db=new PGlite(), server=fs.readFileSync('supabase/server.sql','utf8');
   await db.exec(`
     create role anon; create role authenticated; create schema auth;
@@ -16,10 +16,14 @@ async function test(){
   `);
   await db.exec(server.slice(server.indexOf('create or replace function public._price'),server.indexOf('-- ---------- кейсы')));
   await db.exec(fs.readFileSync('supabase/author_cases.sql','utf8'));
+  return db;
+}
+async function test(){
+  const db=await createDb();
   const scalar=async(s,p=[])=>(await db.query(s,p)).rows.map(Object.values)[0]?.[0];
   const id=()=>crypto.randomUUID(), owner=id(),buyer=id(),a=id(),req=id();
   await db.query("insert into profiles(id,data) values($1,'{\"balance\":1500}'),($2,'{\"balance\":500}')",[owner,buyer]);
-  await db.exec("insert into catalog values ('low',10,'skin'),('high',1000,'knife');");
+  await db.exec("insert into catalog values ('low',50,'skin'),('high',500,'knife');");
   const uid=u=>scalar("select set_config('test.uid',$1,false)",[u]);
   const bal=u=>scalar("select (data->>'balance')::float from profiles where id=$1",[u]);
   await uid(owner);
@@ -27,17 +31,19 @@ async function test(){
   async function savePhoto(sticker){
     const caseId=id();
     const styling={color:'#112233',stickers:[sticker],preview:''};
-    await scalar("select author_save($1,0,'Фото',100,$2,array['low'])",[caseId,styling]);
+    await scalar("select author_save($1,0,'Фото',66,$2,array['low'])",[caseId,styling]);
     return (await scalar("select author_list('mine',$1)",[caseId])).design.stickers[0];
   }
   assert.equal((await savePhoto(photo)).scale,undefined);
   assert.equal((await savePhoto({...photo,scale:2.5})).scale,2.5);
   await assert.rejects(savePhoto({...photo,scale:3.1}),/фотографии/);
   const design=JSON.stringify({color:'#112233',stickers:[],preview:''});
-  const save=(rev,names)=>scalar("select author_save($1,$2,'Тест',100,$3,$4)",[a,rev,design,names]);
-  assert.equal(await save(0,['high']),1);
+  const save=(rev,names)=>scalar("select author_save($1,$2,'Тест',author_price($4),$3,$4)",[a,rev,design,names]);
+  assert.equal(+await scalar("select author_price(array['low','high'])"),120);
+  await assert.rejects(scalar("select author_save($1,0,'Тест',1,$2,array['low'])",[a,design]),/цена/);
+  assert.equal(await save(0,[]),1);
   const submit=rev=>scalar('select author_submit($1,$2)',[a,rev]);
-  await assert.rejects(submit(1),/дешёвый/);assert.equal(await bal(owner),1500);
+  await assert.rejects(submit(1),/название|предмет/);assert.equal(await bal(owner),1500);
   assert.equal(await save(1,['low','high']),2);await submit(2);await assert.rejects(submit(2));assert.equal(await bal(owner),1000);
   const review=(rev,yes)=>scalar("select author_review($1,$2,$3,'Правка')",[a,rev,yes]);
   await assert.rejects(review(3,true),/прав/);
@@ -46,33 +52,74 @@ async function test(){
   await db.exec("set test.mod='off'"); await uid(buyer);
   const row=await scalar("select author_list('public')");assert.equal(row.title,'Тест');assert.equal(row.odds,undefined);
   assert.equal(await scalar("select author_list('mine')"),undefined);
-  const open=(token)=>scalar("select author_open($1,$2)",[a,token]);
-  const first=await open(req);assert.equal((await open(req)).item,first.item);assert.equal(await bal(buyer),400);
-  assert.equal(+await scalar('select bal from ref_users where uid=$1',[owner]),5);
-  await uid(owner);await open(id());assert.equal(+await scalar('select bal from ref_users where uid=$1',[owner]),5);
-  const odds=await scalar("select _author_odds(array['low','high'],100)");
-  const ev=odds.reduce((s,x)=>s+x.price*x.w,0)/odds.reduce((s,x)=>s+x.w,0);assert.ok(ev<=76&&ev>75.99);
-  await db.exec("update catalog set p=900 where n='low'");await assert.rejects(open(id()),/недоступно/);
-  assert.equal(await bal(owner),900);
+  const open=(token,price=120)=>scalar("select author_open($1,$2,$3)",[a,token,price]);
+  const first=await open(req);assert.equal((await open(req)).item,first.item);assert.equal(await bal(buyer),380);
+  assert.equal(+await scalar('select bal from ref_users where uid=$1',[owner]),6);
+  await uid(owner);await open(id());assert.equal(+await scalar('select bal from ref_users where uid=$1',[owner]),6);
+  const odds=await scalar("select _author_weights(array['low','high'])");
+  const ev=odds.reduce((s,x)=>s+x.price*x.w,0)/odds.reduce((s,x)=>s+x.w,0);assert.ok(ev<=120*.76);assert.equal(odds.find(x=>x.name==='low').w/odds.find(x=>x.name==='high').w,10);
+  await db.exec("update catalog set p=900 where n='low'");await assert.rejects(open(id()),/цена открытия/);
+  assert.equal(await bal(owner),880);
   // Upgrade a legacy opening ledger, then run the same migration again.
   await db.exec('alter table author_openings drop column paid');
   const migration=fs.readFileSync('supabase/author_cases.sql','utf8');
   await db.exec(migration);await db.exec(migration);
-  await db.query('update author_cases set price=125 where id=$1',[a]);
+  await db.exec("update catalog set p=52.3 where n='low'");
+  assert.equal((await scalar("select author_list('public',$1)",[a])).price,125);
   const stats=()=>scalar('select author_my_stats()');
   let totals=await stats();
-  assert.deepEqual([totals.opens,totals.spent,totals.earned],[2,200,5]);
+  assert.deepEqual([totals.opens,totals.spent,totals.earned],[2,240,6]);
   const published=totals.cases.find(c=>c.id===a);
-  assert.deepEqual([published.opens,published.spent,published.earned],[2,200,5]);
+  assert.deepEqual([published.opens,published.spent,published.earned],[2,240,6]);
   assert.ok(totals.cases.filter(c=>c.status==='draft').every(c=>!c.opens&&!c.spent&&!c.earned));
   await uid(buyer);
   assert.deepEqual(await stats(),{cases:[],opens:0,spent:0,earned:0});
-  await db.exec("update catalog set p=10 where n='low'");
-  await open(id());await uid(owner);
+  await assert.rejects(open(id()),/цена открытия/);
+  await open(id(),125);await uid(owner);
   totals=await stats();
-  assert.deepEqual([totals.opens,totals.spent,totals.earned],[3,325,11.25]);
-  await db.exec('set role anon');await assert.rejects(stats(),/permission/);await assert.rejects(db.exec('select * from author_cases'),/permission/);
-  await assert.rejects(db.exec("select _author_odds(array['low'],100)"),/permission/);
-  await db.close();console.log('PASS drafts, fee, refunds, moderation permissions, publication, retries, wallet, own opens, EV, repricing, private odds');
+  assert.deepEqual([totals.opens,totals.spent,totals.earned],[3,365,12.25]);
+  const quote=async(day)=>+await scalar("select _author_quote('2026-01-01', '2026-01-01'::timestamptz+$1*interval '1 day',0,0,0)",[day]);
+  assert.deepEqual(await Promise.all([0,15,30,45].map(quote)),[500,250,0,0]);
+  const chart=(key=a,period='30d')=>scalar('select author_market_chart($1,$2)',[key,period]);
+  const current=async()=>+(await chart()).points.at(-1).value;
+  const sell=amount=>scalar('select author_sell($1,$2)',[a,amount]);
+  await db.query("update author_cases set market_since=now()-interval '32 days' where id=$1",[a]);
+  assert.equal(await current(),12.25); // buyer's 120 and 125; author's opening is excluded.
+  const competitor=id();
+  await db.query("insert into author_cases(id,owner_id,title,price,design,names,status,market_since) values($1,$2,'Сосед',66,$3,array['low'],'published',now()-interval '40 days')",[competitor,buyer,design]);
+  const trade=(who,key,age,paid)=>db.query("insert into author_openings(buyer,request_id,case_id,item,fee,paid,opened_at) values($1,$2,$3,'low',0,$4,statement_timestamp()-$5::interval)",[who,id(),key,paid,age]);
+  await trade(owner,competitor,'1 day',66);assert.equal(await current(),8.17);
+  await trade(buyer,competitor,'1 day',66);assert.equal(await current(),8.17);
+  await trade(buyer,a,'31 days',1000);assert.equal(await current(),8.17);
+  let history=await chart(a,'all');
+  assert.equal(history.points[0].value,500);assert.equal(history.points.reduce((n,p)=>n+p.volume,0),3);
+  assert.equal((await chart(a,'7d')).points.reduce((n,p)=>n+p.volume,0),2);
+  assert.equal(+(await scalar("select v->>'value' from author_market_list() v where v->>'id'=$1",[a])),await current());
+  await assert.rejects(chart(competitor,'invalid'),/период/);
+  await uid(buyer);await assert.rejects(sell(8.17),/недоступен/);
+  await uid(owner);const before=await bal(owner);await assert.rejects(sell(500),/изменилась/);
+  const sale=await sell(await current());assert.equal(sale.amount,8.17);assert.equal(await bal(owner),before+8.17);
+  await assert.rejects(sell(8.17),/недоступен/);assert.equal(await bal(owner),before+8.17);
+  const frozen=await stats();await uid(buyer);const after=await open(id(),125);assert.ok(after.item);
+  await uid(owner);assert.deepEqual(await stats(),frozen);
+  assert.equal(+await scalar("select bal from ref_users where uid=$1",[owner]),12.25);
+  assert.equal((await chart()).sale_price,8.17);assert.ok((await scalar("select author_list('public',$1)",[a])).id);
+  const legacy=id();
+  await db.query("insert into author_cases(id,owner_id,title,price,design,names,status,updated_at) values($1,$2,'Старый кейс',5,$3,array['low'],'published',now()-interval '15 days')",[legacy,owner,design]);
+  await db.exec(migration);
+  const legacyChart=await chart(legacy,'all');
+  assert.equal(legacyChart.points.at(-1).value,250);
+  assert.ok(new Date(legacyChart.points.at(-1).at)-new Date(legacyChart.points[0].at)<10000);
+  await db.query("insert into author_cases(id,owner_id,title,price,design,names,status,market_since) select gen_random_uuid(),$1,'Коллекция '||i,66,$2,array['low'],'published',now() from generate_series(1,28) i",[owner,design]);
+  await uid('');await db.exec('set role anon');
+  assert.equal((await chart()).mine,false);
+  const listed=async offset=>(await db.query("select v->>'id' id from author_market_list('Коллекция',$1) v",[offset])).rows.map(r=>r.id);
+  const page=await listed(0),remaining=await listed(24);
+  assert.equal(page.length,25);assert.equal(remaining.length,4);assert.equal(new Set([...page,...remaining]).size,28);
+  await assert.rejects(stats(),/permission/);await assert.rejects(db.exec('select * from author_cases'),/permission/);
+  await assert.rejects(db.exec("select _author_weights(array['low'])"),/permission/);
+  await assert.rejects(sell(1),/permission/);
+  await db.close();console.log('PASS automatic price, EV, moderation and refunds, migration, rolling quotes, charts, own openings, sale, balances, permissions');
 }
-test().catch(err=>{console.error(err);process.exitCode=1;});
+module.exports={createDb};
+if(require.main===module)test().catch(err=>{console.error(err);process.exitCode=1;});

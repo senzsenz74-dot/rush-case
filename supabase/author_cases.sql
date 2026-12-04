@@ -31,12 +31,61 @@ alter table public.author_cases enable row level security;
 alter table public.author_openings enable row level security;
 revoke all on public.author_cases,public.author_openings from public,anon,authenticated;
 
+alter table public.author_cases add column if not exists market_since timestamptz;
+alter table public.author_cases add column if not exists history_since timestamptz;
+alter table public.author_cases add column if not exists sold_at timestamptz;
+alter table public.author_cases add column if not exists sale_price numeric;
+-- Legacy openings have no reliable event time; keep them in lifetime statistics.
+alter table public.author_openings add column if not exists opened_at timestamptz;
+alter table public.author_openings alter column opened_at set default clock_timestamp();
+create index if not exists author_openings_time on public.author_openings(opened_at,case_id);
+
+create or replace function public._author_weights(names text[]) returns jsonb
+language plpgsql stable set search_path='' as $$
+declare weights jsonb;
+begin
+  select jsonb_agg(jsonb_build_object('name',n,'price',p,'w',div(1000000000000,p)) order by n)
+  into weights from public.catalog where n=any(names) and p between .01 and 1000000000000 and c not in ('cash','pass','gift');
+  if weights is null or jsonb_array_length(weights)<>cardinality(names) or cardinality(names)>100 then
+    raise exception 'Проверьте выбранные предметы';
+  end if;
+  return weights;
+end $$;
+
+create or replace function public._author_price(weights jsonb) returns numeric
+language sql immutable set search_path='' as $$
+  with sums as (
+    select sum((x->>'price')::numeric*(x->>'w')::numeric) cost,.76*sum((x->>'w')::numeric) budget
+    from jsonb_array_elements(weights) x
+  ) select div(cost,budget)+sign(mod(cost,budget)) from sums
+$$;
+create or replace function public.author_price(p_names text[]) returns numeric
+language sql stable security definer set search_path='' as $$
+  select case when cardinality(p_names)=0 then 0 else public._author_price(public._author_weights(p_names)) end
+$$;
+revoke all on function public._author_price(jsonb),public._author_weights(text[]),public.author_price(text[]) from public,anon,authenticated;
+grant execute on function public.author_price(text[]) to anon,authenticated;
+
+-- A delisted drop can temporarily make an entire case unavailable. Other listings still load.
+create or replace function public._author_live_price(names text[]) returns numeric
+language plpgsql stable set search_path='' as $$
+begin
+  return public._author_price(public._author_weights(names));
+exception when raise_exception then return null;
+end $$;
+revoke all on function public._author_live_price(text[]) from public,anon,authenticated;
+
+-- Before the exchange, approval was the last update to a published case.
+-- Its age is known, but dated exchange history starts with this migration.
+update public.author_cases set market_since=least(updated_at,statement_timestamp()),history_since=statement_timestamp(),
+  price=coalesce(public._author_live_price(names),price) where status='published' and market_since is null;
+
 create or replace function public.author_save(p_id uuid,p_revision int,p_title text,p_price numeric,p_design jsonb,p_names text[])
 returns int language plpgsql security definer set search_path = '' as $$
 declare rev int; sticker jsonb;
 begin
   if auth.uid() is null then raise exception 'not authenticated'; end if;
-  if p_id is null or p_title is null or length(p_title)>60 or p_price is null or p_price not between 0 and 100000000 or round(p_price,2)<>p_price
+  if p_id is null or p_title is null or length(p_title)>60
     or p_names is null or cardinality(p_names)>100 or exists(select from unnest(p_names) n where n is null or length(n)>240)
     or p_design is null or jsonb_typeof(p_design)<>'object' or octet_length(p_design::text)>1050000
     or coalesce(p_design->>'color','') !~ '^#[0-9a-fA-F]{6}$' or jsonb_typeof(p_design->'stickers') is distinct from 'array'
@@ -49,6 +98,9 @@ begin
       or coalesce((sticker->>'u')::numeric,-1) not between 0 and 1 or coalesce((sticker->>'v')::numeric,-1) not between 0 and 1
       then raise exception 'Проверьте расположение фотографии'; end if;
   end loop;
+  if p_price is distinct from public.author_price(p_names) then
+    raise exception 'Изменилась цена открытия. Обновите расчёт';
+  end if;
   if p_revision=0 then
     insert into public.author_cases(id,owner_id,title,price,design,names) values(p_id,auth.uid(),trim(p_title),p_price,p_design,p_names)
     on conflict do nothing returning revision into rev;
@@ -60,31 +112,15 @@ begin
   return rev;
 end $$;
 
--- Equal probability if affordable. Otherwise mix uniform draws with the cheapest
--- tier. Integer tickets rounded down on the uniform component keep EV within budget.
-create or replace function public._author_odds(names text[],price numeric) returns jsonb
-language plpgsql stable set search_path='' as $$
-declare lo numeric; price_sum numeric; cnt int; cheapest int; base numeric; tickets constant numeric:=1000000000000;
-begin
-  select count(*),min(c.p),sum(c.p) into cnt,lo,price_sum from public.catalog c
-    where c.n=any(names) and c.p>0 and c.c not in ('cash','pass','gift');
-  if cnt=0 or cnt<>cardinality(names) then raise exception 'Проверьте выбранные предметы'; end if;
-  select count(*) into cheapest from public.catalog c where c.n=any(names) and c.p=lo;
-  if lo>price*.76 or (lo=price*.76 and cheapest<cnt) then raise exception 'Добавьте более дешёвый предмет или повысьте цену открытия'; end if;
-  base:=case when price_sum<=cnt*price*.76 then tickets else div(tickets*cnt*(price*.76-lo),price_sum-cnt*lo) end;
-  if base<1 then raise exception 'Добавьте более дешёвый предмет или повысьте цену открытия'; end if;
-  return (select jsonb_agg(jsonb_build_object('name',c.n,'price',c.p,'w',base*cheapest+
-    case when c.p=lo then (tickets-base)*cnt else 0 end) order by c.n) from public.catalog c where c.n=any(names));
-end $$;
-
 create or replace function public.author_submit(p_id uuid,p_revision int) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare a public.author_cases; d jsonb; odds jsonb;
 begin
   select * into strict a from public.author_cases where id=p_id and owner_id=auth.uid() for update;
   if a.status<>'draft' or a.revision is distinct from p_revision then raise exception 'Кейс уже отправлен или изменён'; end if;
-  if a.price<=0 or a.title='' then raise exception 'Укажите название и цену'; end if;
-  odds:=public._author_odds(a.names,a.price);
+  if a.price<=0 or a.title='' then raise exception 'Укажите название и выберите предметы'; end if;
+  odds:=public._author_weights(a.names);
+  if public._author_price(odds)<>a.price then raise exception 'Цены обновились. Сохраните черновик ещё раз'; end if;
   d:=public._me();
   if (d->>'balance')::numeric<500 then raise exception 'not enough balance'; end if;
   d:=public._bal(d,-500); perform public._save(d);
@@ -100,18 +136,19 @@ begin
   select * into strict a from public.author_cases where id=p_id for update;
   if a.status<>'pending' or a.revision is distinct from p_revision or p_approve is null then raise exception 'Заявка уже изменилась'; end if;
   if p_approve then
-    if public._author_odds(a.names,a.price)<>a.reviewed_odds then raise exception 'Цены изменились. Верните кейс автору на проверку'; end if;
+    if public._author_weights(a.names)<>a.reviewed_odds or public.author_price(a.names)<>a.price then raise exception 'Цены изменились. Верните кейс автору на проверку'; end if;
   else
     update public.profiles set data=public._bal(public._norm(data),500),updated_at=now() where id=a.owner_id;
   end if;
-  update public.author_cases set status=case when p_approve then 'published' else 'draft' end,
+  update public.author_cases set market_since=case when p_approve then clock_timestamp() end,
+    status=case when p_approve then 'published' else 'draft' end,
     reason=case when p_approve then '' else left(coalesce(p_reason,''),300) end, revision=revision+1,updated_at=now() where id=p_id;
   return true;
 end $$;
 
 create or replace function public.author_list(p_scope text,p_id uuid default null) returns setof jsonb
 language sql stable security definer set search_path='' as $$
-  select jsonb_build_object('id',id,'title',title,'price',price,'names',names,'status',status,'revision',revision,
+  select jsonb_build_object('id',id,'title',title,'price',case when status='published' then public._author_live_price(names) else price end,'names',names,'status',status,'revision',revision,
     'design',case when p_id is null then jsonb_build_object('preview',design->'preview') else design end,
     'reason',case when owner_id=auth.uid() then reason else '' end)
     || case when p_scope='review' then jsonb_build_object('odds',reviewed_odds) else '{}'::jsonb end
@@ -120,7 +157,8 @@ language sql stable security definer set search_path='' as $$
      (p_scope='review' and status='pending' and public.has_perm('shop'))) order by updated_at desc
 $$;
 
-create or replace function public.author_open(p_id uuid,p_request uuid) returns jsonb
+drop function if exists public.author_open(uuid,uuid);
+create or replace function public.author_open(p_id uuid,p_request uuid,p_expected_price numeric default null) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare a public.author_cases; d jsonb; prev public.author_openings; odds jsonb; draw numeric; total numeric; entropy text; space constant numeric:=1152921504606846976; part jsonb; item text; fee numeric:=0;
 begin
@@ -130,15 +168,19 @@ begin
     if prev.case_id<>p_id then raise exception 'Неверный номер открытия'; end if;
     return jsonb_build_object('data',d,'item',prev.item);
   end if;
-  select * into strict a from public.author_cases where id=p_id and status='published';
-  if (d->>'balance')::numeric<a.price then raise exception 'not enough balance'; end if;
+  select * into strict a from public.author_cases where id=p_id and status='published' for share;
   -- Lock current prices through issuance, including any concurrent catalog refresh.
   perform 1 from public.catalog where n=any(a.names) order by n for share;
   begin
-    odds:=public._author_odds(a.names,a.price);
+    odds:=public._author_weights(a.names);
   exception when raise_exception then
     raise exception 'Открытие временно недоступно после обновления цен';
   end;
+  if public._author_price(odds) is distinct from coalesce(p_expected_price,a.price) then
+    raise exception 'Изменилась цена открытия. Подтвердите новую цену';
+  end if;
+  a.price:=public._author_price(odds);
+  if (d->>'balance')::numeric<a.price then raise exception 'not enough balance'; end if;
   select sum((x->>'w')::numeric) into total from jsonb_array_elements(odds) x;
   -- Sample 60 random UUID bits outside the version and variant fields.
   -- Reject the incomplete interval so every ticket has exactly the same chance.
@@ -154,7 +196,7 @@ begin
   d:=public._give(public._bal(d,-a.price),item,'author-'||a.id);
   d:=public._stat(public._stat(d,'opened',1),'spent',a.price);
   perform public._save(d);
-  if auth.uid()<>a.owner_id then
+  if a.sold_at is null and auth.uid()<>a.owner_id then
     fee:=round(a.price*.05,2);
     insert into public.ref_users(uid,bal,earned) values(a.owner_id,fee,fee) on conflict(uid) do update
       set bal=public.ref_users.bal+excluded.bal,earned=public.ref_users.earned+excluded.earned,updated_at=now();
@@ -167,9 +209,9 @@ end $$;
 create or replace function public.author_my_stats() returns jsonb
 language sql stable security definer set search_path='' as $$
   with mine as (
-    select a.id,a.title,a.status,a.updated_at,count(o.case_id) as opens,
+    select a.id,a.title,a.status,a.sold_at,a.sale_price,a.updated_at,count(o.case_id) as opens,
            coalesce(sum(o.paid),0) as spent,coalesce(sum(o.fee),0) as earned
-    from public.author_cases a left join public.author_openings o on o.case_id=a.id
+    from public.author_cases a left join public.author_openings o on o.case_id=a.id and (a.sold_at is null or o.opened_at is null or o.opened_at<=a.sold_at)
     where a.owner_id=auth.uid()
     group by a.id
   )
@@ -180,7 +222,105 @@ language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function public.author_my_stats() from public,anon,authenticated;
 grant execute on function public.author_my_stats() to authenticated;
-revoke all on function public._author_odds(text[],numeric), public.author_save(uuid,int,text,numeric,jsonb,text[]),public.author_submit(uuid,int),public.author_review(uuid,int,boolean,text),public.author_open(uuid,uuid),public.author_list(text,uuid) from public,anon,authenticated;
+drop function if exists public._author_odds(text[],numeric);
+revoke all on function public.author_save(uuid,int,text,numeric,jsonb,text[]),public.author_submit(uuid,int),public.author_review(uuid,int,boolean,text),public.author_open(uuid,uuid,numeric),public.author_list(text,uuid) from public,anon,authenticated;
 grant execute on function public.author_list(text,uuid) to anon,authenticated;
-grant execute on function public.author_save(uuid,int,text,numeric,jsonb,text[]),public.author_submit(uuid,int),public.author_review(uuid,int,boolean,text),public.author_open(uuid,uuid) to authenticated;
+grant execute on function public.author_save(uuid,int,text,numeric,jsonb,text[]),public.author_submit(uuid,int),public.author_review(uuid,int,boolean,text),public.author_open(uuid,uuid,numeric) to authenticated;
+-- Current and historical quotes use the same pricing function. Windows are (t - 30 days, t].
+create or replace function public._author_quote(listed timestamptz, tick timestamptz, turnover numeric, openings numeric, market_total numeric)
+returns numeric language sql immutable set search_path='' as $$
+  select round(500*greatest(0,least(1,1-extract(epoch from (tick-listed))/2592000))
+    + coalesce(.05*turnover*openings/nullif(market_total,0),0),2)
+$$;
+
+create or replace function public._author_market_quotes(tick timestamptz)
+returns table(case_id uuid, value numeric) language sql stable set search_path='' as $$
+  with activity as (
+    select o.case_id,count(*) qty,sum(o.paid) turnover
+    from public.author_openings o join public.author_cases a on a.id=o.case_id
+    where a.status='published' and o.buyer<>a.owner_id and o.opened_at>=a.market_since
+      and o.opened_at>tick-interval '720 hours' and o.opened_at<=tick
+    group by o.case_id
+  ), market as (select sum(qty) total from activity)
+  select a.id,public._author_quote(a.market_since,tick,coalesce(v.turnover,0),coalesce(v.qty,0),market.total)
+  from public.author_cases a cross join market left join activity v on v.case_id=a.id
+  where a.status='published' and a.market_since<=tick
+$$;
+
+drop function if exists public.author_market_list();
+create or replace function public.author_market_list(p_search text default '',p_offset integer default 0) returns setof jsonb
+language sql stable security definer set search_path='' as $$
+  select jsonb_build_object('id',a.id,'title',a.title,'value',q.value,
+    'design',jsonb_build_object('preview',a.design->'preview'),'sold_at',a.sold_at)
+  from public._author_market_quotes(statement_timestamp()) q join public.author_cases a on a.id=q.case_id
+  where strpos(lower(a.title),lower(left(trim(coalesce(p_search,'')),60)))>0
+  order by a.market_since desc,a.id
+  limit 25 offset greatest(0,p_offset)
+$$;
+
+create or replace function public.author_market_chart(p_id uuid,p_period text) returns jsonb
+language plpgsql stable security definer set search_path='' as $$
+declare a public.author_cases; hi timestamptz:=statement_timestamp(); lo timestamptz; span interval;
+  bins int; points jsonb; duration_us numeric;
+begin
+  select * into a from public.author_cases where id=p_id and status='published' and market_since<=hi;
+  if not found then raise exception 'Кейс ещё не торгуется на бирже'; end if;
+  span:=case p_period when '7d' then interval '168 hours' when '30d' then interval '720 hours'
+    when '90d' then interval '2160 hours' when '180d' then interval '4320 hours'
+    when '1y' then interval '8760 hours' when 'all' then hi-a.market_since end;
+  if span is null then raise exception 'Неизвестный период'; end if;
+  lo:=greatest(a.market_since,a.history_since,hi-span);
+  duration_us:=extract(epoch from (hi-lo))*1000000;
+  bins:=least(120,greatest(1,ceil(extract(epoch from (hi-lo))/3600)));
+  -- Each trade enters and exits the rolling window exactly once. Aggregate these
+  -- changes before the running sums so a long chart needs only one ledger scan.
+  with ticks as (
+    select i,case when i=bins then hi else lo+interval '1 microsecond'*div(duration_us*i,bins)::float8 end at
+    from generate_series(0,bins) i
+  ), trades as (
+    select o.opened_at,o.case_id=p_id target,o.paid
+    from public.author_openings o join public.author_cases c on c.id=o.case_id
+    where c.status='published' and o.buyer<>c.owner_id and o.opened_at>=c.market_since
+      and o.opened_at>lo-interval '720 hours' and o.opened_at<=hi
+  ), changes as (
+    select t.target,t.paid,e.sign,e.when_at,t.opened_at from trades t
+    cross join lateral (values(t.opened_at,1),(t.opened_at+interval '720 hours',-1)) e(when_at,sign)
+    where e.when_at<=hi
+  ), buckets as (
+    select case when c.when_at<=lo then 0 else ceil(extract(epoch from (c.when_at-lo))*1000000*bins/nullif(duration_us,0))::int end i,
+      sum(sign) market,sum(case when target then sign else 0 end) qty,
+      sum(case when target then sign*paid else 0 end) turnover,
+      count(*) filter(where target and sign=1 and opened_at>=lo) volume
+    from changes c group by 1
+  ), series as (
+    select t.i,t.at,coalesce(b.volume,0) volume,
+      public._author_quote(a.market_since,t.at,sum(coalesce(b.turnover,0)) over w,
+        sum(coalesce(b.qty,0)) over w,sum(coalesce(b.market,0)) over w) value
+    from ticks t left join buckets b using(i) window w as (order by t.i)
+  )
+  select jsonb_agg(jsonb_build_object('at',at,'value',value,'volume',volume) order by i) into points from series;
+  return jsonb_build_object('id',a.id,'title',a.title,'price',public._author_live_price(a.names),'design',jsonb_build_object('preview',a.design->'preview'),
+    'mine',coalesce(auth.uid()=a.owner_id,false),'sold_at',a.sold_at,'sale_price',a.sale_price,'points',points);
+end $$;
+
+create or replace function public.author_sell(p_id uuid,p_expected numeric) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare a public.author_cases; d jsonb; amount numeric; sale_time timestamptz;
+begin
+  d:=public._me();
+  select * into a from public.author_cases where id=p_id and owner_id=auth.uid() and status='published' for update;
+  if not found or a.sold_at is not null then raise exception 'Кейс недоступен для продажи'; end if;
+  sale_time:=clock_timestamp();
+  select q.value into amount from public._author_market_quotes(sale_time) q where q.case_id=p_id;
+  if amount is null or amount<=0 or amount is distinct from p_expected then
+    raise exception 'Цена выкупа изменилась. Проверьте сумму ещё раз';
+  end if;
+  update public.author_cases set sold_at=sale_time,sale_price=amount,updated_at=sale_time where id=p_id;
+  d:=public._bal(d,amount); perform public._save(d);
+  return jsonb_build_object('data',d,'amount',amount);
+end $$;
+revoke all on function public._author_quote(timestamptz,timestamptz,numeric,numeric,numeric), public._author_market_quotes(timestamptz),
+  public.author_market_list(text,integer),public.author_market_chart(uuid,text),public.author_sell(uuid,numeric) from public,anon,authenticated;
+grant execute on function public.author_market_list(text,integer),public.author_market_chart(uuid,text) to anon,authenticated;
+grant execute on function public.author_sell(uuid,numeric) to authenticated;
 commit;

@@ -12,6 +12,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
   const report=e=>toast(esc(e.message),'err');
   const list=(scope,id=null)=>rpc('author_list',{p_scope:scope,p_id:id});
   const preview=a=>/^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(a.design.preview||'')?a.design.preview:'assets/case-build-s.webp';
+  const openingPrice=price=>price==null?'Открытие недоступно':prc(price);
   const btn=(text,key,green=false)=>`<button type="button" class="au-btn ${green?'pf2-dep':''}" data-action="${key}">${text}</button>`;
   const itemCard=(name,action,active=false)=>{
     const s=skins[name];
@@ -38,9 +39,9 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       <a href="#/cases" class="au-back">‹ Кейсы</a><h1>Создать свой кейс</h1>
       <details class="au-rules"><summary>Правила</summary><div>
         <h3>Правила размещения</h3>
-        <p>Размещение стоит 500 ₽. После оплаты модератор проверит название, оформление и шансы. Одобренный кейс появится в разделе «Авторские кейсы».</p>
+        <p>Размещение стоит 500 ₽. После оплаты модератор проверит название, оформление и шансы. Цена открытия рассчитывается по выбранному дропу. Одобренный кейс появится в авторских кейсах и на бирже.</p>
         <p>При отказе 500 ₽ вернутся на ваш баланс. Кейс останется в черновиках для редактирования.</p>
-        <p>За каждое оплаченное открытие другим игроком вы получаете 5% в реферальный кошелёк.</p>
+        <p>За каждое оплаченное открытие другим игроком вы получаете 5% в реферальный кошелёк до продажи кейса сайту.</p>
       </div></details></header>
       <div class="au-editor"><section class="au-design" aria-label="Оформление кейса">
         ${stage('3D-модель кейса','<p data-note>Загружаем модель…</p>')}
@@ -50,7 +51,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
           <div class="au-controls" data-stickers></div>
           <label class="au-photo-size" hidden>Размер фото<input type="range" min="25" max="300" step="5" value="100" data-scale><output>100%</output></label>
           <div class="au-fields"><label>Название кейса<input data-title maxlength="60" placeholder="Введите название" value="${esc(a.title)}"></label>
-          <label>Цена открытия<div class="au-rubles"><input data-price type="number" min="0.01" step=".01" placeholder="0" value="${a.price||''}"><span>₽</span></div></label></div>
+          <label>Цена открытия<output class="au-auto-price" data-price aria-live="polite"></output></label></div>
           <div class="au-controls" data-mine></div>
         </div></section>
         <section class="au-catalog" aria-label="Дроп кейса">
@@ -61,6 +62,22 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       <footer class="au-checkout">${btn('Сохранить черновик','save')}<div class="au-total"><span>Размещение</span><strong>500 ₽</strong></div>${btn('Оплатить','submit',true)}</footer>`;
     const q=s=>m.querySelector(s);
     let model, selected=null,filter='all',page=0,busy=false;
+    let quoteVersion=0, pendingPrice;
+    function calculatePrice(){
+      const version=++quoteVersion, names=[...a.names], output=q('[data-price]');
+      a.price=null;
+      output.textContent=names.length?'Считаем…':'Выберите предметы';
+      pendingPrice=(names.length?rpc('author_price',{p_names:names}):Promise.resolve(0)).then(price=>{
+        if(version!==quoteVersion)return;
+        a.price=Number(price);
+        if(names.length)output.innerHTML=prc(a.price);
+      }).catch(err=>{
+        if(version!==quoteVersion)return;
+        output.innerHTML=btn('Повторить расчёт','reprice');
+        output.title=err.message;
+      });
+    }
+    calculatePrice();
     const pool=items.filter(s=>s.p>0&&!['gift','pass','cash'].includes(s.c));
     // Show a range of weapon models before further finishes and wear variants.
     const weapons=new Set(), finishes=new Set();
@@ -124,17 +141,18 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       const b=e.target.closest('button');if(!b||busy)return;
       try{
         if(b.dataset.filter){filter=b.dataset.filter==='selected'&&filter==='selected'?'all':b.dataset.filter;page=0;return render();}
-        if(b.dataset.item){const n=b.dataset.item;if(a.names.includes(n))a.names=a.names.filter(v=>v!==n);else if(a.names.length<100)a.names.push(n);else throw Error('Можно выбрать до 100 предметов');return render();}
+        if(b.dataset.item){const n=b.dataset.item;if(a.names.includes(n))a.names=a.names.filter(v=>v!==n);else if(a.names.length<100)a.names.push(n);else throw Error('Можно выбрать до 100 предметов');calculatePrice();return render();}
         if(b.dataset.sticker!=null){const sticker=a.design.stickers[+b.dataset.sticker];selected=selected===sticker?null:sticker;return stickers();}
         if(b.dataset.mineId){const [entry]=await list('mine',b.dataset.mineId);if(!m.isConnected)return;if(entry.status==='draft'){if(entry.reason)toast(esc(entry.reason),'info');return editor(root,entry);}return detail(entry,'mine');}
         switch(b.dataset.action){
+          case 'reprice':return calculatePrice();
           case 'prev':page--;return render();
           case 'next':page++;return render();
           case 'remove':a.design.stickers=a.design.stickers.filter(s=>s!==selected);selected=null;model?.refresh();return stickers();
           case 'save':case 'submit':break;
           default:return;
         }
-        a.title=q('[data-title]').value.trim();a.price=Number(q('[data-price]').value);
+        a.title=q('[data-title]').value.trim();
         if(!user()){
           if(!a.revision)sessionStorage.setItem('rc.author.unsaved',JSON.stringify(a));
           return auth();
@@ -142,6 +160,8 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         const submit=b.dataset.action==='submit';
         if(submit&&!model)throw Error('Дождитесь загрузки 3D-модели');
         busy=true;b.disabled=true;
+        await pendingPrice;
+        if(a.price===null)throw Error('Повторите расчёт цены открытия');
         if(model)a.design.preview=model.preview();
         a.revision=await rpc('author_save',{p_id:a.id,p_revision:a.revision,p_title:a.title,p_price:a.price,p_design:a.design,p_names:a.names});
         sessionStorage.removeItem('rc.author.unsaved');
@@ -151,7 +171,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         }
         toast(submit?'Кейс отправлен на модерацию':'Черновик сохранён');
         if(m.isConnected){if(submit)location.hash='#/cases';else editor(root,a);}
-      }catch(err){report(err);}finally{busy=false;b.disabled=false;}
+      }catch(err){if(/цен[аы]|расчёт/i.test(err.message))calculatePrice();report(err);}finally{busy=false;b.disabled=false;}
     };
   }
   function loginPrompt(root,message) {
@@ -170,7 +190,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
   }
   async function myCases(root) {
     root.innerHTML=`<div class="au-studio au-dashboard">
-      <header class="au-studio-head"><a href="#/cases" class="au-back">‹ Кейсы</a><h1>Мои кейсы</h1></header>
+      <header class="au-studio-head"><a href="#/cases" class="au-back">‹ Кейсы</a><h1>Мои кейсы</h1><a class="au-back au-head-link" href="#/case-market">Биржа кейсов</a></header>
       <section class="au-report" aria-label="Статистика авторских кейсов"><div data-report aria-live="polite">Загружаем статистику…</div></section>
     </div>`;
     const box=root.querySelector('[data-report]');
@@ -186,8 +206,8 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         ${stats.cases.length?`<table class="au-case-stats"><caption>По кейсам</caption>
         <thead><tr><th scope="col">Кейс</th><th scope="col">Открытий</th><th scope="col">Потрачено</th><th scope="col">Начислено</th></tr></thead>
         <tbody>${stats.cases.map(c=>`<tr><th scope="row">
-          ${c.status==='draft'?`<a href="#/author-editor/${esc(c.id)}">${esc(c.title||'Без названия')}</a>`:esc(c.title||'Без названия')}
-          <small>${statuses[c.status]}</small></th><td>${count(c.opens)}</td><td>${prc(c.spent)}</td><td>${prc(c.earned)}</td></tr>`).join('')}</tbody></table>`
+          ${c.status==='draft'?`<a href="#/author-editor/${esc(c.id)}">${esc(c.title||'Без названия')}</a>`:c.status==='published'?`<a href="#/case-market/${esc(c.id)}">${esc(c.title||'Без названия')}</a>`:esc(c.title||'Без названия')}
+          <small>${c.sold_at?'Продан сайту · '+prc(c.sale_price):c.status==='published'?'График на бирже':statuses[c.status]}</small></th><td>${count(c.opens)}</td><td>${prc(c.spent)}</td><td>${prc(c.earned)}</td></tr>`).join('')}</tbody></table>`
         :'<p>У вас пока нет авторских кейсов.</p><a class="au-back" href="#/author-editor">Создать свой кейс</a>'}`;
     }catch(err){
       if(!box.isConnected)return;
@@ -198,9 +218,9 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
   function detail(a,scope,done) {
     const reviewing=scope==='review', available=scope==='public';
     const total=(a.odds||[]).reduce((s,x)=>s+Number(x.w),0);
-    const m=pfWin({k:reviewing?'Модерация авторских кейсов':'Авторский кейс',t:esc(a.title),cls:'au-window',body:`<div class="au-detail"><img class="au-cover" src="${preview(a)}" alt="Оформление кейса"><p>${statuses[a.status]} · ${prc(a.price)}</p><div class="au-items">${a.names.map(n=>itemCard(n,false)).join('')}</div>
+    const m=pfWin({k:reviewing?'Модерация авторских кейсов':'Авторский кейс',t:esc(a.title),cls:'au-window',body:`<div class="au-detail"><img class="au-cover" src="${preview(a)}" alt="Оформление кейса"><p>${statuses[a.status]} · <span data-opening-price>${openingPrice(a.price)}</span></p><div class="au-items">${a.names.map(n=>itemCard(n,false)).join('')}</div>
       ${reviewing?`<p>Средняя стоимость дропа · ${prc(a.odds.reduce((s,x)=>s+x.price*x.w/total,0))}</p><ul>${a.odds.map(x=>`<li>${esc(x.name)} · ${(100*x.w/total).toLocaleString('ru',{maximumSignificantDigits:5})}%</li>`).join('')}</ul><label>Причина отказа<input data-reason maxlength="300"></label>`:''}
-      <div data-result role="status"></div></div>`,foot:reviewing?btn('Вернуть в черновики','reject')+btn('Одобрить','approve',true):available?btn('Открыть · '+prc(a.price),'open',true):''});
+      <div data-result role="status"></div></div>`,foot:reviewing?btn('Вернуть в черновики','reject')+btn('Одобрить','approve',true):available&&a.price!=null?btn('Открыть · '+prc(a.price),'open',true):''});
     if(reviewing){
       const cover=m.querySelector('.au-cover');
       cover.insertAdjacentHTML('afterend',stage('Осмотр корпуса на модерации'));
@@ -217,13 +237,25 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       try {
         if(available){
           if(!user())return auth();
-          const r=await rpc('author_open',{p_id:a.id,p_request:request});
+          const r=await rpc('author_open',{p_id:a.id,p_request:request,p_expected_price:a.price});
           request=crypto.randomUUID();m.querySelector('[data-result]').innerHTML='<b>Ваш дроп</b>'+itemCard(r.item,false);
         }else if(reviewing){
           await rpc('author_review',{p_id:a.id,p_revision:a.revision,p_approve:b.dataset.action==='approve',p_reason:m.querySelector('[data-reason]').value});
           if(m.isConnected)close();done();toast(b.dataset.action==='approve'?'Кейс опубликован':'500 ₽ возвращены автору');
         }
-      }catch(err){report(err);}finally{busy=false;b.disabled=false;}
+      }catch(err){
+        if(available&&/цена открытия|недоступно после обновления/.test(err.message)){
+          try{
+            const [fresh]=await list('public',a.id);
+            a.price=fresh?.price??null;
+            if(m.isConnected){
+              m.querySelector('[data-opening-price]').innerHTML=openingPrice(a.price);
+              b.innerHTML=a.price==null?'Открытие недоступно':'Открыть · '+prc(a.price);
+            }
+          }catch(refreshError){report(refreshError);}
+        }
+        report(err);
+      }finally{busy=false;b.disabled=available&&a.price==null;}
     };
   }
   async function queue(box) {
@@ -243,9 +275,10 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
   async function catalog(box) {
     try{
       const rows=await list('public');
-      box.innerHTML=rows.map(a=>`<button type="button" class="ix" data-author="${a.id}" data-price="${a.price}" data-q="${esc(a.title.toLowerCase())}"><span class="ix-c"><span class="ix-img"><img src="${preview(a)}" loading="lazy" alt=""></span><span class="ix-info"><b class="ix-name">${esc(a.title)}</b><span class="ix-price">${prc(a.price)}</span></span></span></button>`).join('');
+      box.innerHTML=rows.map(a=>`<button type="button" class="ix" data-author="${a.id}" data-price="${a.price}" data-q="${esc(a.title.toLowerCase())}"><span class="ix-c"><span class="ix-img"><img src="${preview(a)}" loading="lazy" alt=""></span><span class="ix-info"><b class="ix-name">${esc(a.title)}</b><span class="ix-price">${openingPrice(a.price)}</span></span></span></button>`).join('');
       box.onclick=e=>{const a=rows.find(v=>v.id===e.target.closest('[data-author]')?.dataset.author);if(a)detail(a,'public');};
     }catch(err){box.textContent='Не удалось загрузить авторские кейсы';}
   }
-  return {editor,openDraft,myCases,catalog,queue};
+  const market=(root,id)=>import('./author-market.js').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview}));
+  return {editor,openDraft,myCases,catalog,queue,market};
 }
