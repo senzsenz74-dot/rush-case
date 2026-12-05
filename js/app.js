@@ -10849,7 +10849,7 @@ async function admPlayers(box) {
     if (!data.length) return (list.innerHTML = `<div class="empty">${ic.users}Никого не нашли</div>`);
     const ips = admOwner() ? await sb.rpc('admin_player_ips', { p_ids: data.map(p => p.id) }) : null;
     if (!list.isConnected || query !== admQ) return;
-    const ipLines = id => ips?.data ? `<small class="at-ip">IP регистрации: ${esc(ips.data[id]?.reg || 'нет данных')}</small><small class="at-ip">IP последней сессии: ${esc(ips.data[id]?.session || 'нет данных')}</small>` : '';
+    const ipLines = id => ips?.data ? `<small class="at-ip"><span title="IP регистрации">IP рег.: ${esc(ips.data[id]?.reg || '—')}</span><span title="IP последней сессии">IP сессии: ${esc(ips.data[id]?.session || '—')}</span></small>` : '';
     const ago = ts => { const m = (Date.now() - Date.parse(ts)) / 60000; return m < 10 ? '<em class="on">онлайн</em>' : m < 60 ? Math.round(m) + ' мин назад' : m < 1440 ? Math.round(m / 60) + ' ч назад' : new Date(ts).toLocaleDateString('ru-RU'); };
     list.innerHTML = `<div class="adm-tbl"><div class="at-h"><span>Игрок</span><span>Баланс</span><span>Открыто</span><span>Потрачено</span><span>Удача</span><span>Был</span><span></span></div>
       ${data.map(p => `<div class="at-r" data-uid="${p.id}" data-name="${esc(p.name)}" data-luck="${+p.luck || 1}" data-pid="${p.pid || ''}">
