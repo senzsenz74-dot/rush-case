@@ -1,4 +1,4 @@
--- После notices.sql, wd_block.sql, promo_admin.sql, admin_journal.sql и dep_rcoin.sql.
+-- После notices.sql, wd_block.sql, promo_admin.sql, journal_player_ip.sql, admin_journal.sql и dep_rcoin.sql.
 -- Затем обновить Edge Function payment и статические файлы сайта.
 begin;
 create table if not exists action_journal.promo_redemptions (
@@ -31,12 +31,43 @@ begin
     on conflict (uid) do update set note=excluded.note, promo_fraud=true, by_uid=null, at=now()
       where not wd_blocks.promo_fraud
     returning uid
+  ), notified as (
+    insert into public.player_notices(uid,title,body,promo_fraud)
+    select uid,'Блокировка профиля',E'Ваш аккаунт был заблокирован навсегда, вывод невозможен.\n\nПричина: Фрод',true from blocked
+    returning uid, id, created_at
   )
-  insert into public.player_notices(uid,title,body,promo_fraud)
-    select uid,'Блокировка профиля',E'Ваш аккаунт был заблокирован навсегда, вывод невозможен.\n\nПричина: Фрод',true from blocked;
+  insert into action_journal.events(uid, at, action, details)
+    select uid, created_at, 'Блокировка вывода · фрод',
+           jsonb_build_object('Причина','Фрод','Промокод',p_code,'IP активации',host(p_ip),'Уведомление',id)
+    from notified;
+  -- Уведомление и запись владельца фиксируются вместе.
   return false;
 end $$;
 revoke all on function action_journal.allow_promo(text,inet,uuid) from public,anon,authenticated;
+
+-- Для списка игроков используем те же адреса и права, что и в журнале.
+create or replace function public.admin_player_ips(p_ids uuid[]) returns jsonb
+language plpgsql stable security definer set search_path=pg_catalog as $$
+begin
+  if not coalesce(public.is_admin(),false) then raise exception 'forbidden'; end if;
+  return (select coalesce(jsonb_object_agg(i.id,jsonb_build_object('reg',i.registration_ip,'session',i.session_ip)), '{}'::jsonb)
+          from action_journal.player_ips i where i.id=any(p_ids[1:100]));
+end $$;
+
+create or replace function public.admin_promo_fraud_feed()
+returns table(id bigint, uid uuid, ts timestamptz, code text, ip text)
+language plpgsql stable security definer set search_path=pg_catalog as $$
+begin
+  if not coalesce(public.is_admin(),false) then raise exception 'forbidden'; end if;
+  return query select e.id,e.uid,e.at,e.details->>'Промокод',e.details->>'IP активации'
+    from action_journal.events e
+    where e.action='Блокировка вывода · фрод' and e.at>=now()-interval '24 hours'
+    order by e.at desc,e.id desc limit 40;
+end $$;
+create index if not exists journal_promo_fraud_recent on action_journal.events(at desc,id desc)
+  where action='Блокировка вывода · фрод';
+revoke all on function public.admin_player_ips(uuid[]), public.admin_promo_fraud_feed() from public,anon;
+grant execute on function public.admin_player_ips(uuid[]), public.admin_promo_fraud_feed() to authenticated;
 
 drop function public.my_notices();
 create function public.my_notices() returns table (id bigint,title text,body text,created_at timestamptz,promo_fraud boolean)

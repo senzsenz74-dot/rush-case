@@ -10127,7 +10127,7 @@ function admFeedDraw() {
   const box = $('#axFeed'); if (!box) return;
   const tm = v => { const d = new Date(v); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const who = e => { const p = admLive.names[e.uid]; return e.uid ? (p ? plink(p.pid, esc(p.name || '?')) : esc(e.name || 'игрок')) + ' · ' : ''; };
-  const list = admLive.feed.map(e => `<div class="axf-i axf-${e.k}${e.fresh && Date.now() - e.at < 5000 ? ' new' : ''}"><time>${tm(e.ts)}</time><span>${who(e)}${e.html}</span></div>`).join('');
+  const list = admLive.feed.filter(e => !e.fraud || admOwner()).map(e => `<div class="axf-i axf-${e.k}${e.fresh && Date.now() - e.at < 5000 ? ' new' : ''}"><time>${tm(e.ts)}</time><span>${who(e)}${e.html}</span></div>`).join('');
   const sc = $('.axf-l', box), x = sc ? sc.scrollLeft : 0, y = sc ? sc.scrollTop : 0;
   box.innerHTML = `<div class="axf-h"><i class="axf-dot${admLive.on ? ' on' : ''}" title="${admLive.on ? 'онлайн: события приходят сами' : 'подключаемся…'}"></i><b>Сейчас на сайте</b>
     <button class="ax-btn ax-sm" id="axSnd" title="Звук на пополнение и вывод">${admLive.snd ? '🔔 Звук' : '🔕 Без звука'}</button></div>
@@ -10147,9 +10147,22 @@ async function admLiveEv(e, beep) {
   // деньги или вывод изменились — пересчитать цифры открытой вкладки
   if (e.k !== 'win' && e.k !== 'sup') { clearTimeout(admLive.kick); admLive.kick = setTimeout(admSoft, 1500); }
 }
+async function admFraudFeed() {
+  const box = $('#axFeed');
+  if (!box || !admOwner() || document.hidden) return;
+  const { data } = await sb.rpc('admin_promo_fraud_feed');
+  if (!data || !box.isConnected || !admOwner()) return;
+  const rows = data.filter(r => !admLive.seen.has('fraud' + r.id));
+  if (!rows.length) return;
+  await admNames(rows.map(r => r.uid));
+  if (!box.isConnected || !admOwner()) return;
+  admFeedAdd(rows.map(r => ({ k: 'fail', fraud: true, id: 'fraud' + r.id, uid: r.uid, ts: r.ts,
+    html: `<b>Блокировка вывода · Фрод</b> · промокод ${esc(r.code)} · IP ${esc(r.ip)}` })), false);
+}
 async function admLiveInit() {
   if (!sb || !$('#axFeed')) return;
   if (!admCan('dash')) return $('#axFeed').remove();
+  admFraudFeed();
   admFeedDraw();
   if (!admLive.loaded) {
     admLive.loaded = true;
@@ -10201,7 +10214,7 @@ async function admSoft() {
     back();
   } catch (e) { /* связь моргнула — повторим через 15 с */ } finally { admLive.busy = false; }
 }
-setInterval(() => { if ($('#admBody')) admSoft(); }, 15000);
+setInterval(() => { if ($('#admBody')) { admSoft(); admFraudFeed(); } }, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#admBody')) admSoft(); });
 document.addEventListener('input', e => { const b = $('#admBody'); if (b && b.contains(e.target)) b.dataset.dirty = '1'; });
 /* ---------- выгрузка статистики в Excel (.xlsx, библиотека SheetJS грузится по кнопке) ---------- */
@@ -10834,13 +10847,17 @@ async function admPlayers(box) {
     const B = wb && !wb.error && wb.data ? wb.data : null; // блокировки вывода (supabase/wd_block.sql) — видит и меняет только владелец
     if (error) return (list.innerHTML = admErr(error));
     if (!data.length) return (list.innerHTML = `<div class="empty">${ic.users}Никого не нашли</div>`);
+    const ips = admOwner() ? await sb.rpc('admin_player_ips', { p_ids: data.map(p => p.id) }) : null;
+    if (!list.isConnected || query !== admQ) return;
+    const ipLines = id => ips?.data ? `<small class="at-ip">IP регистрации: ${esc(ips.data[id]?.reg || 'нет данных')}</small><small class="at-ip">IP последней сессии: ${esc(ips.data[id]?.session || 'нет данных')}</small>` : '';
     const ago = ts => { const m = (Date.now() - Date.parse(ts)) / 60000; return m < 10 ? '<em class="on">онлайн</em>' : m < 60 ? Math.round(m) + ' мин назад' : m < 1440 ? Math.round(m / 60) + ' ч назад' : new Date(ts).toLocaleDateString('ru-RU'); };
     list.innerHTML = `<div class="adm-tbl"><div class="at-h"><span>Игрок</span><span>Баланс</span><span>Открыто</span><span>Потрачено</span><span>Удача</span><span>Был</span><span></span></div>
       ${data.map(p => `<div class="at-r" data-uid="${p.id}" data-name="${esc(p.name)}" data-luck="${+p.luck || 1}" data-pid="${p.pid || ''}">
-        <span class="at-u">${axAva({ name: p.name }, 'xs')}<span><b>${p.pid ? `<i class="at-id">#${p.pid}</i>` : ''}${plink(p.pid, esc(p.name))}${p.is_admin ? ' <i class="at-adm">админ</i>' : ''}</b><small>${esc(p.email || '')} · с ${new Date(p.created_at).toLocaleDateString('ru-RU')}</small></span></span>
+        <span class="at-u">${axAva({ name: p.name }, 'xs')}<span><b>${p.pid ? `<i class="at-id">#${p.pid}</i>` : ''}${plink(p.pid, esc(p.name))}${p.is_admin ? ' <i class="at-adm">админ</i>' : ''}</b><small>${esc(p.email || '')} · с ${new Date(p.created_at).toLocaleDateString('ru-RU')}</small>${ipLines(p.id)}</span></span>
         <span class="at-bal">${money(+p.balance)}<small>R ${rc(+p.rcoin)}</small></span><span>${fmt(+p.opened)}</span><span>${money(+p.spent)}</span><span><button class="at-luck${(+p.luck || 1) > 1 ? ' up' : (+p.luck || 1) < 1 ? ' dn' : ''}"${own ? '' : ' disabled'}>×${(+p.luck || 1).toFixed(2).replace('.', ',')}</button></span><span>${ago(p.last_seen)}</span>
         <span class="at-acts"><button class="at-ntc" title="Написать уведомление игроку">${ic.chat}Уведомление</button>${own ? `<button class="ax-btn ax-sm at-give">${ic.plus}Начислить</button>` : ''}${B ? withdrawalBlock.button(B[p.id]) : ''}</span></div>`).join('')}</div>`;
     $$('.at-ntc', list).forEach(b => b.onclick = () => { const r = b.closest('.at-r'); admNotice(r.dataset.uid, r.dataset.name, r.dataset.pid); }); // уведомление — и сотруднику с вкладкой «Игроки»
+    if (ips?.error) list.insertAdjacentHTML('afterbegin', '<p role="status">Не удалось загрузить IP игроков.</p>');
     if (wb && wb.error) list.insertAdjacentHTML('afterbegin', '<p role="status">Не удалось загрузить ограничения вывода.</p>');
     if (B) $$('.at-wdb', list).forEach(b => b.onclick = () => { const r = b.closest('.at-r'); admWdBlock(r.dataset.uid, r.dataset.name, r.dataset.pid, B[r.dataset.uid], load); });
     if (!own) return; // сотрудник: только поиск, просмотр и уведомления

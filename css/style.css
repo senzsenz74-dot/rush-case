@@ -6871,6 +6871,7 @@ html.ntc-lock{overflow:hidden}
 body:has(.ntc-ov) .ck{opacity:0;pointer-events:none}
 .ntc{--gl:#84d9fd;width:min(560px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;border-radius:3px;overflow:hidden;background:linear-gradient(245deg,rgba(255,255,255,.08),transparent 60%),rgba(24,26,30,.62);backdrop-filter:blur(26px) saturate(150%);-webkit-backdrop-filter:blur(26px) saturate(150%);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 80px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.1);transform:translateY(12px) scale(.98);transition:transform .35s cubic-bezier(.2,.8,.3,1)}
 .ntc-ov.in .ntc{transform:none}
+.at-u small.at-ip{white-space:normal;overflow-wrap:anywhere;color:var(--ax-mut)}
 .ntc-fraud{--gl:#ff8080}
 .ntc-fraud .ntc-sign{border-color:var(--gl)}
 .ntc-fraud .ntc-ok:enabled{background:#b12a34}
