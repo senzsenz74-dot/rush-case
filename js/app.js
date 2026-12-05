@@ -7552,6 +7552,7 @@ function pfTopMount() {
     const i = $('#pfCpnInp'), v = i.value.trim(); if (!v) return i.focus();
     const b = $('#pfCpn button'); b.disabled = true;
     const r = await srv('journal_use_promo', { p_code: v }); b.disabled = false;
+    if (r && r.promo_fraud) ntcCheck();
     if (r && r.refusal) return toast(SRV_ERR[r.refusal] || r.refusal, 'err');
     if (!r) return;
     i.value = ''; Snd.coin(); pfEvList = null;
@@ -8216,7 +8217,7 @@ function ntcShow(list, i) {
   const n = list[i], d = new Date(n.created_at);
   const ov = document.createElement('div');
   ov.className = 'ntc-ov'; ov.id = 'ntcOv';
-  ov.innerHTML = `<div class="ntc" role="alertdialog" aria-modal="true" aria-labelledby="ntcT" aria-describedby="ntcB">
+  ov.innerHTML = `<div class="ntc${n.promo_fraud ? ' ntc-fraud' : ''}" role="alertdialog" aria-modal="true" aria-labelledby="ntcT" aria-describedby="ntcB">
     <header class="ga-mh ntc-hd"><small>RUSH CASE · уведомление${list.length > 1 ? ` <i>${i + 1} из ${list.length}</i>` : ''}</small><h3 id="ntcT">${esc(n.title || 'Уведомление')}</h3></header>
     <div class="ntc-tx" id="ntcB">${esc(n.body)}</div>
     <div class="ntc-sign"><span>С уважением,</span><b>команда RUSH CASE</b></div>

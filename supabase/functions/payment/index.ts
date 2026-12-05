@@ -300,13 +300,15 @@ async function skinsCreate(req: Request, admin: ReturnType<typeof createClient>)
   if (!u?.user) return json({ error: 'not authenticated' }, 401);
   const b = await req.json().catch(() => ({}));
   const promo = typeof b.promo === 'string' && /^[A-Za-z0-9]{2,24}$/.test(b.promo) ? b.promo.toUpperCase() : null;
+  const promoIp = promo ? req.headers.get('cf-connecting-ip') : null;
+  if (promo && !promoIp) return json({ error: 'Не удалось проверить IP. Попробуйте позже.' }, 503);
   const { data: cfg } = await admin.from('site_cfg').select('v').eq('k', 'skins').maybeSingle();
   // минимум скинов — в рублях (владелец 18.11: от 1 ₽; поменять без кода — site_cfg 'skins' → min_rub), SkinsMoney ждёт $: 1 ₽ / курс, вверх до цента
   const rate = Math.max(.1, +(cfg?.v?.rate ?? 90) || 90), minRub = Math.max(1, +(cfg?.v?.min_rub ?? 1) || 1);
   const min = Math.max(.01, Math.ceil(minRub / rate * 100) / 100);
   const { data: prof } = await admin.from('profiles').select('data').eq('id', u.user.id).maybeSingle();
   const tp = tradeParse(b.trade) || tradeParse(prof?.data?.trade); // ссылка из окна пополнения, иначе из профиля
-  const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount: 1, method: 'skins', promo, provider: 'skinsmoney' }).select('id').single();
+  const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount: 1, method: 'skins', promo, promo_ip: promoIp, provider: 'skinsmoney' }).select('id').single();
   if (error || !pay) return json({ error: 'db error' }, 500);
   const body: Record<string, unknown> = { minValue: min, currencyCode: 'USD', custom: pay.id, redirectUrl: SITE + '?pay=ok' };
   if (tp) body.tradeUrl = tp.url;
@@ -374,11 +376,13 @@ async function slCreate(req: Request, admin: ReturnType<typeof createClient>) {
   if (!u?.user) return json({ error: 'not authenticated' }, 401);
   const b = await req.json().catch(() => ({}));
   const promo = typeof b.promo === 'string' && /^[A-Za-z0-9]{2,24}$/.test(b.promo) ? b.promo.toUpperCase() : null;
+  const promoIp = promo ? req.headers.get('cf-connecting-ip') : null;
+  if (promo && !promoIp) return json({ error: 'Не удалось проверить IP. Попробуйте позже.' }, 503);
   const { data: cfg } = await admin.from('site_cfg').select('v').eq('k', 'skins').maybeSingle();
   const rate = Math.max(.1, +(cfg?.v?.rate ?? 90) || 90);
   const { data: prof } = await admin.from('profiles').select('data').eq('id', u.user.id).maybeSingle();
   const tm = tradeParse(b.trade) || tradeParse(prof?.data?.trade); // ссылка из окна пополнения, иначе из профиля
-  const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount: 1, method: 'skins', promo, provider: 'skinslink' }).select('id').single();
+  const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount: 1, method: 'skins', promo, promo_ip: promoIp, provider: 'skinslink' }).select('id').single();
   if (error || !pay) return json({ error: 'db error' }, 500);
   const body: Record<string, unknown> = { merchant_tx_id: pay.id, game: 'csgo', result_url: `${env('SUPABASE_URL')}/functions/v1/payment?action=skinslink`,
     success_url: SITE + '?pay=ok', fail_url: SITE + '?pay=fail', custom_currency: 'RUB', custom_currency_multiplier: 1, custom_currency_rate: rate };
@@ -502,7 +506,9 @@ async function coinsoCreate(req: Request, admin: ReturnType<typeof createClient>
   const amount = Math.round(+b.amount);
   if (!(amount >= coMin(co) && amount <= coMax(co))) return json({ error: 'limits' }, 400);
   const promo = typeof b.promo === 'string' && /^[A-Za-z0-9]{2,24}$/.test(b.promo) ? b.promo.toUpperCase() : null;
-  const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount, method: 'crypto', promo, provider: 'coinso' }).select('id').single();
+  const promoIp = promo ? req.headers.get('cf-connecting-ip') : null;
+  if (promo && !promoIp) return json({ error: 'Не удалось проверить IP. Попробуйте позже.' }, 503);
+  const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount, method: 'crypto', promo, promo_ip: promoIp, provider: 'coinso' }).select('id').single();
   if (error || !pay) return json({ error: 'db error' }, 500);
   const h = (k: string, n: number) => (req.headers.get(k) || '').slice(0, n) || undefined;
   const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || req.headers.get('x-real-ip') || req.headers.get('cf-connecting-ip') || undefined;
@@ -623,7 +629,9 @@ Deno.serve(async (req) => {
     const amount = Math.round(+b.amount), method = METHODS.includes(b.method) ? b.method : METHODS[0] || 'sbp';
     if (!(amount >= PAY_MIN() && amount <= 1000000)) return json({ error: 'bad amount' }, 400);
     const promo = typeof b.promo === 'string' && /^[A-Za-z0-9]{2,24}$/.test(b.promo) ? b.promo.toUpperCase() : null;
-    const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount, method, promo, provider: env('PAY_PROVIDER') }).select('id, amount, method').single();
+    const promoIp = promo ? req.headers.get('cf-connecting-ip') : null;
+    if (promo && !promoIp) return json({ error: 'Не удалось проверить IP. Попробуйте позже.' }, 503);
+    const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount, method, promo, promo_ip: promoIp, provider: env('PAY_PROVIDER') }).select('id, amount, method').single();
     if (error || !pay) return json({ error: 'db error' }, 500);
     try {
       const c = await P.createUrl(pay as Pay), u = typeof c === 'string' ? c : c.url;
