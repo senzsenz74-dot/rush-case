@@ -308,8 +308,8 @@ export async function mountStudio(canvas, design, hooks = {}) {
     fly.on = on; fly.t = 0;
     if (on) {
       fall.done = true; fly.from = caseGroup.position.y - BASE_Y;
-      vSpin += .35; burst(sparks, 1, true); arena?.flash(); shake = .18;
-      want.shiftX = innerWidth > 900 ? .22 : 0; want.dist = 13; want.lift = 3; want.elev = .12;
+      vSpin += .06; burst(sparks, 1, true); arena?.flash(); shake = .18;
+      want.shiftX = innerWidth > 900 ? .29 : 0; want.dist = 7.6; want.lift = .9; want.elev = .1;   // шаг «Дроп»: кейс ближе, по центру левой части
     } else {
       want.shiftX = 0; want.dist = 11.5; want.lift = 3.0; want.elev = .1;
       drop(caseGroup.position.y - BASE_Y);
@@ -454,12 +454,12 @@ export async function mountStudio(canvas, design, hooks = {}) {
     const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime, now = performance.now();
     if (fly.on) {
       fly.t += dt;
-      const a = Math.min(1, fly.t / 1.1), hover = 2.1 + Math.sin(t * 1.6) * .07;
+      const a = Math.min(1, fly.t / 1.1), hover = 2.3 + Math.sin(t * 1.4) * .05;
       // присел → рывок вверх → парит
       const crouch = fly.t < .16 ? Math.sin(fly.t / .16 * Math.PI) * .12 : 0;
       caseGroup.position.y = BASE_Y + (fly.t < .16 ? fly.from : fly.from + (hover - fly.from) * ease(Math.min(1, (fly.t - .16) / .95)));
       caseGroup.scale.set(1 + crouch * .5, 1 - crouch, 1 + crouch * .5);
-      if (!drag && now - lastInput > 1200) vSpin += (.004 - vSpin) * .02;
+      if (!drag && now - lastInput > 1200) vSpin += (.0035 - vSpin) * .03;   // спокойно крутится сам
       beamMat.uniforms.uA.value += ((a < 1 ? .22 : .1) - beamMat.uniforms.uA.value) * (1 - Math.exp(-dt * 6));
       arena?.hype(a < 1 ? 1 - a * .6 : .35);
     } else {
@@ -483,7 +483,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
     }
     stepParticles(puff, dt); stepParticles(sparks, dt);
     // вращение кейса с инерцией; в покое — медленно сам
-    if (!drag) { spin += vSpin; vSpin *= fly.on ? .985 : .92; if (!fly.on && now - lastInput > 6000) spin += dt * .15; }
+    if (!drag) { spin += vSpin; vSpin *= fly.on ? .95 : .92; if (!fly.on && now - lastInput > 6000) spin += dt * .15; }
     caseGroup.rotation.y = spin;
     selPulse = Math.max(0, selPulse - dt * 1.4);
     for (const p of PARTS) if (partMats[p.id]) partMats[p.id].userData.u.uSel.value = p.id === selPart ? selPulse * selPulse : 0;

@@ -80,7 +80,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     m.className='aw';
     root.replaceChildren(m);
     m.innerHTML='<p class="aw-wait">Готовим мастерскую…</p>';
-    import('./author-studio.js?v=26').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
+    import('./author-studio.js?v=28').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
       .catch(()=>{m.innerHTML='<p class="aw-wait">Мастерская не загрузилась. Обновите страницу.</p>';});
   }
   const SWATCHES=['#f2f6f8','#c9ced4','#8a9098','#4a5058','#1b1f24','#08090b','#84d9fd','#2f8cff','#1a3cff','#6a3cff','#b04cff','#ff4fd8','#ff3b5c','#e81e1e','#8b0f0f','#ff7a1a','#ffb800','#f5e04a','#d8b45a','#9a7a35','#7dff4a','#22c55e','#0f766e','#5b4636'];
@@ -231,11 +231,19 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     const dropCard=(s,on,i)=>`<button type="button" class="awd-card r-${s.r}" data-item="${esc(s.name)}" aria-pressed="${on}" style="--i:${i}" title="${esc(s.name)}">
       <span class="awd-glow"></span><img loading="lazy" src="${esc(img(s))}" alt=""><span class="awd-check" aria-hidden="true">✓</span>
       <span class="awd-meta"><small>${esc(s.w||'')}</small><b>${esc(finishOf(s))}</b><span class="awd-foot"><em>${esc(s.q||'')}</em><strong>${prc(s.p)}</strong></span></span><i class="awd-bar"></i></button>`;
-    function render(){
-      const picked=new Set(a.names), byRar={};
+    function side(){
+      const byRar={};
       for(const n of a.names){const r=items.find(x=>x.name===n)?.r;if(r)byRar[r]=(byRar[r]||0)+1;}
       q('[data-filters]').innerHTML=Object.entries(filters).map(([k,v])=>`<button type="button" class="${RCOL[k]?'r-'+k:''}" aria-pressed="${filter===k}" data-filter="${k}">${v}${byRar[k]?`<sup>${byRar[k]}</sup>`:''}</button>`).join('');
       q('.awd-showsel').setAttribute('aria-pressed',String(filter==='selected'));
+      const chosen=a.names.map(n=>items.find(x=>x.name===n)).filter(Boolean).sort((x,y)=>y.p-x.p);
+      q('[data-tray]').innerHTML=chosen.length?chosen.map(s=>`<button type="button" class="awd-mini r-${s.r}" data-item="${esc(s.name)}" title="Убрать: ${esc(s.name)}"><img src="${esc(img(s))}" alt=""><strong>${prc(s.p)}</strong><span class="awd-x" aria-hidden="true">×</span><i class="awd-bar"></i></button>`).join(''):'<p class="aw-tip">пусто — нажмите на скин</p>';
+    }
+    // клик по скину: меняем только галочку, счётчики и ленту — сетка не перерисовывается
+    function syncPicked(){side();const set=new Set(a.names);m.querySelectorAll('.awd-card[data-item]').forEach(c=>c.setAttribute('aria-pressed',String(set.has(c.dataset.item))));}
+    function render(){
+      side();
+      const picked=new Set(a.names);
       const search=q('[data-search]').value.trim().toLowerCase(),min=+q('[data-min]').value,max=q('[data-max]').value;
       let rows=pool.filter(s=>s.p>=min&&(!max||s.p<=+max)&&s.name.toLowerCase().includes(search)&&(filter==='selected'?picked.has(s.name):['all','jackpot'].includes(filter)||s.r===filter));
       if(filter==='jackpot'||sort==='exp')rows=[...rows].sort((x,y)=>y.p-x.p);
@@ -243,8 +251,6 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       const per=24,pages=Math.max(1,Math.ceil(rows.length/per));page=Math.min(page,pages-1);
       q('[data-grid]').innerHTML=rows.slice(page*per,page*per+per).map((s,i)=>dropCard(s,picked.has(s.name),i)).join('')||'<p class="aw-tip">Ничего не нашлось</p>';
       q('[data-pages]').innerHTML=pages>1?`<button type="button" aria-label="Предыдущая страница" data-action="prev" ${page?'':'disabled'}>‹</button><span>${page+1} / ${pages}</span><button type="button" aria-label="Следующая страница" data-action="next" ${page+1<pages?'':'disabled'}>›</button>`:'';
-      const chosen=a.names.map(n=>items.find(x=>x.name===n)).filter(Boolean).sort((x,y)=>y.p-x.p);
-      q('[data-tray]').innerHTML=chosen.length?chosen.map(s=>`<button type="button" class="awd-mini r-${s.r}" data-item="${esc(s.name)}" title="Убрать: ${esc(s.name)}"><img src="${esc(img(s))}" alt=""><strong>${prc(s.p)}</strong><span class="awd-x" aria-hidden="true">×</span><i class="awd-bar"></i></button>`).join(''):'<p class="aw-tip">пусто — нажмите на скин</p>';
     }
     async function addPicture(file){
       if(a.design.stickers.length>=6)throw Error('На кейсе уже шесть картинок');
@@ -287,7 +293,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         if(b.dataset.preset){Object.assign(parts,PRESETS[b.dataset.preset]());model?.applyDesign();return draw();}
         if(b.dataset.sticker!=null){const s=a.design.stickers[+b.dataset.sticker];selected=selected===s?null:s;return drawTab();}
         if(b.dataset.filter){filter=b.dataset.filter==='selected'&&filter==='selected'?'all':b.dataset.filter;page=0;return render();}
-        if(b.dataset.item){const n=b.dataset.item;if(a.names.includes(n))a.names=a.names.filter(v=>v!==n);else if(a.names.length<100)a.names.push(n);else throw Error('Можно выбрать до 100 предметов');calculatePrice();return render();}
+        if(b.dataset.item){const n=b.dataset.item;if(a.names.includes(n))a.names=a.names.filter(v=>v!==n);else if(a.names.length<100)a.names.push(n);else throw Error('Можно выбрать до 100 предметов');calculatePrice();return filter==='selected'?render():syncPicked();}
         switch(b.dataset.action||b.dataset.act){
           case 'drop':return model?.drop();
           case 'reset':Object.assign(parts,blankParts());model?.applyDesign();return draw();
