@@ -53,6 +53,12 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+// Ореол вокруг неоновых трубок: та же трубка, раздутая по нормали, светится к центру и гаснет к краям
+const GLOW_VERT = `uniform float uGrow; varying float vF;
+void main(){ vec3 p = position + normal * uGrow; vec4 mv = modelViewMatrix * vec4(p, 1.); vec3 n = normalize(normalMatrix * normal);
+  vF = pow(abs(dot(n, normalize(-mv.xyz))), 2.2); gl_Position = projectionMatrix * mv; }`;
+const GLOW_FRAG = `uniform vec3 uColor; uniform float uA; varying float vF; void main(){ gl_FragColor = vec4(uColor, uA * vF); }`;
+
 const BEAM_VERT = `varying float vL; varying float vEdge;
 void main(){ vL = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.); vec3 n = normalize(normalMatrix * normal);
   vEdge = pow(abs(dot(n, normalize(-mv.xyz))), 1.6); gl_Position = projectionMatrix * mv; }`;
@@ -66,7 +72,7 @@ export async function loadArena() {
   ]);
   const root = gltf.scene, tl = new THREE.TextureLoader();
   const logo = tl.load('assets/logo.webp'); logo.colorSpace = THREE.SRGBColorSpace;
-  const leds = [], emits = [], beams = [];
+  const leds = [], emits = [], beams = [], glowFrom = [];
   const disposables = [logo];
   root.traverse(o => {
     if (!o.isMesh) return;
@@ -86,6 +92,7 @@ export async function loadArena() {
       if (tex) o.material = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: .03, color: new THREE.Color(1.1, 1.1, 1.1), toneMapped: false, side: THREE.DoubleSide });
       else {
         const col = old.emissive ? old.emissive.clone() : new THREE.Color(0x84d9fd);
+        if (name !== 'EMIT_LENS') glowFrom.push([o, col.clone()]);
         o.material = new THREE.MeshBasicMaterial({ color: col.multiplyScalar(name === 'EMIT_LENS' ? 4 : 3.2), toneMapped: false });
       }
       emits.push(o.material);
@@ -103,6 +110,11 @@ export async function loadArena() {
     }
     old.dispose?.();
   });
+  for (const [o, col] of glowFrom) {
+    const g = new THREE.Mesh(o.geometry, new THREE.ShaderMaterial({ vertexShader: GLOW_VERT, fragmentShader: GLOW_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uColor: { value: col.multiplyScalar(.9) }, uA: { value: .8 }, uGrow: { value: .09 } } }));
+    g.renderOrder = 2; o.add(g);
+  }
   // Лучи от голов: пустышки BEAM_xx (локальная +Y после перевода осей = направление луча)
   const beamGeo = new THREE.CylinderGeometry(1.2, .12, 12, 32, 1, true); beamGeo.translate(0, 6, 0);
   const up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
