@@ -198,7 +198,7 @@ export async function loadArena() {
   const spill = new THREE.Mesh(new THREE.PlaneGeometry(10, 7.4), spillMat);
   spill.rotation.x = -Math.PI / 2; spill.position.set(0, .006, .55); spill.renderOrder = 1; root.add(spill);   // дальний край (у экрана) ярче
   // Подсветка круга с короной: неоновое кольцо по нарисованному кругу + мягкий ореол
-  const ringC = new THREE.Vector3(.1, .012, .135), ringR = 1.86;
+  const ringC = new THREE.Vector3(-.018, .012, .031), ringR = 1.9;   // круг на картинке короны измерен по пикселям (центр и радиус)
   const ring = new THREE.Mesh(new THREE.TorusGeometry(ringR, .05, 8, 160), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, .14, .11), toneMapped: false, transparent: true, opacity: .45, depthWrite: false }));
   ring.rotation.x = Math.PI / 2; ring.position.copy(ringC); root.add(ring);
   const haloMat = new THREE.ShaderMaterial({
