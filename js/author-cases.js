@@ -80,7 +80,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     m.className='aw';
     root.replaceChildren(m);
     m.innerHTML='<p class="aw-wait">Готовим мастерскую…</p>';
-    import('./author-studio.js?v=6').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
+    import('./author-studio.js?v=17').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
       .catch(()=>{m.innerHTML='<p class="aw-wait">Мастерская не загрузилась. Обновите страницу.</p>';});
   }
   const SWATCHES=['#f2f6f8','#c9ced4','#8a9098','#4a5058','#1b1f24','#08090b','#84d9fd','#2f8cff','#1a3cff','#6a3cff','#b04cff','#ff4fd8','#ff3b5c','#e81e1e','#8b0f0f','#ff7a1a','#ffb800','#f5e04a','#d8b45a','#9a7a35','#7dff4a','#22c55e','#0f766e','#5b4636'];
@@ -116,7 +116,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     const partName=Object.fromEntries(PARTS.map(p=>[p.id,p.name]));
     const patName=Object.fromEntries(PATTERNS.map(p=>[p.id,p.name]));
     const finName=Object.fromEntries(FINISHES.map(f=>[f.id,f.name]));
-    let part='body',all=false,tab='paint',slot=0,selected=null,model=null,busy=false,filter='all',page=0;
+    let sort='pop',part='body',all=false,tab='paint',slot=0,selected=null,model=null,busy=false,filter='all',page=0;
     m.dataset.step='1';
     m.innerHTML=`<canvas class="aw-scene" aria-label="3D-кейс: тяните, чтобы повернуть"></canvas>
       <header class="aw-head">
@@ -142,11 +142,15 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       </aside>
       <p class="aw-hint" data-s1 data-note>Тяните — крутить · колесо — ближе · клик по детали — выбрать её</p>
       <section class="aw-panel aw-drop" data-s2 aria-label="Дроп кейса">
-        <header><h2>Дроп кейса</h2><button type="button" class="aw-sel" data-filter="selected" aria-pressed="false">Выбрано <b>0</b></button></header>
-        <div class="aw-search"><input type="search" data-search placeholder="Найти предмет" aria-label="Найти предмет"><input data-min type="number" min="0" placeholder="От, ₽" aria-label="Минимальная цена"><input data-max type="number" min="0" placeholder="До, ₽" aria-label="Максимальная цена"></div>
-        <div data-filters class="aw-filters"></div><div class="aw-items" data-grid></div><div class="aw-pages" data-pages></div>
+        <header class="awd-head"><div><h2>Дроп кейса</h2><small>От 1 до 100 предметов · нажмите на скин, чтобы положить его в кейс</small></div>
+          <div class="awd-price"><span>Цена открытия</span><output data-price aria-live="polite"></output></div></header>
+        <nav class="awd-rar" data-filters aria-label="Редкость"></nav>
+        <div class="awd-tools"><input type="search" data-search placeholder="Найти скин" aria-label="Найти скин"><input data-min type="number" min="0" placeholder="От, ₽" aria-label="Минимальная цена"><input data-max type="number" min="0" placeholder="До, ₽" aria-label="Максимальная цена">
+          <select data-sort aria-label="Сортировка"><option value="pop">Разные модели</option><option value="exp">Сначала дорогие</option><option value="cheap">Сначала дешёвые</option></select></div>
+        <div class="awd-grid" data-grid></div>
+        <div class="aw-pages" data-pages></div>
+        <div class="awd-tray"><b>В кейсе <span data-count></span></b><div class="awd-tray-list" data-tray></div><button type="button" class="awd-showsel" data-filter="selected">Только выбранные</button></div>
       </section>
-      <div class="aw-sum" data-s2><span>Цена открытия</span><output data-price aria-live="polite"></output><small data-count></small></div>
       <footer class="aw-foot">
         <label class="aw-name"><span>Название кейса</span><input data-title maxlength="60" placeholder="Придумайте название" value="${esc(a.title)}"></label>
         <div class="aw-act" data-s1>${btn('Сохранить черновик','save')}<button type="button" class="pf2-dep aw-next" data-go="2">Далее: дроп ›</button></div>
@@ -189,7 +193,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     function go(step){
       m.dataset.step=String(step);
       m.querySelectorAll('.aw-steps [data-go]').forEach(b=>b.toggleAttribute('aria-current',b.dataset.go===String(step)));
-      model?.setShift(step===2&&innerWidth>900?.2:0);
+      model?.takeoff(step===2);
       if(step===2)render();
     }
     // --- дроп (логика первой версии) ---
@@ -198,7 +202,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       const version=++quoteVersion,names=[...a.names],output=q('[data-price]');
       a.price=null;
       output.textContent=names.length?'Считаем…':'Выберите предметы';
-      q('[data-count]').textContent=names.length?`${names.length} из 100 предметов`:'';
+      q('[data-count]').textContent=`${names.length} / 100`;
       pendingPrice=(names.length?rpc('author_price',{p_names:names}):Promise.resolve(0)).then(price=>{
         if(version!==quoteVersion)return;
         a.price=Number(price);
@@ -219,16 +223,25 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     }));
     pool.sort((x,y)=>priority.get(x.name)-priority.get(y.name));
     const filters={all:'Все',jackpot:'Джекпот',...Object.fromEntries(['rare','covert','classified','restricted','milspec','uncommon','common'].map(k=>[k,rar[k].n]))};
+    const RCOL={rare:1,covert:1,classified:1,restricted:1,milspec:1,uncommon:1,common:1};
+    const finishOf=s=>(s.f||s.name).replace(/s*([^()]*)$/,'').replace(/^.*|s*/,'');
+    const dropCard=(s,on,i)=>`<button type="button" class="awd-card r-${s.r}" data-item="${esc(s.name)}" aria-pressed="${on}" style="--i:${i}" title="${esc(s.name)}">
+      <span class="awd-glow"></span><img loading="lazy" src="${esc(img(s))}" alt=""><span class="awd-check" aria-hidden="true">✓</span>
+      <span class="awd-meta"><small>${esc(s.w||'')}</small><b>${esc(finishOf(s))}</b><span class="awd-foot"><em>${esc(s.q||'')}</em><strong>${prc(s.p)}</strong></span></span><i class="awd-bar"></i></button>`;
     function render(){
-      q('.aw-sel b').textContent=a.names.length;
-      q('.aw-sel').setAttribute('aria-pressed',String(filter==='selected'));
-      q('[data-filters]').innerHTML=Object.entries(filters).map(([k,v])=>`<button type="button" aria-pressed="${filter===k}" data-filter="${k}">${v}</button>`).join('');
+      const picked=new Set(a.names), byRar={};
+      for(const n of a.names){const r=items.find(x=>x.name===n)?.r;if(r)byRar[r]=(byRar[r]||0)+1;}
+      q('[data-filters]').innerHTML=Object.entries(filters).map(([k,v])=>`<button type="button" class="${RCOL[k]?'r-'+k:''}" aria-pressed="${filter===k}" data-filter="${k}">${v}${byRar[k]?`<sup>${byRar[k]}</sup>`:''}</button>`).join('');
+      q('.awd-showsel').setAttribute('aria-pressed',String(filter==='selected'));
       const search=q('[data-search]').value.trim().toLowerCase(),min=+q('[data-min]').value,max=q('[data-max]').value;
-      let rows=pool.filter(s=>s.p>=min&&(!max||s.p<=+max)&&s.name.toLowerCase().includes(search)&&(filter==='selected'?a.names.includes(s.name):['all','jackpot'].includes(filter)||s.r===filter));
-      if(filter==='jackpot')rows.sort((x,y)=>y.p-x.p);
-      const pages=Math.max(1,Math.ceil(rows.length/30));page=Math.min(page,pages-1);
-      q('[data-grid]').innerHTML=rows.slice(page*30,page*30+30).map(s=>itemCard(s.name,true,a.names.includes(s.name))).join('')||'<p class="aw-tip">Предметов нет</p>';
+      let rows=pool.filter(s=>s.p>=min&&(!max||s.p<=+max)&&s.name.toLowerCase().includes(search)&&(filter==='selected'?picked.has(s.name):['all','jackpot'].includes(filter)||s.r===filter));
+      if(filter==='jackpot'||sort==='exp')rows=[...rows].sort((x,y)=>y.p-x.p);
+      else if(sort==='cheap')rows=[...rows].sort((x,y)=>x.p-y.p);
+      const per=24,pages=Math.max(1,Math.ceil(rows.length/per));page=Math.min(page,pages-1);
+      q('[data-grid]').innerHTML=rows.slice(page*per,page*per+per).map((s,i)=>dropCard(s,picked.has(s.name),i)).join('')||'<p class="aw-tip">Ничего не нашлось</p>';
       q('[data-pages]').innerHTML=pages>1?`<button type="button" aria-label="Предыдущая страница" data-action="prev" ${page?'':'disabled'}>‹</button><span>${page+1} / ${pages}</span><button type="button" aria-label="Следующая страница" data-action="next" ${page+1<pages?'':'disabled'}>›</button>`:'';
+      const chosen=a.names.map(n=>items.find(x=>x.name===n)).filter(Boolean).sort((x,y)=>y.p-x.p);
+      q('[data-tray]').innerHTML=chosen.length?chosen.map(s=>`<button type="button" class="awd-mini r-${s.r}" data-item="${esc(s.name)}" title="Убрать: ${esc(s.name)}"><img src="${esc(img(s))}" alt=""><strong>${prc(s.p)}</strong><span class="awd-x" aria-hidden="true">×</span><i class="awd-bar"></i></button>`).join(''):'<p class="aw-tip">пусто — нажмите на скин</p>';
     }
     async function addPicture(file){
       if(a.design.stickers.length>=6)throw Error('На кейсе уже шесть картинок');
@@ -255,6 +268,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     m.onchange=async e=>{
       const t=e.target;
       if(t.dataset.all!=null){all=t.checked;draw();if(!all)model?.select(part);return;}
+      if(t.dataset.sort!=null){sort=t.value;page=0;return render();}
       if(t.dataset.file!=null){const f=t.files[0];t.value='';if(f)try{await addPicture(f);}catch(err){report(err);}}
     };
     m.onclick=async e=>{

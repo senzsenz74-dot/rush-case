@@ -8,6 +8,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
+import { loadArena } from './author-arena.js?v=11';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 export const PARTS = [
   { id: 'lid', name: 'Крышка', mat: /^RUSH2_Top$/ },
@@ -164,27 +169,6 @@ function patternMaterial(base, part, shared) {
   return mat;
 }
 
-function ringTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 1024;
-  const g = c.getContext('2d'), m = 512;
-  g.translate(m, m);
-  g.strokeStyle = 'rgba(190,225,245,.16)'; g.lineWidth = 2;
-  for (const r of [500, 430, 300]) { g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke(); }
-  for (let i = 0; i < 120; i++) {
-    const a = i / 120 * Math.PI * 2, long = i % 10 === 0;
-    g.strokeStyle = long ? 'rgba(132,217,253,.5)' : 'rgba(190,225,245,.2)'; g.lineWidth = long ? 4 : 2;
-    g.beginPath(); g.moveTo(Math.cos(a) * 440, Math.sin(a) * 440); g.lineTo(Math.cos(a) * (long ? 492 : 470), Math.sin(a) * (long ? 492 : 470)); g.stroke();
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return t;
-}
-function glowTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d'), gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-  gr.addColorStop(0, 'rgba(132,217,253,.55)'); gr.addColorStop(.45, 'rgba(132,217,253,.16)'); gr.addColorStop(1, 'rgba(132,217,253,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
 function dotTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -192,16 +176,24 @@ function dotTexture() {
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 }
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
 export async function mountStudio(canvas, design, hooks = {}) {
   ensureParts(design);
-  const { scene: gltf } = await new GLTFLoader().loadAsync('assets/cs2case/case.glb');
+  const [{ scene: gltf }, arena] = await Promise.all([
+    new GLTFLoader().loadAsync('assets/cs2case/case.glb'),
+    loadArena().catch(err => { console.warn('арена не загрузилась', err); return null; }),
+  ]);
   const root = gltf.getObjectByName('CASE_ROOT') || gltf;
   for (const name of ['LOGO_BLAST', 'KEY']) { const o = root.getObjectByName(name); if (o) o.visible = false; }
   if (root !== gltf) root.quaternion.identity();
 
   const world = new THREE.Scene();
-  const caseGroup = new THREE.Group();   // падает и качается
+  world.background = new THREE.Color(0x03050a);
+  world.fog = new THREE.Fog(0x03050a, 22, 60);
+  if (arena) world.add(arena.root);
+  const BASE_Y = arena ? arena.PAD_TOP : 0;
+  const caseGroup = new THREE.Group();   // падает, крутится, взлетает
   const fit = new THREE.Group();         // масштаб модели: дно на y=0, центр на оси
   fit.add(root); caseGroup.add(fit); world.add(caseGroup);
   world.updateMatrixWorld(true);
@@ -215,109 +207,119 @@ export async function mountStudio(canvas, design, hooks = {}) {
   box = new THREE.Box3().setFromObject(root, true);
   const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
 
-  // Общие юниформы узора: координаты кейса не зависят от того, где он сейчас летит
   const shared = { uInv: { value: new THREE.Matrix4() }, uMin: { value: box.min.clone() }, uSize: { value: size.clone() } };
   const partMats = {};
   const meshes = [];
   root.traverseVisible(o => {
     if (!o.isMesh) return;
-    o.castShadow = true; o.receiveShadow = true;
+    o.castShadow = true;
     meshes.push(o);
+    if (/VELVET/i.test(o.material?.name || '')) { o.material = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: .85 }); return; }
     const part = PARTS.find(p => p.mat.test(o.material?.name || ''));
     if (!part) return;
     partMats[part.id] ||= patternMaterial(o.material, part.id, shared);
     o.material = partMats[part.id];
   });
 
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .95;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(world, null));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .7, .45, 1.15);
+  composer.addPass(bloom); composer.addPass(new OutputPass());
   const room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromScene(room, .04); world.environment = env.texture; room.dispose(); pmrem.dispose();
 
-  // Свет: ключевой сверху-спереди с тенью, голубой контровой сзади
-  world.add(new THREE.HemisphereLight(0xdfe9f2, 0x1a2229, .55));
-  const key = new THREE.DirectionalLight(0xfff3e6, 2.6);
-  key.position.set(2.6, 6, -3.4); key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 14 });
-  key.shadow.bias = -.0004; key.shadow.radius = 4;
-  world.add(key);
-  const rim = new THREE.DirectionalLight(0x84d9fd, 2.4); rim.position.set(-3, 2.4, 4); world.add(rim);
-  const fill = new THREE.DirectionalLight(0xbfd4e6, .7); fill.position.set(-4, 1.5, -2); world.add(fill);
+  // Свет для кейса (арена освещена запечённым светом и на эти лампы не реагирует)
+  world.add(new THREE.HemisphereLight(0xc8d8ea, 0x1a2229, .3));
+  const key = new THREE.SpotLight(0xfff1e2, 90, 16, .5, .55, 1.4);
+  key.position.set(0, 8.5, -1.5); key.target.position.set(0, 0, 0); world.add(key, key.target);
+  key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -.0004; key.shadow.radius = 5;
+  const front = new THREE.DirectionalLight(0xdfe9ff, 1.1); front.position.set(1.5, 3, -6); world.add(front);
+  const rim = new THREE.DirectionalLight(0x4ea4ff, 2.4); rim.position.set(-5, 3, 3); world.add(rim);
+  const rim2 = new THREE.DirectionalLight(0xff8a3a, 2.4); rim2.position.set(5, 3, 3); world.add(rim2);
 
-  // Подиум
-  const stage = new THREE.Group(); world.add(stage);
-  const R = 1.95;
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(R, R + .08, .18, 128), new THREE.MeshStandardMaterial({ color: 0x1a2229, metalness: .7, roughness: .38 }));
-  disc.position.y = -.09; disc.receiveShadow = true; stage.add(disc);
-  const ringMat = new THREE.MeshBasicMaterial({ color: 0x84d9fd, toneMapped: false });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(R + .01, .014, 8, 200), ringMat);
-  ring.rotation.x = Math.PI / 2; ring.position.y = .001; stage.add(ring);
-  const marks = new THREE.Mesh(new THREE.CircleGeometry(R, 96), new THREE.MeshBasicMaterial({ map: ringTexture(), transparent: true, depthWrite: false }));
-  marks.rotation.x = -Math.PI / 2; marks.position.y = .002; stage.add(marks);
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(R, 96), new THREE.ShadowMaterial({ opacity: .55 }));
-  shadow.rotation.x = -Math.PI / 2; shadow.position.y = .003; shadow.receiveShadow = true; stage.add(shadow);
-  const halo = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshBasicMaterial({ map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  halo.rotation.x = -Math.PI / 2; halo.position.y = -.19; stage.add(halo);
-  // Луч прожектора сверху
+  // Тень кейса на подиуме + луч сверху (горит ярче при взлёте)
+  const fx = new THREE.Group(); world.add(fx);
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(2.05, 96), new THREE.ShadowMaterial({ opacity: .6 }));
+  shadow.rotation.x = -Math.PI / 2; shadow.position.y = BASE_Y + .002; shadow.receiveShadow = true; fx.add(shadow);
   const beamMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uA: { value: .025 } },
     vertexShader: 'varying float vY; void main(){ vY = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: 'varying float vY; void main(){ gl_FragColor = vec4(vec3(.62,.84,1.), .07 * pow(vY, 1.6)); }',
+    fragmentShader: 'uniform float uA; varying float vY; void main(){ gl_FragColor = vec4(vec3(.6,.85,1.), uA * pow(vY, 1.5)); }',
   });
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(.35, R * .95, 7, 64, 1, true), beamMat);
-  beam.position.y = 3.5; stage.add(beam);
-  // Пылинки в луче
-  const dustN = 140, dustPos = new Float32Array(dustN * 3), dustSpd = new Float32Array(dustN);
-  for (let i = 0; i < dustN; i++) {
-    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * R * .9;
-    dustPos.set([Math.cos(a) * r, Math.random() * 5, Math.sin(a) * r], i * 3); dustSpd[i] = .05 + Math.random() * .12;
-  }
-  const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(.5, 2.05, 8.2, 64, 1, true), beamMat);
+  beam.position.y = BASE_Y + 4.1; fx.add(beam);
   const dot = dotTexture();
-  const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ size: .035, map: dot, transparent: true, opacity: .55, depthWrite: false, color: 0xcfeaff, blending: THREE.AdditiveBlending }));
-  stage.add(dust);
-  // Облако при ударе
-  const puffN = 90, puffPos = new Float32Array(puffN * 3), puffVel = new Float32Array(puffN * 3);
-  const puffGeo = new THREE.BufferGeometry(); puffGeo.setAttribute('position', new THREE.BufferAttribute(puffPos, 3));
-  const puffMat = new THREE.PointsMaterial({ size: .16, map: dot, transparent: true, opacity: 0, depthWrite: false, color: 0xb8c7d2 });
-  const puff = new THREE.Points(puffGeo, puffMat); stage.add(puff);
-  let puffAge = 9;
-  function burst(power) {
-    for (let i = 0; i < puffN; i++) {
-      const a = Math.random() * Math.PI * 2, r = .3 + Math.random() * .25;
-      const x = Math.cos(a) * size.x * .5 * r * 2.2, z = Math.sin(a) * size.z * .5 * r * 2.2;
-      puffPos.set([x, .03 + Math.random() * .05, z], i * 3);
+  // Облако пыли при ударе и искры при взлёте
+  function particles(n, size, color, blending) {
+    const pos = new Float32Array(n * 3), vel = new Float32Array(n * 3);
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({ size, map: dot, transparent: true, opacity: 0, depthWrite: false, color, blending });
+    fx.add(new THREE.Points(geo, mat));
+    return { n, pos, vel, geo, mat, age: 9, life: 1.4, grav: .2, drag: .94 };
+  }
+  const puff = particles(90, .2, 0xb8c7d2, THREE.NormalBlending);
+  const sparks = particles(160, .07, 0x9fe6ff, THREE.AdditiveBlending); sparks.life = 1.2; sparks.grav = 3; sparks.drag = .985;
+  function burst(p, power, up) {
+    for (let i = 0; i < p.n; i++) {
+      const a = Math.random() * Math.PI * 2, r = .5 + Math.random() * .6;
+      p.pos.set([Math.cos(a) * size.x * .5 * r, BASE_Y + .05 + Math.random() * .1, Math.sin(a) * size.z * .5 * r * 1.6], i * 3);
       const v = (.8 + Math.random() * 1.6) * power;
-      puffVel.set([Math.cos(a) * v, (.15 + Math.random() * .5) * power, Math.sin(a) * v], i * 3);
+      p.vel.set([Math.cos(a) * v, (up ? 2 + Math.random() * 5 : .15 + Math.random() * .5) * power, Math.sin(a) * v], i * 3);
     }
-    puffGeo.attributes.position.needsUpdate = true; puffAge = 0;
+    p.geo.attributes.position.needsUpdate = true; p.age = 0;
+  }
+  function stepParticles(p, dt) {
+    if (p.age >= p.life) return;
+    p.age += dt;
+    for (let i = 0; i < p.n; i++) {
+      p.vel[i * 3] *= p.drag; p.vel[i * 3 + 1] = p.vel[i * 3 + 1] * p.drag - p.grav * dt; p.vel[i * 3 + 2] *= p.drag;
+      p.pos[i * 3] += p.vel[i * 3] * dt; p.pos[i * 3 + 1] = Math.max(BASE_Y, p.pos[i * 3 + 1] + p.vel[i * 3 + 1] * dt); p.pos[i * 3 + 2] += p.vel[i * 3 + 2] * dt;
+    }
+    p.geo.attributes.position.needsUpdate = true;
+    p.mat.opacity = Math.max(0, (p === sparks ? 1 : .5) * (1 - p.age / p.life));
   }
 
-  // Камера: орбита вокруг кейса
-  const camera = new THREE.PerspectiveCamera(32, 1, .05, 60);
-  const target = new THREE.Vector3(0, size.y * .3, 0);
-  const view = { theta: Math.PI + .55, phi: 1.1, dist: 8.4, shiftX: 0 };
+  // Камера зрителя: смотрит на сцену спереди, мышью крутим кейс, а не камеру
+  const camera = new THREE.PerspectiveCamera(36, 1, .05, 90);
+  const aim = new THREE.Vector3();
+  const view = { yaw: 0, elev: .1, dist: 11.5, shiftX: 0, lift: 3.0 };
   const want = { ...view };
-  let vTheta = 0, vPhi = 0, lastInput = performance.now(), shake = 0;
+  let spin = 0, vSpin = 0, tilt = 0, lastInput = performance.now(), shake = 0, par = { x: 0, y: 0 };
 
-  // Падение
-  const fall = { y: 4.2, v: 0, bounces: 0, tilt: .22, done: false };
-  function drop() {
-    Object.assign(fall, { y: 4.2, v: 0, bounces: 0, tilt: (Math.random() - .5) * .5, done: false });
-    caseGroup.position.y = fall.y; decalBox.visible = false;
+  // Падение и взлёт
+  const fall = { y: 4.6, v: 0, bounces: 0, tilt: .22, done: false };
+  const fly = { on: false, t: 0, from: 0 };
+  function drop(from = 4.6) {
+    Object.assign(fall, { y: from, v: 0, bounces: 0, tilt: (Math.random() - .5) * .5, done: false });
+    caseGroup.position.y = BASE_Y + fall.y;
+  }
+  function takeoff(on) {
+    if (on === fly.on) return;
+    fly.on = on; fly.t = 0;
+    if (on) {
+      fall.done = true; fly.from = caseGroup.position.y - BASE_Y;
+      vSpin += .35; burst(sparks, 1, true); arena?.flash(); shake = .18;
+      want.shiftX = innerWidth > 900 ? .22 : 0; want.dist = 13; want.lift = 3; want.elev = .12;
+    } else {
+      want.shiftX = 0; want.dist = 11.5; want.lift = 3.0; want.elev = .1;
+      drop(caseGroup.position.y - BASE_Y);
+    }
   }
 
-  // Фото и логотипы на корпусе (как в первой версии, но приклеены к кейсу)
+  // Фото и логотипы на корпусе
   const decalBox = new THREE.Group(); caseGroup.add(decalBox);
   const decals = new Map(), textures = new Map();
   const ray = new THREE.Raycaster();
   const faces = { front: [0, 0, -1], back: [0, 0, 1], left: [-1, 0, 0], right: [1, 0, 0], top: [0, 1, 0], bottom: [0, -1, 0] };
   function atRest(fn) {
-    const y = caseGroup.position.y, rz = caseGroup.rotation.z;
-    caseGroup.position.y = 0; caseGroup.rotation.z = 0; caseGroup.updateMatrixWorld(true);
-    try { return fn(); } finally { caseGroup.position.y = y; caseGroup.rotation.z = rz; caseGroup.updateMatrixWorld(true); }
+    const p = caseGroup.position.clone(), r = caseGroup.rotation.clone(), s = caseGroup.scale.clone();
+    caseGroup.position.set(0, 0, 0); caseGroup.rotation.set(0, 0, 0); caseGroup.scale.set(1, 1, 1); caseGroup.updateMatrixWorld(true);
+    try { return fn(); } finally { caseGroup.position.copy(p); caseGroup.rotation.copy(r); caseGroup.scale.copy(s); caseGroup.updateMatrixWorld(true); }
   }
   function place(s) {
     atRest(() => {
@@ -344,7 +346,6 @@ export async function mountStudio(canvas, design, hooks = {}) {
       const pieces = meshes.map(m => new DecalGeometry(m, hit.point, orient.rotation, new THREE.Vector3(side, side, .3)));
       const ok = pieces.filter(g => g.attributes.position.count);
       const geo = ok.length ? mergeGeometries(ok) : new THREE.BufferGeometry();
-      geo.applyMatrix4(caseGroup.matrixWorld.clone().invert());
       decal.geometry.dispose(); decal.geometry = geo;
       pieces.forEach(g => g.dispose());
     });
@@ -357,7 +358,6 @@ export async function mountStudio(canvas, design, hooks = {}) {
     design.stickers.forEach(place);
   }
 
-  // Применить оформление к материалам
   function applyDesign() {
     const parts = ensureParts(design);
     for (const p of PARTS) {
@@ -376,7 +376,6 @@ export async function mountStudio(canvas, design, hooks = {}) {
     design.color = parts.body.c[0];
   }
 
-  // Подсветка выбранной части
   let selPart = null, selPulse = 0;
   function select(id) { selPart = id; selPulse = 1; }
 
@@ -390,32 +389,35 @@ export async function mountStudio(canvas, design, hooks = {}) {
     return hit?.object.material?.userData?.part || null;
   }
   function moveSticker(e, s) {
-    atRest(() => {
-      pointerRay(e);
-      const hit = ray.intersectObjects(meshes, false)[0]; if (!hit) return;
-      const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-      const axis = ['x', 'y', 'z'].sort((a, b) => Math.abs(n[b]) - Math.abs(n[a]))[0];
-      const uA = axis === 'x' ? 'z' : 'x', vA = axis === 'y' ? 'z' : 'y';
-      s.face = axis === 'x' ? (n.x > 0 ? 'right' : 'left') : axis === 'y' ? (n.y > 0 ? 'top' : 'bottom') : (n.z < 0 ? 'front' : 'back');
-      s.u = THREE.MathUtils.clamp((hit.point[uA] - box.min[uA]) / size[uA], 0, 1);
-      s.v = THREE.MathUtils.clamp((hit.point[vA] - box.min[vA]) / size[vA], 0, 1);
-    });
+    pointerRay(e);
+    const hit = ray.intersectObjects(meshes, false)[0]; if (!hit) return;
+    // точку и нормаль переводим в систему кейса «в покое»
+    const inv = caseGroup.matrixWorld.clone().invert();
+    const pt = hit.point.clone().applyMatrix4(inv);
+    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).transformDirection(inv);
+    const axis = ['x', 'y', 'z'].sort((a, b) => Math.abs(n[b]) - Math.abs(n[a]))[0];
+    const uA = axis === 'x' ? 'z' : 'x', vA = axis === 'y' ? 'z' : 'y';
+    s.face = axis === 'x' ? (n.x > 0 ? 'right' : 'left') : axis === 'y' ? (n.y > 0 ? 'top' : 'bottom') : (n.z < 0 ? 'front' : 'back');
+    s.u = THREE.MathUtils.clamp((pt[uA] - box.min[uA]) / size[uA], 0, 1);
+    s.v = THREE.MathUtils.clamp((pt[vA] - box.min[vA]) / size[vA], 0, 1);
     place(s);
   }
 
   let drag = null, dragSticker = null, moved = 0, hoverAt = 0;
   canvas.onpointerdown = e => {
     if (!e.isPrimary || e.button !== 0) return;
-    drag = [e.clientX, e.clientY]; moved = 0; lastInput = performance.now(); vTheta = vPhi = 0;
+    drag = [e.clientX, e.clientY]; moved = 0; lastInput = performance.now(); vSpin = 0;
     canvas.setPointerCapture(e.pointerId);
     const s = hooks.selectedSticker?.(), d = decals.get(s);
-    if (d && fall.done) {
+    if (d && fall.done && !fly.on) {
       pointerRay(e);
       const ph = ray.intersectObject(d)[0], bh = ray.intersectObjects(meshes, false)[0];
       if (ph && (!bh || ph.distance <= bh.distance + .02)) dragSticker = s;
     }
   };
   canvas.onpointermove = e => {
+    const r = canvas.getBoundingClientRect();
+    par.x = (e.clientX - r.left) / r.width - .5; par.y = (e.clientY - r.top) / r.height - .5;
     if (!drag) {
       const now = performance.now();
       if (now - hoverAt > 70 && e.pointerType === 'mouse') { hoverAt = now; canvas.style.cursor = partAt(e) ? 'pointer' : 'grab'; }
@@ -424,8 +426,8 @@ export async function mountStudio(canvas, design, hooks = {}) {
     const dx = e.clientX - drag[0], dy = e.clientY - drag[1];
     moved += Math.abs(dx) + Math.abs(dy); drag = [e.clientX, e.clientY]; lastInput = performance.now();
     if (dragSticker) return moveSticker(e, dragSticker);
-    want.theta -= dx * .008; want.phi = THREE.MathUtils.clamp(want.phi - dy * .006, .35, 1.52);
-    vTheta = -dx * .008; vPhi = -dy * .006;
+    spin += dx * .01; vSpin = dx * .01;
+    want.elev = THREE.MathUtils.clamp(want.elev + dy * .005, .02, 1.1);
   };
   canvas.onpointerup = canvas.onpointercancel = e => {
     if (!drag) return;
@@ -438,71 +440,69 @@ export async function mountStudio(canvas, design, hooks = {}) {
   };
   canvas.addEventListener('wheel', e => {
     e.preventDefault(); lastInput = performance.now();
-    want.dist = THREE.MathUtils.clamp(want.dist * (1 + Math.sign(e.deltaY) * .08), 4.2, 12);
+    want.dist = THREE.MathUtils.clamp(want.dist * (1 + Math.sign(e.deltaY) * .08), 4.5, 15);
   }, { passive: false });
 
   const clock = new THREE.Clock();
-  const tmpDir = new THREE.Vector3();
+  const eye = new THREE.Vector3();
   function frame() {
-    const dt = Math.min(clock.getDelta(), .05), now = performance.now();
-    // падение с отскоками
-    if (!fall.done) {
-      fall.v -= 14 * dt; fall.y += fall.v * dt;
-      if (fall.y <= 0) {
-        fall.y = 0;
-        const impact = -fall.v;
-        if (fall.bounces === 0) { burst(1); shake = .3; ringMat.color.setRGB(1.6, 2.4, 3); }
-        else if (impact > 1.2) burst(.35);
-        fall.v = impact * .3; fall.bounces++;
-        if (fall.bounces > 3 || fall.v < .25) {
-          fall.done = true; fall.v = 0; decalBox.visible = true; refreshStickers(); hooks.onLanded?.();
+    const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime, now = performance.now();
+    if (fly.on) {
+      fly.t += dt;
+      const a = Math.min(1, fly.t / 1.1), hover = 2.1 + Math.sin(t * 1.6) * .07;
+      // присел → рывок вверх → парит
+      const crouch = fly.t < .16 ? Math.sin(fly.t / .16 * Math.PI) * .12 : 0;
+      caseGroup.position.y = BASE_Y + (fly.t < .16 ? fly.from : fly.from + (hover - fly.from) * ease(Math.min(1, (fly.t - .16) / .95)));
+      caseGroup.scale.set(1 + crouch * .5, 1 - crouch, 1 + crouch * .5);
+      if (!drag && now - lastInput > 1200) vSpin += (.004 - vSpin) * .02;
+      beamMat.uniforms.uA.value += ((a < 1 ? .22 : .1) - beamMat.uniforms.uA.value) * (1 - Math.exp(-dt * 6));
+      arena?.hype(a < 1 ? 1 - a * .6 : .35);
+    } else {
+      caseGroup.scale.set(1, 1, 1);
+      if (!fall.done) {
+        fall.v -= 14 * dt; fall.y += fall.v * dt;
+        if (fall.y <= 0) {
+          fall.y = 0;
+          const impact = -fall.v;
+          if (fall.bounces === 0) { burst(puff, 1); shake = .3; arena?.flash(); }
+          else if (impact > 1.2) burst(puff, .35);
+          fall.v = impact * .3; fall.bounces++;
+          if (fall.bounces > 3 || fall.v < .25) { fall.done = true; fall.v = 0; decalBox.visible = true; refreshStickers(); hooks.onLanded?.(); }
         }
+        fall.tilt *= Math.exp(-dt * 3.2);
+        caseGroup.position.y = BASE_Y + fall.y;
+        caseGroup.rotation.z = fall.done ? 0 : fall.tilt * Math.sin(now * .012);
       }
-      fall.tilt *= Math.exp(-dt * 3.2);
-      caseGroup.position.y = fall.y;
-      caseGroup.rotation.z = fall.done ? 0 : fall.tilt * Math.sin(now * .012);
+      beamMat.uniforms.uA.value += (.025 - beamMat.uniforms.uA.value) * (1 - Math.exp(-dt * 3));
+      arena?.hype(0);
     }
-    ringMat.color.lerp(new THREE.Color(0x84d9fd), 1 - Math.exp(-dt * 3));
-    // облако
-    if (puffAge < 1.4) {
-      puffAge += dt;
-      for (let i = 0; i < puffN; i++) {
-        puffVel[i * 3] *= .94; puffVel[i * 3 + 1] = puffVel[i * 3 + 1] * .94 - .2 * dt; puffVel[i * 3 + 2] *= .94;
-        puffPos[i * 3] += puffVel[i * 3] * dt; puffPos[i * 3 + 1] = Math.max(.01, puffPos[i * 3 + 1] + puffVel[i * 3 + 1] * dt); puffPos[i * 3 + 2] += puffVel[i * 3 + 2] * dt;
-      }
-      puffGeo.attributes.position.needsUpdate = true;
-      puffMat.opacity = Math.max(0, .5 * (1 - puffAge / 1.4));
-    }
-    // пылинки
-    for (let i = 0; i < dustN; i++) { let y = dustPos[i * 3 + 1] + dustSpd[i] * dt; if (y > 5) y = 0; dustPos[i * 3 + 1] = y; }
-    dustGeo.attributes.position.needsUpdate = true;
-    // подсветка выбранной части
+    stepParticles(puff, dt); stepParticles(sparks, dt);
+    // вращение кейса с инерцией; в покое — медленно сам
+    if (!drag) { spin += vSpin; vSpin *= fly.on ? .985 : .92; if (!fly.on && now - lastInput > 6000) spin += dt * .15; }
+    caseGroup.rotation.y = spin;
     selPulse = Math.max(0, selPulse - dt * 1.4);
     for (const p of PARTS) if (partMats[p.id]) partMats[p.id].userData.u.uSel.value = p.id === selPart ? selPulse * selPulse : 0;
+    arena?.update(t, dt);
     // камера
-    if (!drag) {
-      want.theta += vTheta; want.phi = THREE.MathUtils.clamp(want.phi + vPhi, .35, 1.52);
-      vTheta *= .9; vPhi *= .9;
-      if (now - lastInput > 5000) want.theta += dt * .12;
-    }
-    for (const k2 of ['theta', 'phi', 'dist', 'shiftX']) view[k2] += (want[k2] - view[k2]) * (1 - Math.exp(-dt * 9));
+    for (const k2 of ['elev', 'dist', 'shiftX', 'lift']) view[k2] += (want[k2] - view[k2]) * (1 - Math.exp(-dt * 4));
     shake = Math.max(0, shake - dt);
     const w = canvas.clientWidth || 300, h = canvas.clientHeight || 300;
     const pw = Math.floor(w * renderer.getPixelRatio()), ph = Math.floor(h * renderer.getPixelRatio());
-    if (canvas.width !== pw || canvas.height !== ph) renderer.setSize(w, h, false);
+    if (canvas.width !== pw || canvas.height !== ph) { renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
     camera.aspect = w / h;
-    // на узком экране отодвинуть камеру, чтобы кейс влез
-    const fitDist = view.dist * Math.max(1, 1.25 / camera.aspect);
-    tmpDir.set(Math.sin(view.theta) * Math.sin(view.phi), Math.cos(view.phi), Math.cos(view.theta) * Math.sin(view.phi));
-    camera.position.copy(target).addScaledVector(tmpDir, fitDist);
-    if (shake > 0) camera.position.add(new THREE.Vector3((Math.random() - .5) * shake * .12, (Math.random() - .5) * shake * .12, 0));
-    camera.lookAt(target);
-    // сдвиг кадра (на шаге «Дроп» кейс уезжает влево)
+    const d = view.dist * Math.max(1, 1.35 / camera.aspect);
+    const yaw = view.yaw + par.x * .06, el = view.elev - par.y * .03;
+    eye.set(Math.sin(yaw) * Math.cos(el) * d, .75 + Math.sin(el) * d, -Math.cos(yaw) * Math.cos(el) * d);
+    if (shake > 0) eye.add(new THREE.Vector3((Math.random() - .5) * shake * .14, (Math.random() - .5) * shake * .14, 0));
+    camera.position.copy(eye);
+    aim.set(0, view.lift * (1 - Math.min(1, el / .9)) + .75 * Math.min(1, el / .9), 0);
+    camera.lookAt(aim);
     if (Math.abs(view.shiftX) > .001) camera.setViewOffset(w, h, view.shiftX * w, 0, w, h); else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     caseGroup.updateMatrixWorld(true);
     shared.uInv.value.copy(caseGroup.matrixWorld).invert();
-    renderer.render(world, camera);
+    composer.passes[0].camera = camera;
+    composer.render();
   }
 
   applyDesign();
@@ -514,41 +514,37 @@ export async function mountStudio(canvas, design, hooks = {}) {
     if (disposed) return; disposed = true;
     renderer.setAnimationLoop(null); removal.disconnect();
     world.traverse(o => {
-      if (!o.isMesh && !o.isPoints) return;
-      o.geometry.dispose();
+      if (!o.isMesh && !o.isPoints && !o.isSprite) return;
+      o.geometry?.dispose();
       for (const m of [].concat(o.material)) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); }
     });
-    env.dispose(); dot.dispose(); renderer.dispose();
+    arena?.dispose(); env.dispose(); dot.dispose(); renderer.dispose();
   }
   const removal = new MutationObserver(() => { if (!canvas.isConnected) dispose(); });
   removal.observe(document.body, { subtree: true, childList: true });
 
   return {
-    applyDesign, select, drop, dispose,
+    applyDesign, select, dispose,
+    drop: () => { if (!fly.on) drop(); },
+    takeoff,
     refresh: () => { applyDesign(); if (fall.done) refreshStickers(); },
     resizeSticker: s => place(s),
-    setShift: x => { want.shiftX = x; want.dist = x ? 11 : 8.4; },
     preview() {
-      // Чистый снимок для витрины: без подиума, на ровном фоне (каталог вырежет фон)
-      const keep = { ...view }, vis = stage.visible, y = caseGroup.position.y, rz = caseGroup.rotation.z;
-      stage.visible = false; caseGroup.position.y = 0; caseGroup.rotation.z = 0; decalBox.visible = true;
-      Object.assign(view, { theta: Math.PI + .5, phi: 1.2, dist: 6.2, shiftX: 0 });
-      renderer.setClearColor(0x242931, 1);
-      frameStill();
+      // Чистый снимок для витрины: только кейс на ровном фоне (каталог вырежет фон)
+      const hide = [arena?.root, fx].filter(Boolean), bg = world.background, fog = world.fog;
+      const keep = { p: caseGroup.position.clone(), r: caseGroup.rotation.clone(), s: caseGroup.scale.clone() };
+      hide.forEach(o => o.visible = false); world.background = new THREE.Color(0x242931); world.fog = null;
+      caseGroup.position.set(0, 0, 0); caseGroup.rotation.set(0, 0, 0); caseGroup.scale.set(1, 1, 1); decalBox.visible = true;
+      const w = canvas.clientWidth || 300, h = canvas.clientHeight || 300;
+      camera.aspect = w / h; camera.clearViewOffset();
+      camera.position.set(Math.sin(Math.PI + .5) * Math.sin(1.2) * 6.2, size.y * .3 + Math.cos(1.2) * 6.2, Math.cos(Math.PI + .5) * Math.sin(1.2) * 6.2); camera.lookAt(0, size.y * .3, 0); camera.updateProjectionMatrix();
+      caseGroup.updateMatrixWorld(true); shared.uInv.value.copy(caseGroup.matrixWorld).invert();
+      renderer.render(world, camera);
       const out = document.createElement('canvas'); out.width = 320; out.height = Math.round(320 * canvas.height / canvas.width);
       out.getContext('2d').drawImage(canvas, 0, 0, out.width, out.height);
-      renderer.setClearColor(0x000000, 0); stage.visible = vis; caseGroup.position.y = y; caseGroup.rotation.z = rz;
-      Object.assign(view, keep);
+      hide.forEach(o => o.visible = true); world.background = bg; world.fog = fog;
+      caseGroup.position.copy(keep.p); caseGroup.rotation.copy(keep.r); caseGroup.scale.copy(keep.s);
       return out.toDataURL('image/jpeg', .82);
     },
   };
-  function frameStill() {
-    const w = canvas.clientWidth || 300, h = canvas.clientHeight || 300;
-    camera.aspect = w / h; camera.clearViewOffset();
-    tmpDir.set(Math.sin(view.theta) * Math.sin(view.phi), Math.cos(view.phi), Math.cos(view.theta) * Math.sin(view.phi));
-    camera.position.copy(target).addScaledVector(tmpDir, view.dist * Math.max(1, 1.25 / camera.aspect));
-    camera.lookAt(target); camera.updateProjectionMatrix();
-    world.updateMatrixWorld(true); shared.uInv.value.copy(caseGroup.matrixWorld).invert();
-    renderer.render(world, camera);
-  }
 }

@@ -1,0 +1,70 @@
+{
+ "ar_booth_b": {
+  "file": "lm_ar_booth_b.webp",
+  "scale": 5.2451
+ },
+ "ar_booth_o": {
+  "file": "lm_ar_booth_o.webp",
+  "scale": 6.76076
+ },
+ "ar_boothgear_b": {
+  "file": "lm_ar_boothgear_b.webp",
+  "scale": 2.59758
+ },
+ "ar_boothgear_o": {
+  "file": "lm_ar_boothgear_o.webp",
+  "scale": 2.91245
+ },
+ "ar_chairs_b": {
+  "file": "lm_ar_chairs_b.webp",
+  "scale": 2.47061
+ },
+ "ar_chairs_o": {
+  "file": "lm_ar_chairs_o.webp",
+  "scale": 2.77109
+ },
+ "ar_floor": {
+  "file": "lm_ar_floor.webp",
+  "scale": 1.40005
+ },
+ "ar_heads": {
+  "file": "lm_ar_heads.webp",
+  "scale": 3.99808
+ },
+ "ar_screenwall": {
+  "file": "lm_ar_screenwall.webp",
+  "scale": 1.90771
+ },
+ "ar_seats_l": {
+  "file": "lm_ar_seats_l.webp",
+  "scale": 1.90642
+ },
+ "ar_seats_r": {
+  "file": "lm_ar_seats_r.webp",
+  "scale": 2.15033
+ },
+ "ar_stage": {
+  "file": "lm_ar_stage.webp",
+  "scale": 6.61575
+ },
+ "ar_tier_l": {
+  "file": "lm_ar_tier_l.webp",
+  "scale": 1.87529
+ },
+ "ar_tier_r": {
+  "file": "lm_ar_tier_r.webp",
+  "scale": 2.11578
+ },
+ "ar_truss": {
+  "file": "lm_ar_truss.webp",
+  "scale": 1.08696
+ },
+ "ar_walls": {
+  "file": "lm_ar_walls.webp",
+  "scale": 0.4366
+ },
+ "decal_mark": {
+  "file": "lm_decal_mark.webp",
+  "scale": 6.07048
+ }
+}
