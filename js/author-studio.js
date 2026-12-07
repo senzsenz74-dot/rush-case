@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
-import { loadArena } from './author-arena.js?v=18';
+import { loadArena } from './author-arena.js?v=19';
 
 export const PARTS = [
   { id: 'lid', name: 'Крышка', mat: /^RUSH2_Top$/ },

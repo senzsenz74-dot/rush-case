@@ -199,15 +199,15 @@ export async function loadArena() {
   spill.rotation.x = -Math.PI / 2; spill.position.set(0, .006, .55); spill.renderOrder = 1; root.add(spill);   // дальний край (у экрана) ярче
   // Подсветка круга с короной: неоновое кольцо по нарисованному кругу + мягкий ореол
   const ringC = new THREE.Vector3(.1, .012, .135), ringR = 1.86;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(ringR, .022, 8, 160), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, .28, .22), toneMapped: false }));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(ringR, .05, 8, 160), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, .14, .11), toneMapped: false, transparent: true, opacity: .45, depthWrite: false }));
   ring.rotation.x = Math.PI / 2; ring.position.copy(ringC); root.add(ring);
   const haloMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uA: { value: .55 }, uR: { value: ringR } },
     vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: 'uniform float uA; uniform float uR; varying vec2 vP; void main(){ float d = abs(length(vP) - uR); float a = exp(-d * 9.) * .8 + exp(-d * 30.) * .6; float inner = smoothstep(uR, 0., length(vP)) * .12; gl_FragColor = vec4(vec3(1., .16, .12), uA * (a + inner)); }',
+    fragmentShader: 'uniform float uA; uniform float uR; varying vec2 vP; void main(){ float d = abs(length(vP) - uR); float a = exp(-d * 2.6) * .55 + exp(-d * 7.) * .45; float inner = smoothstep(uR, 0., length(vP)) * .14; gl_FragColor = vec4(vec3(1., .16, .12), uA * (a + inner)); }',
   });
-  const halo = new THREE.Mesh(new THREE.CircleGeometry(ringR + .6, 96), haloMat);
+  const halo = new THREE.Mesh(new THREE.CircleGeometry(ringR + 1.4, 128), haloMat);
   halo.rotation.x = -Math.PI / 2; halo.position.copy(ringC).setY(.008); halo.renderOrder = 2; root.add(halo);
   // Дым над сценой
   const cloud = cloudTexture(); disposables.push(cloud);
@@ -236,7 +236,7 @@ export async function loadArena() {
       screenLight.intensity = 4 * scr; spillMat.uniforms.uA.value = .16 * scr;
       const pulse = .75 + .25 * Math.sin(t * 2.1);
       haloMat.uniforms.uA.value = .5 * pulse + flash * .5 + hype * .3;
-      ring.material.color.setRGB(2.4 * (.7 + .3 * pulse), .28, .22);
+      ring.material.color.setRGB(1.2 * (.7 + .3 * pulse), .14, .11);
       for (const m of leds) { m.uniforms.uT.value = t; m.uniforms.uHype.value = Math.max(hype, flash * .8); }
       for (const m of emits) m.color.multiplyScalar(1); // цвет постоянный, вспышка — через экраны и лучи
       const wave = (t % 10) / 1.4 - 1;   // раз в 10 с по лучам слева направо бежит волна света
