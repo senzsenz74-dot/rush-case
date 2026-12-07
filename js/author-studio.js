@@ -8,11 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
-import { loadArena } from './author-arena.js?v=13';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { loadArena } from './author-arena.js?v=14';
 
 export const PARTS = [
   { id: 'lid', name: 'Крышка', mat: /^RUSH2_Top$/ },
@@ -225,10 +221,6 @@ export async function mountStudio(canvas, design, hooks = {}) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(world, null));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .45, .3, 1.15);
-  composer.addPass(bloom); composer.addPass(new OutputPass());
   const room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromScene(room, .04); world.environment = env.texture; room.dispose(); pmrem.dispose();
 
@@ -488,7 +480,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
     shake = Math.max(0, shake - dt);
     const w = canvas.clientWidth || 300, h = canvas.clientHeight || 300;
     const pw = Math.floor(w * renderer.getPixelRatio()), ph = Math.floor(h * renderer.getPixelRatio());
-    if (canvas.width !== pw || canvas.height !== ph) { renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
+    if (canvas.width !== pw || canvas.height !== ph) renderer.setSize(w, h, false);
     camera.aspect = w / h;
     const d = view.dist * Math.max(1, 1.35 / camera.aspect);
     const yaw = view.yaw + par.x * .06, el = view.elev - par.y * .03;
@@ -505,8 +497,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
     camera.updateProjectionMatrix();
     caseGroup.updateMatrixWorld(true);
     shared.uInv.value.copy(caseGroup.matrixWorld).invert();
-    composer.passes[0].camera = camera;
-    composer.render();
+    renderer.render(world, camera);   // напрямую: чётко, со сглаживанием (свечение-постобработку владелец забраковал: «всё светится, размыто»)
   }
 
   applyDesign();

@@ -47,10 +47,9 @@ void main(){
   c *= .86 + .14 * sin(vUv.y * 520.);                                                 // строки развёртки
   c += (hash2(vUv * vec2(640., 360.) + fract(uT * 13.)) - .5) * (.012 + .06 * g);       // шум
   c += vec3(.5, .8, 1.) * step(.985, hash(sl + tick)) * g * .35;                     // белые полосы
-  c *= .92 + .08 * sin(uT * 47.) * g;                                                 // мерцание
   vec2 px = fract(vUv * uGrid);
   c *= .8 + .32 * smoothstep(.62, .2, length(px - .5));
-  gl_FragColor = vec4(max(c, 0.) * (1. + uHype * .4), 1.);
+  gl_FragColor = vec4(min(max(c, 0.) * (1. + uHype * .3), vec3(1.6)), 1.);
   #include <colorspace_fragment>
 }`;
 
@@ -84,10 +83,10 @@ export async function loadArena() {
       leds.push(o.material);
     } else if (/^EMIT_/.test(name)) {
       const tex = old.emissiveMap || old.map;
-      if (tex) o.material = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: .03, color: new THREE.Color(1.5, 1.5, 1.5), toneMapped: false, side: THREE.DoubleSide });
+      if (tex) o.material = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: .03, color: new THREE.Color(1.1, 1.1, 1.1), toneMapped: false, side: THREE.DoubleSide });
       else {
         const col = old.emissive ? old.emissive.clone() : new THREE.Color(0x84d9fd);
-        o.material = new THREE.MeshBasicMaterial({ color: col.multiplyScalar(name === 'EMIT_LENS' ? 4 : 2.6), toneMapped: false });
+        o.material = new THREE.MeshBasicMaterial({ color: col.multiplyScalar(name === 'EMIT_LENS' ? 4 : 3.2), toneMapped: false });
       }
       emits.push(o.material);
     } else if (/^DECAL_/.test(name)) {
