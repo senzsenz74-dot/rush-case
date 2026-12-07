@@ -380,3 +380,6 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 .aw-edge{position:absolute;top:0;bottom:0;z-index:2;width:26%;pointer-events:none;-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
 .aw-edge-l{left:0;-webkit-mask-image:linear-gradient(90deg,#000 20%,transparent);mask-image:linear-gradient(90deg,#000 20%,transparent)}
 .aw-edge-r{right:0;-webkit-mask-image:linear-gradient(270deg,#000 20%,transparent);mask-image:linear-gradient(270deg,#000 20%,transparent)}
+/* зерно плёнки (киношная камера) */
+.aw-grain{position:absolute;inset:-50%;z-index:2;pointer-events:none;opacity:.07;mix-blend-mode:overlay;background-size:160px 160px;animation:awGrain .5s steps(5) infinite}
+@keyframes awGrain{0%{transform:translate(0,0)}20%{transform:translate(-31px,17px)}40%{transform:translate(23px,-41px)}60%{transform:translate(-13px,29px)}80%{transform:translate(37px,9px)}}

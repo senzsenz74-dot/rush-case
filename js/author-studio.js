@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
-import { loadArena } from './author-arena.js?v=16';
+import { loadArena } from './author-arena.js?v=17';
 
 export const PARTS = [
   { id: 'lid', name: 'Крышка', mat: /^RUSH2_Top$/ },
@@ -134,7 +134,7 @@ vec3 rainbow(float t){ return .55 + .45 * cos(6.2832 * (t + vec3(0., .33, .67)))
 `;
 
 function patternMaterial(base, part, shared) {
-  const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, envMapIntensity: 1.1 });
+  const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, envMapIntensity: 1.6 });
   if (base?.normalMap) { mat.normalMap = base.normalMap; mat.normalScale = base.normalScale?.clone() || new THREE.Vector2(1, 1); }
   if (base?.aoMap) mat.aoMap = base.aoMap;
   const u = {
@@ -224,6 +224,19 @@ export async function mountStudio(canvas, design, hooks = {}) {
   const room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromScene(room, .04); world.environment = env.texture; room.dispose(); pmrem.dispose();
 
+  // Кейс отражает арену: снимок окружения из центра сцены (раз в 2.5 с — экраны и лучи живые)
+  const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+  const cubeCam = new THREE.CubeCamera(.1, 80, cubeRT); cubeCam.position.set(0, 1.3, 0);
+  const envGen = new THREE.PMREMGenerator(renderer); let envRT = null, envAt = -99;
+  function captureEnv(t) {
+    if (!arena) return;
+    envAt = t;
+    const hide = [caseGroup, fx, arena.reflector].filter(Boolean), vis = hide.map(o => o.visible);
+    hide.forEach(o => o.visible = false);
+    cubeCam.update(renderer, world);
+    hide.forEach((o, i) => o.visible = vis[i]);
+    const rt = envGen.fromCubemap(cubeRT.texture); world.environment = rt.texture; envRT?.dispose(); envRT = rt;
+  }
   // Свет для кейса (арена освещена запечённым светом и на эти лампы не реагирует)
   world.add(new THREE.HemisphereLight(0xc8d8ea, 0x1a2229, .3));
   const key = new THREE.SpotLight(0xfff1e2, 90, 16, .5, .55, 1.4);
@@ -475,6 +488,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
     selPulse = Math.max(0, selPulse - dt * 1.4);
     for (const p of PARTS) if (partMats[p.id]) partMats[p.id].userData.u.uSel.value = p.id === selPart ? selPulse * selPulse : 0;
     arena?.update(t, dt);
+    if (t - envAt > 2.5) captureEnv(t);
     // камера
     for (const k2 of ['elev', 'dist', 'shiftX', 'lift']) view[k2] += (want[k2] - view[k2]) * (1 - Math.exp(-dt * 4));
     shake = Math.max(0, shake - dt);
@@ -488,11 +502,12 @@ export async function mountStudio(canvas, design, hooks = {}) {
     const caseY = caseGroup.position.y + size.y * .5;
     const zoomK = THREE.MathUtils.clamp((view.dist - 4.5) / 7, 0, 1);
     eye.set(Math.sin(yaw) * Math.cos(el) * d, caseY + Math.sin(el) * d, -Math.cos(yaw) * Math.cos(el) * d);
+    eye.x += Math.sin(t * .53) * .03; eye.y += Math.sin(t * .81 + 1) * .022;   // «дыхание» ручной камеры
     if (shake > 0) eye.add(new THREE.Vector3((Math.random() - .5) * shake * .14, (Math.random() - .5) * shake * .14, 0));
     camera.position.copy(eye);
     const lift = caseY + (view.lift - .75) * zoomK, e9 = Math.min(1, el / .9);
     aim.set(0, lift * (1 - e9) + caseY * e9, 0);
-    camera.lookAt(aim);
+    camera.lookAt(aim); camera.rotateZ(Math.sin(t * .37) * .0025);
     if (Math.abs(view.shiftX) > .001) camera.setViewOffset(w, h, view.shiftX * w, 0, w, h); else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     caseGroup.updateMatrixWorld(true);
@@ -513,7 +528,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
       o.geometry?.dispose();
       for (const m of [].concat(o.material)) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); }
     });
-    arena?.dispose(); env.dispose(); dot.dispose(); renderer.dispose();
+    arena?.dispose(); env.dispose(); envRT?.dispose(); cubeRT.dispose(); envGen.dispose(); dot.dispose(); renderer.dispose();
   }
   const removal = new MutationObserver(() => { if (!canvas.isConnected) dispose(); });
   removal.observe(document.body, { subtree: true, childList: true });

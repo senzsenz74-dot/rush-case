@@ -2,6 +2,8 @@
 // запечённым в карты освещения (вторая UV), живые LED-экраны, лучи голов и дым.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 
 const BASE = 'assets/author/';
 // Оттенки текстур Poly Haven (в Blender — узел «умножить», он в .glb не попадает)
@@ -64,6 +66,31 @@ void main(){ vL = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.); vec3 n =
   vEdge = pow(abs(dot(n, normalize(-mv.xyz))), 1.6); gl_Position = projectionMatrix * mv; }`;
 const BEAM_FRAG = `uniform vec3 uColor; uniform float uAlpha; varying float vL; varying float vEdge;
 void main(){ gl_FragColor = vec4(uColor, uAlpha * vEdge * pow(1. - vL, 1.4)); }`;
+
+function radial(size, stops) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [p, col] of stops) gr.addColorStop(p, col);
+  g.fillStyle = gr; g.fillRect(0, 0, size, size);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// Глянцевый пол сцены: зеркальная картинка складывается со светом поверхности, с лёгкой рябью и затуханием к краям
+const MIRROR = {
+  name: 'GlossFloor',
+  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uStrength: { value: .32 } },
+  vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec2 vP;
+    void main(){ vUv = textureMatrix * vec4(position, 1.); vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uStrength; varying vec4 vUv; varying vec2 vP;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec4 uv = vUv; uv.xy += (h(floor(vP * 40.)) - .5) * .012 * uv.w;
+      vec3 c = texture2DProj(tDiffuse, uv).rgb;
+      c += texture2DProj(tDiffuse, uv + vec4(.006, .004, 0., 0.) * uv.w).rgb;
+      c += texture2DProj(tDiffuse, uv - vec4(.004, .006, 0., 0.) * uv.w).rgb;
+      gl_FragColor = vec4(c / 3. * uStrength, 1.);
+      #include <colorspace_fragment>
+    }`,
+};
 
 export async function loadArena() {
   const [gltf, meta] = await Promise.all([
@@ -131,6 +158,32 @@ export async function loadArena() {
     root.add(m);
     beams.push({ m, mat, dir, phase: i * 1.7, k: m.position.z < 0 ? .15 : .8 });   // передние (между камерой и сценой) слабее
   });
+  // Пятна света на полу под каждым лучом
+  const spotTex = radial(128, [[0, 'rgba(255,255,255,.9)'], [.55, 'rgba(255,255,255,.35)'], [1, 'rgba(255,255,255,0)']]); disposables.push(spotTex);
+  const spotGeo = new THREE.CircleGeometry(1, 40); spotGeo.rotateX(-Math.PI / 2);
+  for (const b of beams) {
+    b.spot = new THREE.Mesh(spotGeo, new THREE.MeshBasicMaterial({ map: spotTex, color: b.mat.uniforms.uColor.value, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .3 }));
+    b.spot.renderOrder = 2; root.add(b.spot);
+  }
+  // Глянцевый верх сцены-клина (форма — как в Blender: x, y → x, -z)
+  const shape = new THREE.Shape([[-3.6, -3.2], [3.6, -3.2], [3.6, 1.4], [0, 3.0], [-3.6, 1.4]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const floorGeo = new THREE.ShapeGeometry(shape); floorGeo.rotateX(-Math.PI / 2);
+  const reflector = new Reflector(floorGeo, { shader: MIRROR, textureWidth: Math.min(1024, innerWidth * .5) | 0, textureHeight: Math.min(1024, innerHeight * .5) | 0, clipBias: .003 });
+  reflector.material.transparent = true; reflector.material.blending = THREE.AdditiveBlending; reflector.material.depthWrite = false;
+  reflector.position.y = .0015; reflector.renderOrder = 0; root.add(reflector);
+  // Блики в объективе от дальних голов (смотрят в сторону зрителя)
+  const flareMain = radial(256, [[0, 'rgba(255,255,255,1)'], [.12, 'rgba(255,255,255,.6)'], [.4, 'rgba(160,200,255,.12)'], [1, 'rgba(160,200,255,0)']]);
+  const flareRing = radial(128, [[0, 'rgba(255,255,255,0)'], [.7, 'rgba(255,255,255,0)'], [.82, 'rgba(255,255,255,.35)'], [1, 'rgba(255,255,255,0)']]);
+  disposables.push(flareMain, flareRing);
+  for (const b of beams.filter(b => b.m.position.z > 0).sort((a, c) => Math.abs(a.m.position.x) - Math.abs(c.m.position.x)).slice(0, 2)) {
+    const col = b.mat.uniforms.uColor.value;
+    const lf = new Lensflare();
+    lf.addElement(new LensflareElement(flareMain, 220, 0, col));
+    lf.addElement(new LensflareElement(flareRing, 90, .5, col));
+    lf.addElement(new LensflareElement(flareRing, 140, .8, col));
+    lf.addElement(new LensflareElement(flareMain, 50, 1, col));
+    lf.position.copy(b.m.position); root.add(lf);
+  }
   // Дым над сценой
   const cloud = cloudTexture(); disposables.push(cloud);
   const smoke = [];
@@ -144,21 +197,30 @@ export async function loadArena() {
   }
   let hype = 0, flash = 0;
   const tmp = new THREE.Vector3();
+  const hit = new THREE.Vector3();
   return {
-    root, PAD_TOP,
+    root, PAD_TOP, reflector,
     hype(k) { hype = k; },
     flash() { flash = 1; },
     update(t, dt) {
       flash = Math.max(0, flash - dt * 1.6);
       for (const m of leds) { m.uniforms.uT.value = t; m.uniforms.uHype.value = Math.max(hype, flash * .8); }
       for (const m of emits) m.color.multiplyScalar(1); // цвет постоянный, вспышка — через экраны и лучи
+      const wave = (t % 10) / 1.4 - 1;   // раз в 10 с по лучам слева направо бежит волна света
       for (const b of beams) {
-        tmp.copy(b.dir); tmp.x += Math.sin(t * .45 + b.phase) * .28; tmp.z += Math.cos(t * .37 + b.phase) * .18; tmp.normalize();
+        tmp.copy(b.dir); tmp.x += Math.sin(t * .4 + b.phase) * .42; tmp.z += Math.cos(t * .31 + b.phase) * .26; tmp.normalize();
         b.m.quaternion.setFromUnitVectors(up, tmp);
-        b.mat.uniforms.uAlpha.value = (.07 + hype * .1 + flash * .08) * b.k;
+        const xn = -b.m.position.x / 11, boost = Math.exp(-((xn - wave) ** 2) * 10);
+        b.mat.uniforms.uAlpha.value = (.07 + hype * .1 + flash * .08 + boost * .09) * b.k;
+        // куда луч упирается: в сцену (y=0) или в пол зала (y=-0.8)
+        let k2 = (0 - b.m.position.y) / tmp.y; hit.copy(b.m.position).addScaledVector(tmp, k2);
+        if (Math.abs(hit.x) > 3.8 || hit.z < -3.2 || hit.z > 3.4) { k2 = (-.8 - b.m.position.y) / tmp.y; hit.copy(b.m.position).addScaledVector(tmp, k2); }
+        b.spot.position.set(hit.x, hit.y + .006, hit.z);
+        b.spot.scale.setScalar(.12 + 1.08 * Math.min(1, k2 / 12));
+        b.spot.material.opacity = (.22 + boost * .35 + flash * .3) * (k2 < 13 ? 1 : 0);
       }
       for (const s of smoke) { s.position.x += s.userData.v * dt; if (Math.abs(s.position.x) > 11) s.userData.v *= -1; }
     },
-    dispose() { disposables.forEach(d => d.dispose()); beamGeo.dispose(); },
+    dispose() { disposables.forEach(d => d.dispose()); beamGeo.dispose(); spotGeo.dispose(); reflector.dispose(); },
   };
 }
