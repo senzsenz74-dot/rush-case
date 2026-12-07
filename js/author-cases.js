@@ -74,42 +74,131 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     }catch{}
     return draft();
   }
+  // Мастерская: шаг 1 — оформление на 3D-подиуме, шаг 2 — выбор дропа (тот же кейс уезжает влево)
   function editor(root,a=resumeDraft()) {
     const m=document.createElement('div');
-    m.className='au-studio';
+    m.className='aw';
     root.replaceChildren(m);
-    m.innerHTML=`<header class="au-studio-head">
-      <a href="#/cases" class="au-back">‹ Кейсы</a><h1>Создать свой кейс</h1>
-      <details class="au-rules"><summary>Правила</summary><div>
-        <h3>Правила размещения</h3>
-        <p>Размещение стоит 500 ₽. После оплаты модератор проверит название, оформление и шансы. Цена открытия рассчитывается по выбранному дропу. Одобренный кейс появится в авторских кейсах и на бирже.</p>
-        <p>При отказе 500 ₽ вернутся на ваш баланс. Кейс останется в черновиках для редактирования.</p>
-        <p>За каждое оплаченное открытие другим игроком вы получаете 5% в реферальный кошелёк до продажи кейса сайту.</p>
-      </div></details></header>
-      <div class="au-editor"><section class="au-design" aria-label="Оформление кейса">
-        ${stage('3D-модель кейса','<p data-note>Загружаем модель…</p>')}
-        <div class="au-settings">
-          <div class="au-tools"><label class="au-color"><input type="color" value="${esc(a.design.color)}"> Цвет корпуса</label>
-          <label class="au-upload"><span aria-hidden="true">＋</span> Добавить фото<input type="file" accept="image/*" aria-label="Добавить фото"></label></div>
-          <div class="au-controls" data-stickers></div>
-          <label class="au-photo-size" hidden>Размер фото<input type="range" min="25" max="300" step="5" value="100" data-scale><output>100%</output></label>
-          <div class="au-fields"><label>Название кейса<input data-title maxlength="60" placeholder="Введите название" value="${esc(a.title)}"></label>
-          <label>Цена открытия<output class="au-auto-price" data-price aria-live="polite"></output></label></div>
-          <div class="au-controls" data-mine></div>
-        </div></section>
-        <section class="au-catalog" aria-label="Дроп кейса">
-          <header class="au-catalog-head"><h2>Дроп кейса</h2><button class="au-selected" data-filter="selected" aria-pressed="false">Выбрано <b>0</b></button></header>
-          <div class="au-search"><input type="search" data-search placeholder="Найти предмет" aria-label="Найти предмет"><input data-min type="number" min="0" placeholder="От, ₽" aria-label="Минимальная цена"><input data-max type="number" min="0" placeholder="До, ₽" aria-label="Максимальная цена"></div>
-          <div data-filters class="au-filters"></div><div class="au-items" data-grid></div><div class="au-pages" data-pages></div>
-        </section></div>
-      <footer class="au-checkout">${btn('Сохранить черновик','save')}<div class="au-total"><span>Размещение</span><strong>500 ₽</strong></div>${btn('Оплатить','submit',true)}</footer>`;
+    m.innerHTML='<p class="aw-wait">Готовим мастерскую…</p>';
+    import('./author-studio.js?v=6').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
+      .catch(()=>{m.innerHTML='<p class="aw-wait">Мастерская не загрузилась. Обновите страницу.</p>';});
+  }
+  const SWATCHES=['#f2f6f8','#c9ced4','#8a9098','#4a5058','#1b1f24','#08090b','#84d9fd','#2f8cff','#1a3cff','#6a3cff','#b04cff','#ff4fd8','#ff3b5c','#e81e1e','#8b0f0f','#ff7a1a','#ffb800','#f5e04a','#d8b45a','#9a7a35','#7dff4a','#22c55e','#0f766e','#5b4636'];
+  const P=(p,c,f="matte",s=1)=>({p,c:[...c,...['#84d9fd','#f2f6f8'].slice(c.length-1)].slice(0,3),f,s,a:135,r:0});
+  const PRESETS={
+    'Неон':()=>({lid:P('grad',['#ff4fd8','#6a3cff'],'glow'),body:P('grad',['#6a3cff','#ff4fd8'],'glow'),leather:P('solid',['#08090b'],'gloss'),metal:P('solid',['#84d9fd'],'glow'),lock:P('solid',['#ff4fd8'],'glow')}),
+    'Золото':()=>({lid:P('carbon',['#1b1f24','#3a4048'],'gloss'),body:P('carbon',['#1b1f24','#3a4048'],'gloss'),leather:P('solid',['#08090b'],'matte'),metal:P('solid',['#d8b45a'],'chrome'),lock:P('solid',['#9a7a35'],'chrome')}),
+    'Кровь':()=>({lid:P('drips',['#e9edf0','#b0101a'],'gloss'),body:P('drips',['#e9edf0','#b0101a'],'gloss'),leather:P('solid',['#1b1f24'],'matte'),metal:P('solid',['#c9ced4'],'chrome'),lock:P('solid',['#8b0f0f'],'metal')}),
+    'Лёд':()=>({lid:P('marble',['#e9f6ff','#5fb8e8'],'gloss'),body:P('marble',['#e9f6ff','#5fb8e8'],'gloss'),leather:P('solid',['#cfe9f7'],'holo'),metal:P('solid',['#e9f6ff'],'chrome'),lock:P('solid',['#84d9fd'],'metal')}),
+    'Токсик':()=>({lid:P('splat',['#1b1f24','#7dff4a','#f5e04a']),body:P('splat',['#1b1f24','#7dff4a','#f5e04a'],'gloss'),leather:P('solid',['#22c55e'],'glow'),metal:P('solid',['#4a5058'],'metal'),lock:P('solid',['#7dff4a'],'glow')}),
+    'Пустыня':()=>({lid:P('camo',['#c8a66b','#8a6a3d','#5b4636'],'matte'),body:P('camo',['#c8a66b','#8a6a3d','#5b4636'],'matte'),leather:P('solid',['#5b4636'],'matte'),metal:P('solid',['#4a5058'],'metal'),lock:P('solid',['#1b1f24'],'metal')}),
+    'Пламя':()=>({lid:P('solid',['#08090b'],'gloss'),body:P('flame',['#08090b','#ff3b1a','#ffb800'],'gloss'),leather:P('solid',['#1b1f24'],'matte'),metal:P('solid',['#ffb800'],'chrome'),lock:P('solid',['#ff7a1a'],'glow')}),
+    'Голограмма':()=>({lid:P('grad',['#c9ced4','#84d9fd'],'holo'),body:P('grad',['#c9ced4','#b04cff'],'holo'),leather:P('solid',['#f2f6f8'],'holo'),metal:P('solid',['#f2f6f8'],'chrome'),lock:P('solid',['#c9ced4'],'chrome')}),
+  };
+  // Превью узора в плитке (примерно как в 3D)
+  function patCSS(id,[a,b,c]){
+    switch(id){
+      case 'grad':return `linear-gradient(135deg,${a},${b})`;
+      case 'drips':return `linear-gradient(90deg,transparent 10%,${b} 10% 24%,transparent 24% 44%,${b} 44% 52%,transparent 52% 70%,${b} 70% 86%,transparent 86%) top/100% 70% no-repeat,radial-gradient(circle at 17% 66%,${b} 0 8%,transparent 9%),radial-gradient(circle at 78% 66%,${b} 0 9%,transparent 10%),linear-gradient(${b} 0 0) top/100% 26% no-repeat,${a}`;
+      case 'splat':return `radial-gradient(circle at 25% 30%,${b} 0 16%,transparent 17%),radial-gradient(circle at 70% 65%,${b} 0 20%,transparent 21%),radial-gradient(circle at 60% 22%,${c} 0 5%,transparent 6%),radial-gradient(circle at 30% 75%,${c} 0 6%,transparent 7%),radial-gradient(circle at 85% 35%,${c} 0 4%,transparent 5%),${a}`;
+      case 'camo':return `radial-gradient(ellipse 30% 22% at 30% 30%,${b} 98%,transparent),radial-gradient(ellipse 26% 30% at 72% 62%,${b} 98%,transparent),radial-gradient(ellipse 18% 14% at 64% 24%,${c} 98%,transparent),radial-gradient(ellipse 22% 16% at 26% 76%,${c} 98%,transparent),${a}`;
+      case 'pixel':return `conic-gradient(${b} 25%,transparent 0 50%,${c} 0 75%,transparent 0) 0 0/14px 14px,conic-gradient(${a} 25%,${b} 0 50%,${a} 0 75%,${c} 0) 0 0/28px 28px`;
+      case 'carbon':return `repeating-linear-gradient(45deg,${a} 0 3px,${b} 3px 6px),${a}`;
+      case 'marble':return `linear-gradient(115deg,transparent 30%,${b} 32%,transparent 35% 58%,${b} 60%,transparent 62%),${a}`;
+      case 'flame':return `radial-gradient(ellipse 18% 46% at 20% 100%,${c} 50%,${b} 70%,transparent 72%),radial-gradient(ellipse 20% 62% at 52% 100%,${c} 45%,${b} 68%,transparent 70%),radial-gradient(ellipse 16% 40% at 84% 100%,${c} 50%,${b} 70%,transparent 72%),${a}`;
+      case 'tiger':return `repeating-linear-gradient(160deg,${a} 0 9px,${b} 9px 13px)`;
+      default:return a;
+    }
+  }
+  function workshop(root,m,a,S){
+    const {PARTS,PATTERNS,FINISHES,ensureParts,blankParts}=S;
+    const parts=ensureParts(a.design);
+    const partName=Object.fromEntries(PARTS.map(p=>[p.id,p.name]));
+    const patName=Object.fromEntries(PATTERNS.map(p=>[p.id,p.name]));
+    const finName=Object.fromEntries(FINISHES.map(f=>[f.id,f.name]));
+    let part='body',all=false,tab='paint',slot=0,selected=null,model=null,busy=false,filter='all',page=0;
+    m.dataset.step='1';
+    m.innerHTML=`<canvas class="aw-scene" aria-label="3D-кейс: тяните, чтобы повернуть"></canvas>
+      <header class="aw-head">
+        <a href="#/cases" class="aw-back">‹ Кейсы</a><h1>Мастерская кейса</h1>
+        <nav class="aw-steps" aria-label="Шаги"><button type="button" data-go="1">1 · Оформление</button><i></i><button type="button" data-go="2">2 · Дроп</button></nav>
+        <a class="aw-back aw-mine" href="#/my-cases">Мои кейсы</a>
+        <details class="aw-rules"><summary>Правила</summary><div class="m-c2r">
+          <h3>Правила размещения</h3>
+          <p>Размещение стоит 500 ₽. После оплаты модератор проверит название, оформление и шансы. Цена открытия рассчитывается по выбранному дропу. Одобренный кейс появится в авторских кейсах и на бирже.</p>
+          <p>При отказе 500 ₽ вернутся на ваш баланс. Кейс останется в черновиках для редактирования.</p>
+          <p>За каждое оплаченное открытие другим игроком вы получаете 5% в реферальный кошелёк до продажи кейса сайту.</p>
+        </div></details>
+      </header>
+      <aside class="aw-panel aw-parts" data-s1>
+        <h2>Детали</h2><div class="aw-plist" data-parts></div>
+        <label class="aw-all"><input type="checkbox" data-all> Красить весь кейс</label>
+        <h2>Готовые стили</h2><div class="aw-presets" data-presets>${Object.keys(PRESETS).map(n=>`<button type="button" data-preset="${n}">${n}</button>`).join('')}</div>
+        <div class="aw-tools"><button type="button" data-act="drop">Уронить ещё раз</button><button type="button" data-act="reset">Серый кейс</button></div>
+      </aside>
+      <aside class="aw-panel aw-paint" data-s1>
+        <div class="aw-tabs" role="tablist"><button type="button" data-tab="paint">Раскраска</button><button type="button" data-tab="finish">Покрытие</button><button type="button" data-tab="logo">Логотип</button></div>
+        <div class="aw-body" data-tabbody></div>
+      </aside>
+      <p class="aw-hint" data-s1 data-note>Тяните — крутить · колесо — ближе · клик по детали — выбрать её</p>
+      <section class="aw-panel aw-drop" data-s2 aria-label="Дроп кейса">
+        <header><h2>Дроп кейса</h2><button type="button" class="aw-sel" data-filter="selected" aria-pressed="false">Выбрано <b>0</b></button></header>
+        <div class="aw-search"><input type="search" data-search placeholder="Найти предмет" aria-label="Найти предмет"><input data-min type="number" min="0" placeholder="От, ₽" aria-label="Минимальная цена"><input data-max type="number" min="0" placeholder="До, ₽" aria-label="Максимальная цена"></div>
+        <div data-filters class="aw-filters"></div><div class="aw-items" data-grid></div><div class="aw-pages" data-pages></div>
+      </section>
+      <div class="aw-sum" data-s2><span>Цена открытия</span><output data-price aria-live="polite"></output><small data-count></small></div>
+      <footer class="aw-foot">
+        <label class="aw-name"><span>Название кейса</span><input data-title maxlength="60" placeholder="Придумайте название" value="${esc(a.title)}"></label>
+        <div class="aw-act" data-s1>${btn('Сохранить черновик','save')}<button type="button" class="pf2-dep aw-next" data-go="2">Далее: дроп ›</button></div>
+        <div class="aw-act" data-s2><button type="button" class="au-btn" data-go="1">‹ Оформление</button>${btn('Сохранить черновик','save')}<div class="aw-total"><span>Размещение</span><strong>500 ₽</strong></div>${btn('Оплатить','submit',true)}</div>
+      </footer>`;
     const q=s=>m.querySelector(s);
-    let model, selected=null,filter='all',page=0,busy=false;
-    let quoteVersion=0, pendingPrice;
+    const targets=()=>all?PARTS.map(p=>p.id):[part];
+    const cur=()=>parts[part];
+    function apply(fn){for(const t of targets())fn(parts[t]);model?.applyDesign();draw();}
+    function drawParts(){
+      q('[data-parts]').innerHTML=PARTS.map(p=>{const d=parts[p.id];return `<button type="button" data-part="${p.id}" aria-pressed="${all||p.id===part}"><i style="background:${patCSS(d.p,d.c)}"></i><span><b>${p.name}</b><small>${patName[d.p]} · ${finName[d.f]}</small></span></button>`;}).join('');
+      q('[data-all]').checked=all;
+    }
+    function drawTab(){
+      m.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));
+      const d=cur(), who=all?'весь кейс':partName[part], pat=PATTERNS.find(p=>p.id===d.p)||PATTERNS[0];
+      slot=Math.min(slot,pat.n-1);
+      let h='';
+      if(tab==='paint'){
+        h=`<section><h3>Узор · <b>${who}</b></h3><div class="aw-pats">${PATTERNS.map(p=>`<button type="button" data-pat="${p.id}" aria-pressed="${p.id===d.p}"><i style="background:${patCSS(p.id,d.c)}"></i><span>${p.name}</span></button>`).join('')}</div></section>
+          <section><h3>Цвета</h3><div class="aw-slots">${[0,1,2].slice(0,pat.n).map(i=>`<button type="button" data-slot="${i}" aria-pressed="${i===slot}"><i style="background:${d.c[i]}"></i>Цвет ${i+1}</button>`).join('')}</div>
+          <div class="aw-sw">${SWATCHES.map(c=>`<button type="button" data-sw="${c}" style="--c:${c}" aria-label="${c}" aria-pressed="${c===d.c[slot]}"></button>`).join('')}<label class="aw-own" title="Свой цвет"><input type="color" data-own value="${d.c[slot]}"><span>+</span></label></div></section>
+          ${d.p==='solid'?'':`<section><h3>Настройка узора</h3>
+          <label class="aw-range"><span>Масштаб</span><input type="range" data-k="s" min="30" max="300" step="5" value="${Math.round((d.s||1)*100)}"><output>${Math.round((d.s||1)*100)}%</output></label>
+          ${d.p==='grad'?`<label class="aw-range"><span>Угол</span><input type="range" data-k="a" min="0" max="360" step="5" value="${d.a||0}"><output>${d.a||0}°</output></label>`:''}
+          ${['grad','carbon'].includes(d.p)?'':btn('Перемешать узор','seed')}</section>`}`;
+      }else if(tab==='finish'){
+        h=`<section><h3>Покрытие · <b>${who}</b></h3><div class="aw-fins">${FINISHES.map(f=>`<button type="button" data-fin="${f.id}" aria-pressed="${f.id===d.f}"><i class="aw-ball aw-ball-${f.id}" style="--c:${d.c[0]}"></i><span>${f.name}</span></button>`).join('')}</div></section>`;
+      }else{
+        h=`<section><h3>Логотип и фото</h3><p class="aw-tip">До шести картинок. Выберите картинку и тяните её прямо по кейсу.</p>
+          <label class="aw-upload"><input type="file" accept="image/*" data-file>＋ Загрузить картинку</label>
+          <div class="aw-stk">${a.design.stickers.map((s,i)=>`<button type="button" data-sticker="${i}" aria-pressed="${s===selected}"><img src="${s.image}" alt=""></button>`).join('')}</div>
+          ${selected?`<label class="aw-range"><span>Размер</span><input type="range" data-sk="scale" min="25" max="300" step="5" value="${Math.round((selected.scale||1)*100)}"><output>${Math.round((selected.scale||1)*100)}%</output></label>
+          <label class="aw-range"><span>Поворот</span><input type="range" data-sk="rot" min="-180" max="180" step="5" value="${selected.rot||0}"><output>${selected.rot||0}°</output></label>
+          ${btn('Убрать картинку','unstick')}`:''}</section>`;
+      }
+      q('[data-tabbody]').innerHTML=h;
+    }
+    function draw(){drawParts();drawTab();}
+    function go(step){
+      m.dataset.step=String(step);
+      m.querySelectorAll('.aw-steps [data-go]').forEach(b=>b.toggleAttribute('aria-current',b.dataset.go===String(step)));
+      model?.setShift(step===2&&innerWidth>900?.2:0);
+      if(step===2)render();
+    }
+    // --- дроп (логика первой версии) ---
+    let quoteVersion=0,pendingPrice;
     function calculatePrice(){
-      const version=++quoteVersion, names=[...a.names], output=q('[data-price]');
+      const version=++quoteVersion,names=[...a.names],output=q('[data-price]');
       a.price=null;
       output.textContent=names.length?'Считаем…':'Выберите предметы';
+      q('[data-count]').textContent=names.length?`${names.length} из 100 предметов`:'';
       pendingPrice=(names.length?rpc('author_price',{p_names:names}):Promise.resolve(0)).then(price=>{
         if(version!==quoteVersion)return;
         a.price=Number(price);
@@ -120,78 +209,76 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         output.title=err.message;
       });
     }
-    calculatePrice();
     const pool=items.filter(s=>s.p>0&&!['gift','pass','cash'].includes(s.c));
-    // Show a range of weapon models before further finishes and wear variants.
-    const weapons=new Set(), finishes=new Set();
+    const weapons=new Set(),finishes=new Set();
     const priority=new Map(pool.map(s=>{
-      const finish=s.base||s.name;
-      const rank=weapons.has(s.w)?(finishes.has(finish)?2:1):0;
-      weapons.add(s.w); finishes.add(finish);
+      const fin=s.base||s.name;
+      const rank=weapons.has(s.w)?(finishes.has(fin)?2:1):0;
+      weapons.add(s.w);finishes.add(fin);
       return [s.name,rank];
     }));
-    pool.sort((a,b)=>priority.get(a.name)-priority.get(b.name));
+    pool.sort((x,y)=>priority.get(x.name)-priority.get(y.name));
     const filters={all:'Все',jackpot:'Джекпот',...Object.fromEntries(['rare','covert','classified','restricted','milspec','uncommon','common'].map(k=>[k,rar[k].n]))};
-    function render() {
-      q('.au-selected b').textContent=a.names.length;
-      q('.au-selected').setAttribute('aria-pressed',String(filter==='selected'));
-      q('[data-filters]').innerHTML=Object.entries(filters).map(([k,v])=>`<button class="au-chip" aria-pressed="${filter===k}" data-filter="${k}">${v}</button>`).join('');
-      const search=q('[data-search]').value.trim().toLowerCase(), min=+q('[data-min]').value, max=q('[data-max]').value;
+    function render(){
+      q('.aw-sel b').textContent=a.names.length;
+      q('.aw-sel').setAttribute('aria-pressed',String(filter==='selected'));
+      q('[data-filters]').innerHTML=Object.entries(filters).map(([k,v])=>`<button type="button" aria-pressed="${filter===k}" data-filter="${k}">${v}</button>`).join('');
+      const search=q('[data-search]').value.trim().toLowerCase(),min=+q('[data-min]').value,max=q('[data-max]').value;
       let rows=pool.filter(s=>s.p>=min&&(!max||s.p<=+max)&&s.name.toLowerCase().includes(search)&&(filter==='selected'?a.names.includes(s.name):['all','jackpot'].includes(filter)||s.r===filter));
-      if(filter==='jackpot') rows.sort((a,b)=>b.p-a.p);
-      const pages=Math.max(1,Math.ceil(rows.length/36)); page=Math.min(page,pages-1);
-      q('[data-grid]').innerHTML=rows.slice(page*36,page*36+36).map(s=>itemCard(s.name,true,a.names.includes(s.name))).join('')||'<p>Предметов нет</p>';
+      if(filter==='jackpot')rows.sort((x,y)=>y.p-x.p);
+      const pages=Math.max(1,Math.ceil(rows.length/30));page=Math.min(page,pages-1);
+      q('[data-grid]').innerHTML=rows.slice(page*30,page*30+30).map(s=>itemCard(s.name,true,a.names.includes(s.name))).join('')||'<p class="aw-tip">Предметов нет</p>';
       q('[data-pages]').innerHTML=pages>1?`<button type="button" aria-label="Предыдущая страница" data-action="prev" ${page?'':'disabled'}>‹</button><span>${page+1} / ${pages}</span><button type="button" aria-label="Следующая страница" data-action="next" ${page+1<pages?'':'disabled'}>›</button>`:'';
     }
-    function stickers() {
-      q('[data-stickers]').innerHTML=a.design.stickers.map((s,i)=>`<button class="au-chip" data-sticker="${i}" aria-pressed="${s===selected}">Фото ${i+1}</button>`).join('')+(selected?btn('Убрать фото','remove'):'');
-      const sizeControl=q('.au-photo-size');
-      sizeControl.hidden=!selected;
-      if(selected){
-        const percent=Math.round((selected.scale||1)*100);
-        q('[data-scale]').value=percent;
-        sizeControl.querySelector('output').value=percent+'%';
-      }
-      if(model)q('[data-note]').textContent=selected?'Тяните за фото, чтобы переместить его, или за корпус, чтобы повернуть кейс.':'Потяните за корпус, чтобы повернуть кейс.';
+    async function addPicture(file){
+      if(a.design.stickers.length>=6)throw Error('На кейсе уже шесть картинок');
+      const bitmap=await createImageBitmap(file);
+      const c=document.createElement('canvas');c.width=c.height=256;
+      const ctx=c.getContext('2d'),side=Math.min(bitmap.width,bitmap.height);
+      ctx.drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,256,256);bitmap.close();
+      selected={face:'front',u:.5,v:.55,scale:1,rot:0,image:c.toDataURL('image/jpeg',.82)};
+      a.design.stickers.push(selected);model?.refresh();drawTab();
     }
-    q('[data-scale]').oninput=e=>{
-      if(!selected)return;
-      const percent=Number(e.target.value);
-      selected.scale=percent/100;
-      q('.au-photo-size output').value=percent+'%';
-      model?.resizeSticker(selected);
+    draw();go(1);calculatePrice();
+    S.mountStudio(q('canvas'),a.design,{
+      selectedSticker:()=>selected,
+      onPick:id=>{part=id;all=false;if(tab==='logo')tab='paint';draw();},
+      onStickerMoved:()=>{},
+    }).then(x=>{model=x;go(+m.dataset.step);}).catch(()=>{q('[data-note]').textContent='3D-модель не загрузилась. Проверьте подключение и откройте мастерскую снова.';});
+    m.oninput=e=>{
+      const t=e.target;
+      if(t.dataset.own!=null){const v=t.value;apply(d=>{d.c[slot]=v;});return;}
+      if(t.dataset.k){const v=+t.value;t.nextElementSibling.value=t.dataset.k==='s'?v+'%':v+'°';for(const id of targets())parts[id][t.dataset.k]=t.dataset.k==='s'?v/100:v;model?.applyDesign();drawParts();return;}
+      if(t.dataset.sk&&selected){const v=+t.value;t.nextElementSibling.value=t.dataset.sk==='scale'?v+'%':v+'°';selected[t.dataset.sk]=t.dataset.sk==='scale'?v/100:v;model?.resizeSticker(selected);return;}
+      if(t.matches('[data-search],[data-min],[data-max]')){page=0;render();}
     };
-    render(); stickers();
-    import('./author-model.js').then(x=>x.mountCase(q('canvas'),a.design,()=>selected)).then(x=>{model=x;stickers();}).catch(()=>{q('[data-note]').textContent='Модель не загрузилась. Проверьте подключение и откройте редактор снова.';});
-    if(user())list('mine').then(rows=>{
-      q('[data-mine]').innerHTML=rows.length?'<b>Мои кейсы</b>'+rows.map(v=>`<button class="au-chip" data-mine-id="${v.id}">${esc(v.title||'Без названия')} · ${statuses[v.status]}</button>`).join(''):'';
-    }).catch(report);
-    q('input[type=color]').oninput=e=>{a.design.color=e.target.value;model?.setColor();};
-    q('input[type=file]').onchange=async e=>{
-      const file=e.target.files[0]; if(!file)return;
-      try{
-        if(a.design.stickers.length>=6)throw Error('На корпусе уже шесть фотографий');
-        const bitmap=await createImageBitmap(file);
-        const c=document.createElement('canvas'); c.width=c.height=256;
-        const ctx=c.getContext('2d');const side=Math.min(bitmap.width,bitmap.height);
-        ctx.drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,256,256);bitmap.close();
-        selected={face:'front',u:.5,v:.5,image:c.toDataURL('image/jpeg',.8)};
-        a.design.stickers.push(selected);model?.refresh();stickers();
-      }catch(err){report(err);}finally{e.target.value='';}
+    m.onchange=async e=>{
+      const t=e.target;
+      if(t.dataset.all!=null){all=t.checked;draw();if(!all)model?.select(part);return;}
+      if(t.dataset.file!=null){const f=t.files[0];t.value='';if(f)try{await addPicture(f);}catch(err){report(err);}}
     };
-    for(const el of m.querySelectorAll('[data-search],[data-min],[data-max]'))el.oninput=()=>{page=0;render();};
     m.onclick=async e=>{
       const b=e.target.closest('button');if(!b||busy)return;
       try{
+        if(b.dataset.go)return go(+b.dataset.go);
+        if(b.dataset.part){part=b.dataset.part;all=false;draw();return model?.select(part);}
+        if(b.dataset.tab){tab=b.dataset.tab;return drawTab();}
+        if(b.dataset.pat){const id=b.dataset.pat;return apply(d=>{d.p=id;});}
+        if(b.dataset.slot){slot=+b.dataset.slot;return drawTab();}
+        if(b.dataset.sw){const v=b.dataset.sw;return apply(d=>{d.c[slot]=v;});}
+        if(b.dataset.fin){const id=b.dataset.fin;return apply(d=>{d.f=id;});}
+        if(b.dataset.preset){Object.assign(parts,PRESETS[b.dataset.preset]());model?.applyDesign();return draw();}
+        if(b.dataset.sticker!=null){const s=a.design.stickers[+b.dataset.sticker];selected=selected===s?null:s;return drawTab();}
         if(b.dataset.filter){filter=b.dataset.filter==='selected'&&filter==='selected'?'all':b.dataset.filter;page=0;return render();}
         if(b.dataset.item){const n=b.dataset.item;if(a.names.includes(n))a.names=a.names.filter(v=>v!==n);else if(a.names.length<100)a.names.push(n);else throw Error('Можно выбрать до 100 предметов');calculatePrice();return render();}
-        if(b.dataset.sticker!=null){const sticker=a.design.stickers[+b.dataset.sticker];selected=selected===sticker?null:sticker;return stickers();}
-        if(b.dataset.mineId){const [entry]=await list('mine',b.dataset.mineId);if(!m.isConnected)return;if(entry.status==='draft'){if(entry.reason)toast(esc(entry.reason),'info');return editor(root,entry);}return detail(entry,'mine');}
-        switch(b.dataset.action){
+        switch(b.dataset.action||b.dataset.act){
+          case 'drop':return model?.drop();
+          case 'reset':Object.assign(parts,blankParts());model?.applyDesign();return draw();
+          case 'seed':return apply(d=>{d.r=Math.round(Math.random()*1000)/10;});
+          case 'unstick':a.design.stickers=a.design.stickers.filter(s=>s!==selected);selected=null;model?.refresh();return drawTab();
           case 'reprice':return calculatePrice();
           case 'prev':page--;return render();
           case 'next':page++;return render();
-          case 'remove':a.design.stickers=a.design.stickers.filter(s=>s!==selected);selected=null;model?.refresh();return stickers();
           case 'save':case 'submit':break;
           default:return;
         }
@@ -202,6 +289,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         }
         const submit=b.dataset.action==='submit';
         if(submit&&!model)throw Error('Дождитесь загрузки 3D-модели');
+        if(submit&&!a.title)throw Error('Придумайте название кейса');
         busy=true;b.disabled=true;
         await pendingPrice;
         if(a.price===null)throw Error('Повторите расчёт цены открытия');
@@ -213,7 +301,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
           catch(err){throw Error('Черновик сохранён. '+err.message);}
         }
         toast(submit?'Кейс отправлен на модерацию':'Черновик сохранён');
-        if(m.isConnected){if(submit)location.hash='#/cases';else editor(root,a);}
+        if(submit&&m.isConnected)location.hash='#/my-cases';
       }catch(err){if(/цен[аы]|расчёт/i.test(err.message))calculatePrice();report(err);}finally{busy=false;b.disabled=false;}
     };
   }
