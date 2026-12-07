@@ -4939,7 +4939,11 @@ body.pg-home::after{content:"";display:block;position:fixed;inset:0;z-index:-1;p
 @media (min-width:1025px){
   :root{--hd:66px;--c2h:66px}
   .header{border-bottom:0}
-  .header::before{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='52'%3E%3Cg fill='none' stroke='%23fff' stroke-opacity='.08'%3E%3Cpath d='M-20 12C60-4 120 30 210 18S360-6 470 14 590 30 660 10'/%3E%3Cpath d='M-20 26C70 12 130 44 220 32S370 8 480 28 600 44 660 24'/%3E%3Cpath d='M-20 41C80 27 140 58 230 46S380 22 490 42 610 58 660 38'/%3E%3C/g%3E%3C/svg%3E") repeat-x,linear-gradient(245deg,rgba(255,255,255,.075),transparent 60%),rgba(24,26,30,.1);-webkit-backdrop-filter:blur(26px) saturate(150%);backdrop-filter:blur(26px) saturate(150%)}
+  .header::before{
+    background:url("../assets/header-contours.png") left center / auto 100% repeat-x,
+      linear-gradient(245deg,rgba(255,255,255,.075),transparent 60%),rgba(24,26,30,.1);
+    -webkit-backdrop-filter:blur(26px) saturate(150%);backdrop-filter:blur(26px) saturate(150%);
+  }
   .header::after{display:none}
   .header .container.hd{position:relative;display:block;height:100%;max-width:none;padding:0}
   .hd-right{display:none}
@@ -4952,8 +4956,26 @@ body.pg-home::after{content:"";display:block;position:fixed;inset:0;z-index:-1;p
   .nav a{height:100%;padding:0 clamp(9px,calc(2.4vw - 16px),26px);border-radius:0;font:500 clamp(17px,calc(1.173vw + 5px),27.5px)/1 'Sofia Sans Extra Condensed',var(--ff);letter-spacing:-.02em;color:#e9ecef;text-transform:uppercase;white-space:nowrap}
   .nav a.nav-big{font-size:clamp(22px,calc(1.564vw + 6px),36px);padding:0 clamp(10px,calc(2.6vw - 18px),32px)}
   .nav a:hover{color:#fff}
-  .nav a.on{color:#84d9fd;font-weight:500}
-  .nav a.on::after{display:none}
+  .nav a.on{
+    --nav-spill:12px;
+    isolation:isolate;color:#a8e3ff;font-weight:500;
+    text-shadow:0 0 6px rgba(114,207,250,.4);
+  }
+  .nav a.on::after,.nav a.on > span::before{
+    content:"";position:absolute;z-index:-1;pointer-events:none;
+  }
+  .nav a.on::after{
+    display:block;inset:0 clamp(-84px,-4.6vw,-56px);height:auto;border-radius:0;box-shadow:none;
+    background:radial-gradient(ellipse 50% 82% at center,
+      rgba(182,225,250,.41) 0%,rgba(182,225,250,.34) 28%,
+      rgba(182,225,250,.23) 53%,rgba(182,225,250,.12) 73%,
+      rgba(182,225,250,.04) 89%,rgba(182,225,250,0) 100%);
+  }
+  .nav a.on > span::before{
+    inset:0 calc(0px - var(--nav-spill));
+    mask-image:linear-gradient(90deg,transparent,#000 calc(var(--nav-spill) + 10px),#000 calc(100% - var(--nav-spill) - 10px),transparent);
+    background:url("../assets/nav-pixels.svg") center / auto 100% repeat-x;
+  }
   .nav a::before{content:"";position:absolute;left:0;top:50%;width:1px;height:24px;margin-top:-12px;background:rgba(255,255,255,.32)}
   .nav-l a:first-child::before{display:none}
 
@@ -4962,6 +4984,11 @@ body.pg-home::after{content:"";display:block;position:fixed;inset:0;z-index:-1;p
   .live-track{overflow:hidden}
   #liveUser{display:block;flex:none;position:relative;z-index:20}
 }
+
+@media (min-width:1025px) and (prefers-reduced-motion:no-preference){
+  .nav a.on > span::before{background-image:url("../assets/nav-pixels.svg#shuffle");animation:nav-pixels-in .22s ease-out}
+}
+@keyframes nav-pixels-in{from{opacity:0}to{opacity:1}}
 
 /* блок профиля наверху панели ленты: аватарка и звание, кошелёк из двух равных половин, под ним по центру «Пополнить», по бокам набор и звук */
 @media (min-width:1025px){
@@ -5155,19 +5182,13 @@ body.pg-main::after{background:linear-gradient(90deg,rgba(6,8,12,.38),rgba(6,8,1
 .nw-c{box-shadow:0 0 0 1px rgba(0,0,0,.22),0 1px 2px rgba(0,0,0,.5),0 calc(var(--nu)*3) calc(var(--nu)*9) rgba(0,0,0,.42)}
 .nw-c:hover{box-shadow:0 0 0 1px rgba(255,255,255,.5),0 1px 2px rgba(0,0,0,.5),0 calc(var(--nu)*4) calc(var(--nu)*14) rgba(0,0,0,.5)}
 
-/* живая фактура шапки и блока профиля (texFx в js/app.js): холст поверх стекла, под текстом; волнистые линии убраны (просьба владельца 10.11) */
+/* Живая фактура блока профиля: холст поверх стекла, под текстом. */
 .tfx{display:none}
 @media (min-width:1025px){
-  .header::before{background:linear-gradient(245deg,rgba(255,255,255,.075),transparent 60%),rgba(24,26,30,.1)}
   .lu{background:none;isolation:isolate}
   .tfx{display:block;position:absolute;inset:0;z-index:-1;width:100%;height:100%;object-fit:fill;pointer-events:none;opacity:.9}
 }
 @media (prefers-reduced-motion:reduce){.tfx{display:none}}
-
-/* крестики в шапке мягче и чуть размыты, чтобы не перетягивали внимание (владелец 10.11) */
-@media (min-width:1025px){
-  #header>.tfx{filter:blur(1.3px);opacity:.6}
-}
 
 /* шапка (ПК), владелец 10.11: только АПГРЕЙД, КРАШ | КЕЙСЫ | БОНУСЫ, КОНТРАКТЫ — надписями и плотнее; «Кейсы» ровно посередине.
    Турниры, Топ игроков — только в меню телефона (.nav-x) */
@@ -6871,6 +6892,10 @@ html.ntc-lock{overflow:hidden}
 body:has(.ntc-ov) .ck{opacity:0;pointer-events:none}
 .ntc{--gl:#84d9fd;width:min(560px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;border-radius:3px;overflow:hidden;background:linear-gradient(245deg,rgba(255,255,255,.08),transparent 60%),rgba(24,26,30,.62);backdrop-filter:blur(26px) saturate(150%);-webkit-backdrop-filter:blur(26px) saturate(150%);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 80px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.1);transform:translateY(12px) scale(.98);transition:transform .35s cubic-bezier(.2,.8,.3,1)}
 .ntc-ov.in .ntc{transform:none}
+.ntc-fraud{--gl:#ff8080}
+.ntc-fraud .ntc-sign{border-color:var(--gl)}
+.ntc-fraud .ntc-ok:enabled{background:#b12a34}
+.ntc-fraud .ntc-ok:enabled:hover{background:#c0333e}
 .ntc-hd{flex:none;padding-right:26px}
 .ntc-hd small i{margin-left:6px;font-style:normal;letter-spacing:.1em;color:#8a92a1}
 .ntc-tx{flex:1 1 auto;min-height:0;overflow-y:auto;padding:20px 26px 2px;font-size:15.5px;line-height:1.6;color:#d6dae1;white-space:pre-line;overflow-wrap:anywhere;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
@@ -7383,7 +7408,15 @@ label.ax-btn,label.ax-ok{position:relative}
 .ced-foot{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding-top:4px}
 /* игроки */
 .adm-search{min-width:280px}
-.adm-tbl{display:flex;flex-direction:column;gap:3px}
+.adm-tbl{display:flex;flex-direction:column;gap:2px}
+.adm-tbl .at-u{line-height:1.28}
+.adm-tbl .at-ip{display:flex;flex-wrap:wrap;column-gap:8px;white-space:normal;color:var(--ax-mut)}
+.at-ip span{overflow-wrap:anywhere}
+@media (min-width:1181px){
+  .adm-tbl{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(65px,.8fr) 55px minmax(75px,.85fr) 54px 75px fit-content(300px);column-gap:8px}
+  .adm-tbl>.at-h,.adm-tbl>.at-r{grid-column:1/-1;grid-template-columns:subgrid;column-gap:inherit;padding:4px 8px}
+  .adm-tbl .at-acts{gap:4px}
+}
 .at-h,.at-r{display:grid;grid-template-columns:minmax(230px,2fr) 1fr 74px 1fr 82px 104px minmax(190px,auto);align-items:center;gap:10px;padding:6px 10px}
 .at-h{font:500 11.5px var(--ax-oz);letter-spacing:.06em;text-transform:uppercase;color:var(--ax-mut)}
 .at-r{border-radius:2px;background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px var(--ax-line);font-size:12.5px;font-weight:600}
