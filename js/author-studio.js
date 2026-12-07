@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
-import { loadArena } from './author-arena.js?v=11';
+import { loadArena } from './author-arena.js?v=13';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -227,7 +227,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(world, null));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .7, .45, 1.15);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .45, .3, 1.15);
   composer.addPass(bloom); composer.addPass(new OutputPass());
   const room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromScene(room, .04); world.environment = env.texture; room.dispose(); pmrem.dispose();
@@ -247,7 +247,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
   shadow.rotation.x = -Math.PI / 2; shadow.position.y = BASE_Y + .002; shadow.receiveShadow = true; fx.add(shadow);
   const beamMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    uniforms: { uA: { value: .025 } },
+    uniforms: { uA: { value: .012 } },
     vertexShader: 'varying float vY; void main(){ vY = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
     fragmentShader: 'uniform float uA; varying float vY; void main(){ gl_FragColor = vec4(vec3(.6,.85,1.), uA * pow(vY, 1.5)); }',
   });
@@ -473,7 +473,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
         caseGroup.position.y = BASE_Y + fall.y;
         caseGroup.rotation.z = fall.done ? 0 : fall.tilt * Math.sin(now * .012);
       }
-      beamMat.uniforms.uA.value += (.025 - beamMat.uniforms.uA.value) * (1 - Math.exp(-dt * 3));
+      beamMat.uniforms.uA.value += (.012 - beamMat.uniforms.uA.value) * (1 - Math.exp(-dt * 3));
       arena?.hype(0);
     }
     stepParticles(puff, dt); stepParticles(sparks, dt);
@@ -492,10 +492,14 @@ export async function mountStudio(canvas, design, hooks = {}) {
     camera.aspect = w / h;
     const d = view.dist * Math.max(1, 1.35 / camera.aspect);
     const yaw = view.yaw + par.x * .06, el = view.elev - par.y * .03;
-    eye.set(Math.sin(yaw) * Math.cos(el) * d, .75 + Math.sin(el) * d, -Math.cos(yaw) * Math.cos(el) * d);
+    // колесо приближает к кейсу: чем ближе, тем ниже взгляд — прямо на кейс (и в полёте тоже)
+    const caseY = caseGroup.position.y + size.y * .5;
+    const zoomK = THREE.MathUtils.clamp((view.dist - 4.5) / 7, 0, 1);
+    eye.set(Math.sin(yaw) * Math.cos(el) * d, caseY + Math.sin(el) * d, -Math.cos(yaw) * Math.cos(el) * d);
     if (shake > 0) eye.add(new THREE.Vector3((Math.random() - .5) * shake * .14, (Math.random() - .5) * shake * .14, 0));
     camera.position.copy(eye);
-    aim.set(0, view.lift * (1 - Math.min(1, el / .9)) + .75 * Math.min(1, el / .9), 0);
+    const lift = caseY + (view.lift - .75) * zoomK, e9 = Math.min(1, el / .9);
+    aim.set(0, lift * (1 - e9) + caseY * e9, 0);
     camera.lookAt(aim);
     if (Math.abs(view.shiftX) > .001) camera.setViewOffset(w, h, view.shiftX * w, 0, w, h); else camera.clearViewOffset();
     camera.updateProjectionMatrix();

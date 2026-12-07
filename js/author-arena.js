@@ -43,7 +43,7 @@ void main(){
   float ca = .004 + .02 * g;
   vec4 lr = logoAt(uv + vec2(ca, 0.)), lg = logoAt(uv), lb = logoAt(uv - vec2(ca, 0.));
   vec3 bg = vec3(.002, .003, .006) + vec3(.004, .012, .028) * max(0., 1. - length(vUv - .5) * 1.6);
-  vec3 c = mix(bg, vec3(lr.r, lg.g, lb.b) * 1.25, max(lg.a, max(lr.a, lb.a)));
+  vec3 c = mix(bg, vec3(lr.r, lg.g, lb.b) * .95, max(lg.a, max(lr.a, lb.a)));
   c *= .86 + .14 * sin(vUv.y * 520.);                                                 // строки развёртки
   c += (hash2(vUv * vec2(640., 360.) + fract(uT * 13.)) - .5) * (.012 + .06 * g);       // шум
   c += vec3(.5, .8, 1.) * step(.985, hash(sl + tick)) * g * .35;                     // белые полосы
@@ -118,14 +118,14 @@ export async function loadArena() {
     mat.uniforms.uColor.value.set(m.position.x > 1.5 ? 0xff8a3a : m.position.x < -1.5 ? 0x4ea4ff : 0xe8f2ff);
     const dir = up.clone().applyQuaternion(q);
     root.add(m);
-    beams.push({ m, mat, dir, phase: i * 1.7, k: m.position.z < 0 ? .35 : 1 });   // передние (между камерой и сценой) слабее
+    beams.push({ m, mat, dir, phase: i * 1.7, k: m.position.z < 0 ? .15 : .8 });   // передние (между камерой и сценой) слабее
   });
   // Дым над сценой
   const cloud = cloudTexture(); disposables.push(cloud);
   const smoke = [];
   for (let i = 0; i < 18; i++) {
     const x = (Math.random() - .5) * 22;
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloud, color: x > 2 ? 0xc8884e : x < -2 ? 0x5a86c8 : 0x9aa8b8, transparent: true, opacity: .025 + Math.random() * .035, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloud, color: x > 2 ? 0xc8884e : x < -2 ? 0x5a86c8 : 0x9aa8b8, transparent: true, opacity: .012 + Math.random() * .018, depthWrite: false, blending: THREE.AdditiveBlending }));
     const sc = 6 + Math.random() * 7; s.scale.set(sc, sc * .55, 1);
     s.position.set(x, 2 + Math.random() * 7, 3 + Math.random() * 8);
     s.userData.v = (Math.random() - .5) * .25;
