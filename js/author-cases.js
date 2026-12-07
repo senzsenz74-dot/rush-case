@@ -80,7 +80,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     m.className='aw';
     root.replaceChildren(m);
     m.innerHTML='<p class="aw-wait">Готовим мастерскую…</p>';
-    import('./author-studio.js?v=29').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
+    import('./author-studio.js?v=30').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
       .catch(()=>{m.innerHTML='<p class="aw-wait">Мастерская не загрузилась. Обновите страницу.</p>';});
   }
   const SWATCHES=['#f2f6f8','#c9ced4','#8a9098','#4a5058','#1b1f24','#08090b','#84d9fd','#2f8cff','#1a3cff','#6a3cff','#b04cff','#ff4fd8','#ff3b5c','#e81e1e','#8b0f0f','#ff7a1a','#ffb800','#f5e04a','#d8b45a','#9a7a35','#7dff4a','#22c55e','#0f766e','#5b4636'];
@@ -227,7 +227,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     pool.sort((x,y)=>priority.get(x.name)-priority.get(y.name));
     const filters={all:'Все',jackpot:'Джекпот',...Object.fromEntries(['rare','covert','classified','restricted','milspec','uncommon','common'].map(k=>[k,rar[k].n]))};
     const RCOL={rare:1,covert:1,classified:1,restricted:1,milspec:1,uncommon:1,common:1};
-    const finishOf=s=>(s.f||s.name).replace(/s*([^()]*)$/,'').replace(/^.*|s*/,'');
+    const finishOf=s=>(s.f||s.name).replace(/\s*\([^()]*\)$/,'').replace(/^.*\|\s*/,'');
     const dropCard=(s,on,i)=>`<button type="button" class="awd-card r-${s.r}" data-item="${esc(s.name)}" aria-pressed="${on}" style="--i:${i}" title="${esc(s.name)}">
       <span class="awd-glow"></span><img loading="lazy" src="${esc(img(s))}" alt=""><span class="awd-check" aria-hidden="true">✓</span>
       <span class="awd-meta"><small>${esc(s.w||'')}</small><b>${esc(finishOf(s))}</b><span class="awd-foot"><em>${esc(s.q||'')}</em><strong>${prc(s.p)}</strong></span></span><i class="awd-bar"></i></button>`;

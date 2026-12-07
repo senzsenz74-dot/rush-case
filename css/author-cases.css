@@ -383,7 +383,8 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 /* зерно плёнки (киношная камера) */
 .aw-grain{position:absolute;inset:-50%;z-index:2;pointer-events:none;opacity:.07;mix-blend-mode:overlay;background-size:160px 160px;animation:awGrain .5s steps(5) infinite}
 @keyframes awGrain{0%{transform:translate(0,0)}20%{transform:translate(-31px,17px)}40%{transform:translate(23px,-41px)}60%{transform:translate(-13px,29px)}80%{transform:translate(37px,9px)}}
-/* карточка дропа: при наведении увеличивается сам скин, карточка на месте (владелец 08.12) */
-.aw .awd-card:hover{transform:none}
-.aw .awd-card img{transition:transform .25s cubic-bezier(.2,1.4,.4,1),filter .25s}
-.aw .awd-card:hover img{transform:scale(1.18) translateY(-4px) rotate(-3deg);filter:drop-shadow(0 12px 12px #000c)}
+/* карточка дропа: при наведении увеличивается вся карточка, оружие внутри не трогаем (владелец 08.12) */
+.aw .awd-card{transform-origin:50% 50%;transition:transform .2s cubic-bezier(.2,1.3,.4,1),border-color .16s,box-shadow .2s}
+.aw .awd-card:hover{transform:scale(1.06);z-index:2;box-shadow:0 14px 28px #000a}
+.aw .awd-card:hover img{transform:none}
+.awd-grid{padding:8px}
