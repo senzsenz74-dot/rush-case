@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 
 const BASE = 'assets/author/';
 // Оттенки текстур Poly Haven (в Blender — узел «умножить», он в .glb не попадает)
@@ -124,7 +125,7 @@ export async function loadArena() {
       }
       emits.push(o.material);
     } else if (/^DECAL_/.test(name)) {
-      o.material = new THREE.MeshBasicMaterial({ map: old.map, transparent: true, depthWrite: false, color: 0xb0a6a6, polygonOffset: true, polygonOffsetFactor: -2 });
+      o.material = new THREE.MeshBasicMaterial({ map: old.map, transparent: true, depthWrite: false, color: 0xf2dada, polygonOffset: true, polygonOffsetFactor: -2 });
       o.renderOrder = 1;
     } else {
       const lm = meta[name.toLowerCase()];
@@ -184,6 +185,30 @@ export async function loadArena() {
     lf.addElement(new LensflareElement(flareMain, 50, 1, col));
     lf.position.copy(b.m.position); root.add(lf);
   }
+  // Свет от главного экрана: на кейс (прямоугольный источник) и светлое пятно на сцене перед экраном
+  RectAreaLightUniformsLib.init();
+  const screenLight = new THREE.RectAreaLight(0x9cc4ff, 4, 11, 6.2);
+  screenLight.position.set(0, 5.3, 4.2); screenLight.lookAt(0, 1, -2); root.add(screenLight);
+  const spillMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uA: { value: .18 }, uColor: { value: new THREE.Color(0x8fb8ff) } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: 'uniform float uA; uniform vec3 uColor; varying vec2 vUv; void main(){ float x = 1. - pow(abs(vUv.x - .5) * 2., 2.); float y = pow(vUv.y, 1.8); gl_FragColor = vec4(uColor, uA * x * y); }',
+  });
+  const spill = new THREE.Mesh(new THREE.PlaneGeometry(10, 7.4), spillMat);
+  spill.rotation.x = -Math.PI / 2; spill.position.set(0, .006, .55); spill.renderOrder = 1; root.add(spill);   // дальний край (у экрана) ярче
+  // Подсветка круга с короной: неоновое кольцо по нарисованному кругу + мягкий ореол
+  const ringC = new THREE.Vector3(.1, .012, .135), ringR = 1.86;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(ringR, .022, 8, 160), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, .28, .22), toneMapped: false }));
+  ring.rotation.x = Math.PI / 2; ring.position.copy(ringC); root.add(ring);
+  const haloMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uA: { value: .55 }, uR: { value: ringR } },
+    vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: 'uniform float uA; uniform float uR; varying vec2 vP; void main(){ float d = abs(length(vP) - uR); float a = exp(-d * 9.) * .8 + exp(-d * 30.) * .6; float inner = smoothstep(uR, 0., length(vP)) * .12; gl_FragColor = vec4(vec3(1., .16, .12), uA * (a + inner)); }',
+  });
+  const halo = new THREE.Mesh(new THREE.CircleGeometry(ringR + .6, 96), haloMat);
+  halo.rotation.x = -Math.PI / 2; halo.position.copy(ringC).setY(.008); halo.renderOrder = 2; root.add(halo);
   // Дым над сценой
   const cloud = cloudTexture(); disposables.push(cloud);
   const smoke = [];
@@ -204,6 +229,14 @@ export async function loadArena() {
     flash() { flash = 1; },
     update(t, dt) {
       flash = Math.max(0, flash - dt * 1.6);
+      // экран «дышит» и вспыхивает вместе с помехами (те же такты, что в шейдере экрана)
+      const tick = Math.floor(t * 9), hz = x => { const v = Math.sin(x) * 43758.5453; return v - Math.floor(v); };
+      const glitch = hz(tick) > .9 ? .5 + .5 * hz(tick + 3) : 0;
+      const scr = 1 + glitch * .8 + hype * .8 + flash;
+      screenLight.intensity = 4 * scr; spillMat.uniforms.uA.value = .16 * scr;
+      const pulse = .75 + .25 * Math.sin(t * 2.1);
+      haloMat.uniforms.uA.value = .5 * pulse + flash * .5 + hype * .3;
+      ring.material.color.setRGB(2.4 * (.7 + .3 * pulse), .28, .22);
       for (const m of leds) { m.uniforms.uT.value = t; m.uniforms.uHype.value = Math.max(hype, flash * .8); }
       for (const m of emits) m.color.multiplyScalar(1); // цвет постоянный, вспышка — через экраны и лучи
       const wave = (t % 10) / 1.4 - 1;   // раз в 10 с по лучам слева направо бежит волна света
@@ -221,6 +254,6 @@ export async function loadArena() {
       }
       for (const s of smoke) { s.position.x += s.userData.v * dt; if (Math.abs(s.position.x) > 11) s.userData.v *= -1; }
     },
-    dispose() { disposables.forEach(d => d.dispose()); beamGeo.dispose(); spotGeo.dispose(); reflector.dispose(); },
+    dispose() { disposables.forEach(d => d.dispose()); beamGeo.dispose(); spotGeo.dispose(); reflector.dispose(); spill.geometry.dispose(); ring.geometry.dispose(); halo.geometry.dispose(); },
   };
 }
