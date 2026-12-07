@@ -2216,6 +2216,10 @@ const save = () => {
 function sbApply(d) {
   if (!d) return;
   const bal = +d.balance || 0;
+  // зачисление средств: сервер увеличил сумму пополнений (stats.dep) у того же игрока — звук «Зачисление средств»
+  const uid = st.user && st.user.id, prevDep = +(st.stats && st.stats.dep) || 0, newDep = +(d.stats && d.stats.dep) || 0;
+  if (uid && sbApply.uid === uid && newDep > prevDep + .001) uiSnd('uiCredit');
+  sbApply.uid = uid;
   PROF_KEYS.forEach(k => { if (k !== 'balance' && d[k] !== undefined) st[k] = d[k]; });
   st.stats = Object.assign(freshProfile().stats, st.stats || {});
   st.inv.forEach(x => { x.n = fixName(x.n); });
@@ -2597,6 +2601,16 @@ Snd.preload('upgBtn', 'assets/sounds/upg/btn.wav'); Snd.preload('upgBtn2', 'asse
 Snd.preload('c4Tick', 'assets/sounds/c4-tick.mp3'); Snd.preload('c4Beep', 'assets/sounds/c4-beep.mp3'); Snd.preload('c4Plant', 'assets/sounds/c4-plant.mp3'); Snd.preload('c4Boom', 'assets/sounds/c4-boom.mp3');
 // звуки контрактов
 Snd.preload('conOpen', 'assets/sounds/con-open.mp3'); Snd.preload('conAdd', 'assets/sounds/con-add.mp3'); Snd.preload('conSign', 'assets/sounds/con-sign.mp3');
+// звуки кнопок — файлы владельца 08.12: «Кейсы», «Краш», «Апгрейд» в верхнем меню, вход в профиль, «Пополнить», зачисление средств
+const UI_SND = { navCases: 'nav-cases.wav', navCrash: 'nav-crash.wav', navUpgrade: 'nav-upgrade.wav', uiProfile: 'profile.mp3', uiDeposit: 'deposit-btn.mp3', uiCredit: 'credit.mp3' };
+const UI_VOL = .38; // громкость чуть меньше средней
+Object.entries(UI_SND).forEach(([k, f]) => Snd.preload(k, 'assets/sounds/ui/' + f, true));
+const uiSnd = k => Snd.play(k, UI_VOL).then(ok => { if (!ok) Snd.file('assets/sounds/ui/' + UI_SND[k], UI_VOL); });
+document.addEventListener('click', e => {
+  const n = e.target.closest('#nav a[data-nav]');
+  if (n) { const k = { cases: 'navCases', crash: 'navCrash', upgrade: 'navUpgrade' }[n.dataset.nav]; if (k) uiSnd(k); return; }
+  if (e.target.closest('#header a[href="#/profile"]')) uiSnd('uiProfile');
+}, true);
 Snd.preload('conStamp', 'assets/sounds/con-stamp.mp3'); Snd.preload('conHover', 'assets/sounds/con-hover.mp3'); Snd.preload('conPen', 'assets/sounds/con-pen-src.mp3');
 
 /* ---------- toast / modal ---------- */
@@ -8444,6 +8458,7 @@ const PAY_TABS = [{ k: 'cards', t: 'Карты', i: 'card', m: ['sbp', 'card', '
   { k: 'crypto', t: 'Крипта', i: 'coin', m: ['crypto'] }, { k: 'skins', t: 'Скины', i: 'knife', m: ['skinslink', 'skins'] }, { k: 'other', t: 'Другое', i: 'gem', m: ['mobile'] }];
 async function openDeposit(need = 0, promo = null) {
   if (!st.user) return openAuth('login');
+  uiSnd('uiDeposit');
   let amount = 0, tab = 'cards', method = 'sbp', code = promo, refPct = 0;
   let S = { live: false, methods: PAY_METHODS.map(x => x.k), skins: false, skinslink: false, skinsRate: 0, min: 500, max: 1000000 };
   const isSk = k => k === 'skins' || k === 'skinslink', skOn = k => k === 'skins' ? S.skins : k === 'skinslink' ? S.skinslink : false;
