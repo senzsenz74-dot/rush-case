@@ -127,7 +127,9 @@ async function test(){
   // витрина (09.12): автор и популярность по открытиям за 30 дней (трети, без открытий — Low)
   const shop=(await db.query("select v from author_list('public') v")).rows.map(r=>r.v);
   assert.ok(shop.length&&shop.every(c=>['High','Medium','Low'].includes(c.pop)&&c.author==='Игрок'&&'ava' in c));
-  assert.equal(shop.find(c=>c.id===a).pop,'High');assert.ok(shop.filter(c=>c.opens30===0).every(c=>c.pop==='Low'));
+  assert.equal(shop.find(c=>c.id===a).pop,'High');
+  // инвентарь (09.12): мои опубликованные — стоимость сейчас и сутки назад
+  { const mine=(await db.query("select v from author_list('mine') v")).rows.map(r=>r.v).find(c=>c.id===a); assert.ok(mine&&mine.value!=null&&mine.prev!=null&&'sold_at' in mine); }assert.ok(shop.filter(c=>c.opens30===0).every(c=>c.pop==='Low'));
   await assert.rejects(chart(competitor,'invalid'),/период/);
   await uid(buyer);await assert.rejects(sell(8.17),/недоступен/);
   await uid(owner);const before=await bal(owner);await assert.rejects(sell(500),/изменилась/);

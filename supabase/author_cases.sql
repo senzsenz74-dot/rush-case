@@ -174,9 +174,11 @@ revoke all on function public._author_card_terms(text[]) from public,anon,authen
 
 -- Витрина (09.12, владелец): у опубликованных — автор (ник, аватар) и популярность pop: High / Medium / Low —
 -- по открытиям другими игроками за 30 дней, трети среди всех опубликованных авторских кейсов (без открытий — Low).
+-- plpgsql (09.12): тело ссылается на _author_market_quotes, которая объявлена ниже в этом файле
 create or replace function public.author_list(p_scope text,p_id uuid default null) returns setof jsonb
-language sql stable security definer set search_path='' as $$
-  with opens as (
+language plpgsql stable security definer set search_path='' as $$
+begin
+  return query with opens as (
     select o.case_id,count(*) n from public.author_openings o join public.author_cases c on c.id=o.case_id
     where p_scope='public' and o.buyer<>c.owner_id and o.counts and o.opened_at>statement_timestamp()-interval '30 days' group by o.case_id
   ), pop as (
@@ -190,11 +192,15 @@ language sql stable security definer set search_path='' as $$
     || case when p_scope='review' then jsonb_build_object('odds',a.reviewed_odds) else '{}'::jsonb end
     || case when p_scope='public' then jsonb_build_object('author',coalesce(pr.name,'Игрок'),'ava',pr.ava,'opens30',coalesce(p.n,0),
       'pop',case when coalesce(p.n,0)=0 then 'Low' when p.pr<1/3.0 then 'High' when p.pr<2/3.0 then 'Medium' else 'Low' end) else '{}'::jsonb end
+    -- инвентарь (09.12): у моих опубликованных — стоимость сейчас и сутки назад, продан ли сайту
+    || case when p_scope='mine' and a.status='published' then jsonb_build_object('sold_at',a.sold_at,'sale_price',a.sale_price,
+      'value',(select q.value from public._author_market_quotes(statement_timestamp()) q where q.case_id=a.id),
+      'prev',(select q.value from public._author_market_quotes(statement_timestamp()-interval '24 hours') q where q.case_id=a.id)) else '{}'::jsonb end
   from public.author_cases a left join pop p on p.id=a.id left join public.profiles pr on pr.id=a.owner_id
   where (p_id is null or a.id=p_id) and
     ((p_scope='public' and a.status='published') or (p_scope='mine' and a.owner_id=auth.uid()) or
-     (p_scope='review' and a.status='pending' and public.has_perm('shop'))) order by a.updated_at desc
-$$;
+     (p_scope='review' and a.status='pending' and public.has_perm('shop'))) order by a.updated_at desc;
+end $$;
 
 drop function if exists public.author_open(uuid,uuid);
 create or replace function public.author_open(p_id uuid,p_request uuid,p_expected_price numeric default null) returns jsonb

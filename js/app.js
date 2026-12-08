@@ -4639,7 +4639,7 @@ function ixPlan() {
 }
 let authorTools;
 function authorUI() {
-  return authorTools ||= import('./author-cases.js?v=ws20').then(({authorCases}) => authorCases({
+  return authorTools ||= import('./author-cases.js?v=ws21').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
     toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low, deposit: () => openDeposit()
   }));
@@ -7642,6 +7642,47 @@ function pfBanner() {
   $('.pf2-bn-go', el).onclick = () => k === 'trade' ? pfSettings('trade') : pfMailWin();
 }
 /* ---------- вкладка «Предметы» ---------- */
+/* Мои авторские кейсы в инвентаре (09.12, владелец): кейс лежит как предмет; значок «▲ +6,55% 24 ч» как на бирже;
+   при наведении — «На бирже» и «Продать» (сайту по текущей стоимости). Черновик / на модерации — с меткой и ссылкой «Мои кейсы».
+   Данные — author_list('mine') через модуль авторских кейсов (js/author-cases.js: invList / invSell). */
+const AU_INV = { list: null, key: '', at: 0, cover: null };
+const auPct = c => c.prev > 0 && c.value != null ? (c.value - c.prev) / c.prev * 100 : null;
+function auInvCards() {
+  return (AU_INV.list || []).map(c => {
+    const pub = c.status === 'published', p = pub ? auPct(c) : null;
+    const chip = pub ? `<span class="au-inv-pct${p > 0 ? ' up' : p < 0 ? ' down' : ''}">${p == null ? '—' : (p > 0 ? '▲ +' : p < 0 ? '▼ ' : '') + (Math.round(p * 100) / 100).toLocaleString('ru-RU') + '%'}<small>24 ч</small></span>`
+      : `<span class="pf2-it-st">${c.status === 'pending' ? 'На модерации' : 'Черновик'}</span>`;
+    const acts = pub ? `<a class="pf2-it-sell" href="#/case-market/${esc(c.id)}">На бирже</a>${+c.value > 0 ? `<button type="button" class="pf2-it-sell" data-ausell="${esc(c.id)}">Продать</button>` : ''}`
+      : '<a class="pf2-it-sell" href="#/my-cases">Мои кейсы</a>';
+    return `<div class="pf2-it pf2-it-au"><div class="pf2-it-pic"><img src="${esc(c.img)}" alt="" data-aucrop>${chip}<span class="pf2-it-acts">${acts}</span></div>
+      <div class="pf2-it-tx"><span>Мой кейс</span><b>${esc(c.title)}</b>${prc(pub && c.value != null ? +c.value : +c.price || 0)}</div></div>`;
+  }).join('');
+}
+const auInvFetch = () => authorUI().then(ui => { AU_INV.cover = ui.cover; return ui.invList(); });
+function auInvLoad(body) {   // раз в 15 с, перерисовка только если что-то изменилось
+  if (!st.user || Date.now() - AU_INV.at < 15000) return;
+  AU_INV.at = Date.now();
+  auInvFetch().then(list => {
+    const key = JSON.stringify(list.map(c => [c.id, c.status, c.value, c.prev]));
+    if (key !== AU_INV.key) { AU_INV.key = key; AU_INV.list = list; if (body.isConnected) pfInv(body); }
+  }).catch(() => {});
+}
+function auInvBind(body) {
+  $$('[data-aucrop]', body).forEach(im => AU_INV.cover?.(im));
+  $$('[data-ausell]', body).forEach(b => b.onclick = () => auInvSell(b.dataset.ausell, body));
+}
+function auInvSell(id, body) {
+  const c = (AU_INV.list || []).find(x => x.id === id); if (!c) return;
+  const m = pfWin({ k: 'Мой кейс', t: 'Продать кейс сайту?', gl: '#5be38f', body: `<p class="pfw-p">«${esc(c.title)}» перейдёт сайту за <b>${prc(+c.value)}</b>, деньги придут на баланс. Будущие открытия больше не принесут вам 5%.</p>`,
+    foot: '<button class="pf2-btn" type="button" id="cfNo">Отмена</button><button class="pf2-go" type="button" id="cfYes">Продать</button>' });
+  $('#cfNo', m).onclick = closeModal;
+  $('#cfYes', m).onclick = async () => {
+    closeModal();
+    try { const ui = await authorUI(), r = await ui.invSell(id, +c.value); Snd.coin(); toast(`Кейс продан: <b>+${money(r.amount)}</b>`); }
+    catch (e) { toast(/изменилась/i.test(e.message) ? 'Стоимость кейса обновилась — проверьте новую цену' : e.message, 'err'); }
+    AU_INV.at = 0; AU_INV.key = ''; auInvLoad(body);
+  };
+}
 function pfInv(body) {
   const list = st.inv.filter(x => (x.st === 'own' || x.st === 'pend' || x.st === 'ga') && SK[x.n]); // ga — скин стримера в его розыгрыше
   const owned = list.filter(x => x.st === 'own'), sum = owned.reduce((t, x) => t + SK[x.n].p, 0);
@@ -7663,7 +7704,8 @@ function pfInv(body) {
   const bc = myBc().map(b => `<a class="pf2-it pf2-it-bc" href="#/case/b-${b.id}" title="Открыть свой кейс">
       <div class="pf2-it-pic"><img src="assets/case-build-s.webp" alt=""><span class="pf2-it-acts"><span class="pf2-it-sell">Открыть</span></span></div>
       <div class="pf2-it-tx"><span>${(b.items || []).length} ${plural((b.items || []).length, 'скин', 'скина', 'скинов')}</span><b>${esc(b.name || 'Собери сам')}</b>${prc(+b.price)}</div></a>`).join('');
-  body.innerHTML = `<div class="pf2-grid" id="invGrid">${pkInvCard()}${bc}${sorted.map(card).join('')}</div>${list.length || myBc().length ? '' : `<p class="pf2-hint">Инвентарь пуст — выпавшие предметы займут эти места. <a href="#/cases">Открыть кейс</a></p>`}`;
+  body.innerHTML = `<div class="pf2-grid" id="invGrid">${pkInvCard()}${auInvCards()}${bc}${sorted.map(card).join('')}</div>${list.length || myBc().length || AU_INV.list?.length ? '' : `<p class="pf2-hint">Инвентарь пуст — выпавшие предметы займут эти места. <a href="#/cases">Открыть кейс</a></p>`}`;
+  auInvBind(body); auInvLoad(body);   // мои авторские кейсы (09.12)
   invFill(); pkInvBind(); // медаль пикема — кнопка «Показывать / Скрыть» (раздел ПИКЕМ в начале app.js)
   const dd = $('#pfDd'), ddl = $('.pf2-dd-l', dd);
   $('.pf2-dd-b', dd).onclick = e => { e.stopPropagation(); ddl.hidden = !ddl.hidden; dd.classList.toggle('open', !ddl.hidden); };

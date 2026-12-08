@@ -489,5 +489,10 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
   }
   const market=(root,id)=>import('./author-market.js?v=16').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview,prc,img,skin:n=>items.find(x=>x.name===n),cover:fitCatalogCover,low:gfxLow,user,auth,deposit}));
   async function publicCase(id){const [a]=await list('public',id);return a&&a.status==='published'?a:null;}
-  return {editor,openDraft,myCases,catalog,queue,market,publicCase};
+  // инвентарь (09.12): мои кейсы предметами — стоимость, % за сутки, статус; продажа сайту
+  async function invList(){
+    return (await list('mine')).filter(a=>!a.sold_at).map(a=>({id:a.id,title:a.title,status:a.status,img:preview(a),value:a.value,prev:a.prev,price:a.price}));
+  }
+  const invSell=(id,expected)=>rpc('author_sell',{p_id:id,p_expected:expected});
+  return {editor,openDraft,myCases,catalog,queue,market,publicCase,invList,invSell,cover:fitCatalogCover};
 }
