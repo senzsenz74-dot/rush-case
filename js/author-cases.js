@@ -128,7 +128,6 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       <header class="aw-head">
         <a href="#/cases" class="aw-back">‹ Кейсы</a><h1>Мастерская кейса</h1>
         <nav class="aw-steps" aria-label="Шаги"><button type="button" data-go="1">1 · Оформление</button><i></i><button type="button" data-go="2">2 · Дроп</button></nav>
-        <a class="aw-back aw-mine" href="#/my-cases">Мои кейсы</a>
         <details class="aw-rules"><summary>Правила</summary><div class="m-c2r">
           <h3>Правила размещения</h3>
           <p>Размещение стоит 500 ₽. После оплаты модератор проверит название, оформление и шансы. Цена открытия рассчитывается по выбранному дропу. Одобренный кейс появится в авторских кейсах и на бирже.</p>
@@ -375,7 +374,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
           catch(err){throw Error('Черновик сохранён. '+err.message);}
         }
         toast(submit?'Кейс отправлен на модерацию':'Черновик сохранён');
-        if(submit&&m.isConnected)location.hash='#/my-cases';
+        if(submit&&m.isConnected)location.hash='#/profile';   // свой кейс — в инвентаре (страница «Мои кейсы» убрана 09.12)
       }catch(err){if(/цен[аы]|расчёт/i.test(err.message))calculatePrice();report(err);}finally{busy=false;b.disabled=false;}
     };
   }
@@ -489,7 +488,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       box.onclick=e=>{const a=rows.find(v=>v.id===e.target.closest('[data-author]')?.dataset.author);if(a)location.hash='#/case/a-'+a.id;};   // обычная сцена открытия
     }catch(err){if(box.isConnected)box.insertAdjacentHTML('beforebegin','<p role="status">Не удалось загрузить авторские кейсы</p>');}
   }
-  const market=(root,id)=>import('./author-market.js?v=16').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview,prc,img,skin:n=>items.find(x=>x.name===n),cover:fitCatalogCover,low:gfxLow,user,auth,deposit}));
+  const market=(root,id)=>import('./author-market.js?v=17').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview,prc,img,skin:n=>items.find(x=>x.name===n),cover:fitCatalogCover,low:gfxLow,user,auth,deposit}));
   async function publicCase(id){const [a]=await list('public',id);return a&&a.status==='published'?a:null;}
   // инвентарь (09.12): мои кейсы предметами — стоимость, % за сутки, статус; продажа сайту
   async function invList(){

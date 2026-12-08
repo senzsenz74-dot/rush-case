@@ -4685,7 +4685,7 @@ function auMusic() {
   }, 100);
 }
 function authorUI() {
-  return authorTools ||= import('./author-cases.js?v=ws25').then(({authorCases}) => authorCases({
+  return authorTools ||= import('./author-cases.js?v=ws26').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
     toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low, deposit: () => openDeposit(), sfx: { fall: () => Snd.playCtl(C2S.fall, C2S.vol, .26), music: auMusic }   // .26 с — в fall.wav удар на 0,27 с: играем сразу с удара
   }));
@@ -7699,7 +7699,7 @@ function auInvCards() {
     const chip = pub ? `<span class="au-inv-pct${p > 0 ? ' up' : p < 0 ? ' down' : ''}">${p == null ? '—' : (p > 0 ? '▲ +' : p < 0 ? '▼ ' : '') + (Math.round(p * 100) / 100).toLocaleString('ru-RU') + '%'}<small>24 ч</small></span>`
       : `<span class="pf2-it-st">${c.status === 'pending' ? 'На модерации' : 'Черновик'}</span>`;
     const acts = pub ? `<a class="pf2-it-sell" href="#/case-market/${esc(c.id)}">На бирже</a>${+c.value > 0 ? `<button type="button" class="pf2-it-sell" data-ausell="${esc(c.id)}">Продать</button>` : ''}`
-      : '<a class="pf2-it-sell" href="#/my-cases">Мои кейсы</a>';
+      : c.status === 'draft' ? `<a class="pf2-it-sell" href="#/author-editor/${esc(c.id)}">Редактировать</a>` : '';   // страница «Мои кейсы» убрана (09.12)
     return `<div class="pf2-it pf2-it-au"><div class="pf2-it-pic"><img src="${esc(c.img)}" alt="" data-aucrop>${chip}<span class="pf2-it-acts">${acts}</span></div>
       <div class="pf2-it-tx"><span>Мой кейс</span><b>${esc(c.title)}</b>${prc(pub && c.value != null ? +c.value : +c.price || 0)}</div></div>`;
   }).join('');
@@ -13192,7 +13192,9 @@ function mountAuthorEditor(id) {
     else ui.editor(root);
   });
 }
-function mountMyCases() {
+// страница «Мои кейсы» убрана (владелец 09.12: свои кейсы лежат в инвентаре) — старый адрес ведёт в профиль
+function mountMyCases() { location.replace('#/profile'); }
+function mountMyCasesOld() {
   const root = document.getElementById('myCases');
   authorUI().then(ui => { if (root.isConnected) ui.myCases(root); });
 }
