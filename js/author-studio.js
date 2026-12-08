@@ -292,7 +292,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
   // Камера зрителя: смотрит на сцену спереди, мышью крутим кейс, а не камеру
   const camera = new THREE.PerspectiveCamera(36, 1, .05, 90);
   const aim = new THREE.Vector3();
-  const view = { yaw: 0, elev: .1, dist: 11.5, shiftX: 0, lift: 3.0 };
+  const view = { yaw: 0, elev: .1, dist: 6.6, shiftX: 0, lift: 3.0 };   // по умолчанию кейс близко (владелец 09.12), колесо — отдалить
   const want = { ...view };
   let spin = 0, vSpin = 0, tilt = 0, lastInput = performance.now(), shake = 0, par = { x: 0, y: 0 };
 
@@ -311,7 +311,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
       vSpin += .06; burst(sparks, 1, true); arena?.flash(); shake = .18;
       want.shiftX = innerWidth > 900 ? .29 : 0; want.dist = 7.6; want.lift = .9; want.elev = .1;   // шаг «Дроп»: кейс ближе, по центру левой части
     } else {
-      want.shiftX = 0; want.dist = 11.5; want.lift = 3.0; want.elev = .1;
+      want.shiftX = 0; want.dist = 6.6; want.lift = 3.0; want.elev = .1;
       drop(caseGroup.position.y - BASE_Y);
     }
   }
