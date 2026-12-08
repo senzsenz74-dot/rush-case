@@ -80,7 +80,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     m.className='aw';
     root.replaceChildren(m);
     m.innerHTML='<p class="aw-wait">Готовим мастерскую…</p>';
-    import('./author-studio.js?v=36').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
+    import('./author-studio.js?v=37').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
       .catch(()=>{m.innerHTML='<p class="aw-wait">Мастерская не загрузилась. Обновите страницу.</p>';});
   }
   const SWATCHES=['#f2f6f8','#c9ced4','#8a9098','#4a5058','#1b1f24','#08090b','#84d9fd','#2f8cff','#1a3cff','#6a3cff','#b04cff','#ff4fd8','#ff3b5c','#e81e1e','#8b0f0f','#ff7a1a','#ffb800','#f5e04a','#d8b45a','#9a7a35','#7dff4a','#22c55e','#0f766e','#5b4636'];
@@ -111,7 +111,8 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     }
   }
   function workshop(root,m,a,S){
-    const {PARTS,PATTERNS,FINISHES,ensureParts,blankParts}=S;
+    const {PARTS,PATTERNS,FINISHES,WEARS,ensureParts,blankParts}=S;
+    const wearOf=v=>WEARS.find(x=>v>=x.a&&v<x.b)||WEARS[0];
     const parts=ensureParts(a.design);
     const partName=Object.fromEntries(PARTS.map(p=>[p.id,p.name]));
     const patName=Object.fromEntries(PATTERNS.map(p=>[p.id,p.name]));
@@ -179,7 +180,11 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
           ${d.p==='grad'?`<label class="aw-range"><span>Угол</span><input type="range" data-k="a" min="0" max="360" step="5" value="${d.a||0}"><output>${d.a||0}°</output></label>`:''}
           ${['grad','carbon'].includes(d.p)?'':btn('Перемешать узор','seed')}</section>`}`;
       }else if(tab==='finish'){
-        h=`<section><h3>Покрытие · <b>${who}</b></h3><div class="aw-fins">${FINISHES.map(f=>`<button type="button" data-fin="${f.id}" aria-pressed="${f.id===d.f}"><i class="aw-ball aw-ball-${f.id}" style="--c:${d.c[0]}"></i><span>${f.name}</span></button>`).join('')}</div></section>`;
+        h=`<section><h3>Покрытие · <b>${who}</b></h3><div class="aw-fins">${FINISHES.map(f=>`<button type="button" data-fin="${f.id}" aria-pressed="${f.id===d.f}"><i class="aw-ball aw-ball-${f.id}" style="--c:${d.c[0]}"></i><span>${f.name}</span></button>`).join('')}</div></section>
+          <section><h3>Износ · <b data-wname>${wearOf(+a.design.wear||0).name}</b></h3><p class="aw-tip">Для всего кейса, как флоат скина в CS2: чем больше, тем больше потёртостей до металла, царапин, грязи и пулевых отверстий.</p>
+          <div class="aw-wear">${WEARS.map(x=>`<button type="button" data-wear="${x.v}" aria-pressed="${wearOf(+a.design.wear||0).id===x.id}" title="${x.name}">${x.id}</button>`).join('')}</div>
+          <label class="aw-range"><span>Флоат</span><input type="range" data-wr min="0" max="1000" step="1" value="${Math.round((+a.design.wear||0)*1000)}"><output>${(+a.design.wear||0).toFixed(3)}</output></label>
+          ${btn('Другие повреждения','wseed')}</section>`;
       }else{
         h=`<section><h3>Логотип и фото</h3><p class="aw-tip">До шести картинок. Выберите картинку и тяните её прямо по кейсу.</p>
           <label class="aw-upload"><input type="file" accept="image/*" data-file>＋ Загрузить картинку</label>
@@ -269,6 +274,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       const t=e.target;
       if(t.dataset.own!=null){const v=t.value;apply(d=>{d.c[slot]=v;});return;}
       if(t.dataset.k){const v=+t.value;t.nextElementSibling.value=t.dataset.k==='s'?v+'%':v+'°';for(const id of targets())parts[id][t.dataset.k]=t.dataset.k==='s'?v/100:v;model?.applyDesign();drawParts();return;}
+      if(t.dataset.wr!=null){const v=+t.value/1000;a.design.wear=v;t.nextElementSibling.value=v.toFixed(3);const w=wearOf(v);q('[data-wname]').textContent=w.name;m.querySelectorAll('[data-wear]').forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===w.id)));model?.applyDesign();return;}
       if(t.dataset.sk&&selected){const v=+t.value;t.nextElementSibling.value=t.dataset.sk==='scale'?v+'%':v+'°';selected[t.dataset.sk]=t.dataset.sk==='scale'?v/100:v;model?.resizeSticker(selected);return;}
       if(t.matches('[data-search],[data-min],[data-max]')){page=0;render();}
     };
@@ -287,6 +293,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         if(b.dataset.pat){const id=b.dataset.pat;return apply(d=>{d.p=id;});}
         if(b.dataset.slot){slot=+b.dataset.slot;return drawTab();}
         if(b.dataset.sw){const v=b.dataset.sw;return apply(d=>{d.c[slot]=v;});}
+        if(b.dataset.wear){a.design.wear=+b.dataset.wear;model?.applyDesign();return drawTab();}
         if(b.dataset.fin){const id=b.dataset.fin;return apply(d=>{d.f=id;});}
         if(b.dataset.preset){Object.assign(parts,PRESETS[b.dataset.preset]());model?.applyDesign();return draw();}
         if(b.dataset.sticker!=null){const s=a.design.stickers[+b.dataset.sticker];selected=selected===s?null:s;return drawTab();}
@@ -295,6 +302,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         switch(b.dataset.action||b.dataset.act){
           case 'drop':return model?.drop();
           case 'reset':Object.assign(parts,blankParts());model?.applyDesign();return draw();
+          case 'wseed':a.design.ws=Math.round(Math.random()*997)/10;return model?.applyDesign();
           case 'seed':return apply(d=>{d.r=Math.round(Math.random()*1000)/10;});
           case 'unstick':a.design.stickers=a.design.stickers.filter(s=>s!==selected);selected=null;model?.refresh();return drawTab();
           case 'reprice':return calculatePrice();

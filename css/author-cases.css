@@ -385,3 +385,8 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 .aw .awd-card:hover{transform:scale(1.06);z-index:2;box-shadow:0 14px 28px #000a}
 .aw .awd-card:hover img{transform:none}
 .awd-grid{padding:8px}
+/* износ: быстрые кнопки FN…BS */
+.aw-wear{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-bottom:6px}
+.aw-wear button{padding:7px 0;color:#c6d6df;font:500 14px 'Oswald',var(--ff);letter-spacing:.04em;background:rgb(255 255 255 / 5%);border:1px solid var(--line);border-radius:2px;cursor:pointer}
+.aw-wear button:hover{border-color:var(--sky);color:var(--sky)}
+.aw-wear button[aria-pressed=true]{border-color:var(--sky);color:var(--sky);background:rgb(132 217 253 / 10%)}

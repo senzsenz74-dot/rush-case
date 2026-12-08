@@ -30,6 +30,14 @@ export const PATTERNS = [
   { id: 'flame', name: 'Пламя', n: 3 },
   { id: 'tiger', name: 'Тигр', n: 2 },
 ];
+// Степень износа как в CS2 (флоат 0…1), середина диапазона — для быстрых кнопок
+export const WEARS = [
+  { id: 'FN', name: 'Прямо с завода', a: 0, b: .07, v: .02 },
+  { id: 'MW', name: 'Немного поношенное', a: .07, b: .15, v: .11 },
+  { id: 'FT', name: 'После полевых испытаний', a: .15, b: .38, v: .26 },
+  { id: 'WW', name: 'Поношенное', a: .38, b: .45, v: .42 },
+  { id: 'BS', name: 'Закалённое в боях', a: .45, b: 1.01, v: .75 },
+];
 export const FINISHES = [
   { id: 'matte', name: 'Матовое', m: { metalness: 0, roughness: .8, clearcoat: 0, iridescence: 0 } },
   { id: 'gloss', name: 'Глянец', m: { metalness: 0, roughness: .3, clearcoat: 1, clearcoatRoughness: .05, iridescence: 0 } },
@@ -131,6 +139,38 @@ vec3 casePattern(){
   return uA;
 }
 vec3 rainbow(float t){ return .55 + .45 * cos(6.2832 * (t + vec3(0., .33, .67))); }
+// ---- Износ как в CS2: x — потёртость до металла, y — грязь, z — пулевое отверстие, w — блестящая кромка/трещины
+uniform float uWear; uniform float uWearSeed;
+vec4 gW;
+float edgeK(vec3 p){ vec3 d = min(p, 1. - p); float a = min(d.x, min(d.y, d.z)), c = max(d.x, max(d.y, d.z)), b = d.x + d.y + d.z - a - c; return 1. - smoothstep(0., .09, b); }
+vec4 wearMasks(){
+  if (uWear <= .001) return vec4(0.);
+  float w = uWear; vec3 q = vIso + uWearSeed * .37; vec3 p = clamp(vCase, 0., 1.);
+  // потёртости: сначала рёбра и углы, с ростом износа — пятнами по всему корпусу
+  float n = fbm(q * 9.) * .75 + vn(q * 40.) * .25;
+  float worn = smoothstep(0., .05, n + edgeK(p) * .55 * smoothstep(0., .3, w) - (1.08 - w * .62));
+  // царапины: тонкие отрезки под разными углами
+  vec2 uv = faceUV() * 3.;
+  float ang = vn(vec3(floor(uv * 2.), uWearSeed)) * 6.28;
+  vec2 r = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * uv;
+  float line = 1. - smoothstep(.006, .02, abs(fract(r.y * 7. + vn(vec3(r * 2., 1.)) * .6) - .5));
+  float seg = step(1. - w * .85, vn(vec3(r.x * 1.5, floor(r.y * 7.), uWearSeed)));
+  worn = max(worn, line * seg * step(.04, w) * .95);
+  // пулевые отверстия — с «поношенного» и сильнее
+  vec2 hu = faceUV() * 3.2 + uWearSeed * 1.7, cell = floor(hu), f = fract(hu);
+  float hole = 0., rim = 0.;
+  if (h31(vec3(cell, uWearSeed + 3.)) < (w - .38) * .55) {
+    vec2 c = .25 + .5 * vec2(h31(vec3(cell, 7.)), h31(vec3(cell, 9.)));
+    float d = length(f - c), rr = .05 + .025 * h31(vec3(cell, 11.));
+    hole = 1. - smoothstep(rr * .78, rr, d);
+    rim = (1. - smoothstep(rr, rr * 1.8, d)) * (1. - hole);
+    float a = atan(f.y - c.y, f.x - c.x);
+    rim = max(rim, (1. - smoothstep(rr * 1.6, rr * 3.4, d)) * step(.8, vn(vec3(a * 3., cell))) * (1. - hole));
+  }
+  // грязь: тёмные разводы, гуще книзу
+  float dirt = smoothstep(.38, .78, fbm(q * 3.2 + 7.) + (1. - p.y) * .35) * smoothstep(0., .6, w) * .9;
+  return vec4(worn, dirt, hole, rim);
+}
 `;
 
 function patternMaterial(base, part, shared) {
@@ -155,12 +195,22 @@ function patternMaterial(base, part, shared) {
         vCaseN = normalize(mat3(uInv * modelMatrix) * objectNormal);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + GLSL_COMMON)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = casePattern();')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb = casePattern();
+        gW = wearMasks();
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .63, .65), gW.x);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.4, .34, .28), gW.y);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.78, .77, .75), gW.w * .85);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.008), gW.z);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = mix(metalnessFactor, 1., max(gW.x, gW.w)); roughnessFactor = mix(roughnessFactor, .3, max(gW.x, gW.w));
+        roughnessFactor = mix(roughnessFactor, 1., gW.y * .75);
+        metalnessFactor = mix(metalnessFactor, 0., gW.z); roughnessFactor = mix(roughnessFactor, 1., gW.z);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (uHolo > 0.) { float fr = 1. - abs(dot(normal, normalize(vViewPosition)));
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * rainbow(fr * 1.6 + vCase.y * .8 + vCase.x * .5) * 1.5, uHolo * .6); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * uGlow + uSel * vec3(.16, .42, .6);`);
+        totalEmissiveRadiance += diffuseColor.rgb * uGlow * (1. - max(gW.x, gW.z)) * (1. - gW.y * .7) + uSel * vec3(.16, .42, .6);`);
   };
   return mat;
 }
@@ -203,7 +253,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
   box = new THREE.Box3().setFromObject(root, true);
   const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
 
-  const shared = { uInv: { value: new THREE.Matrix4() }, uMin: { value: box.min.clone() }, uSize: { value: size.clone() } };
+  const shared = { uInv: { value: new THREE.Matrix4() }, uMin: { value: box.min.clone() }, uSize: { value: size.clone() }, uWear: { value: 0 }, uWearSeed: { value: 0 } };
   const partMats = {};
   const meshes = [];
   root.traverseVisible(o => {
@@ -390,6 +440,8 @@ export async function mountStudio(canvas, design, hooks = {}) {
       Object.assign(mat, { clearcoat: 0, clearcoatRoughness: 0, iridescence: 0 }, fin.m);
       if (before[0] !== mat.clearcoat > 0 || before[1] !== mat.iridescence > 0) mat.needsUpdate = true;
     }
+    shared.uWear.value = THREE.MathUtils.clamp(+design.wear || 0, 0, 1);   // износ — общий для всего кейса
+    shared.uWearSeed.value = +design.ws || 0;
     design.color = parts.body.c[0];
   }
 
