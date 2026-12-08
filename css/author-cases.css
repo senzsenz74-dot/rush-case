@@ -512,3 +512,5 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 .ix-by span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .ix-by-ava{flex:none;display:grid;place-items:center;width:18px;height:18px;overflow:hidden;border:1px solid rgb(207 227 241 / 28%);border-radius:2px;background:rgb(132 217 253 / 14%);color:#84d9fd;font:500 11px/1 'Oswald',var(--ff);font-style:normal}
 .ix-by-ava img{width:100%;height:100%;object-fit:cover}
+/* владелец 09.12: автор — в левом нижнем углу картинки, напротив метки */
+.ix-img{position:relative}.ix-img .ix-by{position:absolute;left:8px;bottom:8px;z-index:2;max-width:62%;margin:0;padding:3px 8px 3px 3px;background:rgb(10 14 18 / 74%);border:1px solid rgb(207 227 241 / 18%);border-radius:2px;backdrop-filter:blur(6px);color:#e6eef3}

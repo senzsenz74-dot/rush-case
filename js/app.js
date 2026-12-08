@@ -4562,8 +4562,8 @@ function ixTile(c, i, o = {}) {
   const element = o.author ? 'button' : 'a';
   const action = o.author ? `type="button" data-author="${esc(c.id)}"` : `href="#/case/${esc(c.id)}"`;
   return `<${element} class="ix${c.disabled ? ' ix-closed' : ''}${rk ? ' ix-rk' : ''}" ${action} style="--ca:${c.th.a};--i:${i}${rk ? `;--rk:${IX_RISK_COLOR[rk.level]}` : ''}" data-price="${c.price ?? ''}"${c.rc ? ' data-rc="1"' : ''} data-q="${ixQ(c)}"><span class="ix-c">
-    <span class="ix-img">${caseArt(c)}<i class="ix-fx" aria-hidden="true"></i>${tag}${c2Old(c) ? c2OldTag() : ''}${rk ? `<i class="ix-risk" title="${rk.title}">${rk.level}</i>` : ''}</span>
-    <span class="ix-info"><b class="ix-name">${esc(c.name)}</b>${c.by ? ixBy(c.by) : ''}<span class="ix-price">${c.price == null ? 'Открытие недоступно' : casePrice(c, c.price)}</span></span>${window.NY_ON ? NY_ICE : ''}</span></${element}>`;
+    <span class="ix-img">${caseArt(c)}<i class="ix-fx" aria-hidden="true"></i>${tag}${c2Old(c) ? c2OldTag() : ''}${rk ? `<i class="ix-risk" title="${rk.title}">${rk.level}</i>` : ''}${c.by ? ixBy(c.by) : ''}</span>
+    <span class="ix-info"><b class="ix-name">${esc(c.name)}</b><span class="ix-price">${c.price == null ? 'Открытие недоступно' : casePrice(c, c.price)}</span></span>${window.NY_ON ? NY_ICE : ''}</span></${element}>`;
 }
 const ixShort = s => String(s.name || '').replace(/ \([^)]+\)$/, '');
 const ixBase = s => ixShort(s).replace('StatTrak™ ', '');            // без износа и StatTrak
