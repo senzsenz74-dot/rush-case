@@ -42,7 +42,7 @@ function fitCatalogCover(img){
   if(img.complete)prepare();else img.addEventListener('load',prepare,{once:true});
 }
 
-export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,rar,img,close,ixTile}) {
+export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,rar,img,close,ixTile,gfxLow}) {
   const stage=(label,note='')=>`<div class="au-stage"><canvas class="au-model" aria-label="${label}"></canvas>${note}</div>`;
   const draft=()=>({id:crypto.randomUUID(),revision:0,title:'',price:0,design:{color:'#446775',stickers:[],preview:''},names:[]});
   async function rpc(fn,args) {
@@ -80,7 +80,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     m.className='aw';
     root.replaceChildren(m);
     m.innerHTML='<p class="aw-wait">Готовим мастерскую…</p>';
-    import('./author-studio.js?v=41').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
+    import('./author-studio.js?v=44').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
       .catch(()=>{m.innerHTML='<p class="aw-wait">Мастерская не загрузилась. Обновите страницу.</p>';});
   }
   const SWATCHES=['#f2f6f8','#c9ced4','#8a9098','#4a5058','#1b1f24','#08090b','#84d9fd','#2f8cff','#1a3cff','#6a3cff','#b04cff','#ff4fd8','#ff3b5c','#e81e1e','#8b0f0f','#ff7a1a','#ffb800','#f5e04a','#d8b45a','#9a7a35','#7dff4a','#22c55e','#0f766e','#5b4636'];
@@ -267,6 +267,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     draw();go(1);calculatePrice();
     S.mountStudio(q('canvas'),a.design,{
       selectedSticker:()=>selected,
+      low:gfxLow?.(),
       onPick:id=>{part=id;all=false;if(tab==='logo')tab='paint';draw();},
       onStickerMoved:()=>{},
     }).then(x=>{model=x;go(+m.dataset.step);}).catch(()=>{q('[data-note]').textContent='3D-модель не загрузилась. Проверьте подключение и откройте мастерскую снова.';});

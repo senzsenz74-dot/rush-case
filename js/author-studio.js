@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { loadArena } from './author-arena.js?v=20';
+import { loadArena } from './author-arena.js?v=21';
 
 // Оформление (узоры, покрытия, износ, наклейки) — общий модуль: тот же вид в мастерской и в сцене открытия
 import { dressCase, PARTS, ensureParts } from './author-look.js?v=1';
@@ -54,7 +54,11 @@ export async function mountStudio(canvas, design, hooks = {}) {
   const meshes = look.meshes;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  // Качество под компьютер: экономная графика сайта или слабое железо — сразу среднее; дальше следим за плавностью
+  const weak = hooks.low || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
+  let tier = weak ? 1 : 2;
+  const DPR = [.75, 1, 1.5];
+  renderer.setPixelRatio(Math.min(devicePixelRatio, DPR[tier]));
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
@@ -225,6 +229,24 @@ export async function mountStudio(canvas, design, hooks = {}) {
     want.dist = THREE.MathUtils.clamp(want.dist * (1 + Math.sign(e.deltaY) * .08), 4.5, 15);
   }, { passive: false });
 
+  const ENV_EVERY = [9999, 8, 2.5];   // как часто обновлять отражения на кейсе (с)
+  function setTier(t) {
+    tier = t;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, DPR[t]));
+    renderer.shadowMap.enabled = t > 0; key.castShadow = t > 0; shadow.visible = t > 0;
+    arena?.quality(t); canvas.dataset.q = t;   // текущее качество видно в разметке (для проверки)
+  }
+  setTier(tier);
+  // следим за плавностью: в среднем < 40 кадров/с за 2 с — снижаем качество на ступень (обратно не поднимаем, чтобы не мигало)
+  const perf = { n: 0, t: 0, at: performance.now() + 3500, last: 0 };
+  function watchFps(now) {   // настоящее время кадра (dt в анимации обрезан до 0.05)
+    const real = perf.last ? (now - perf.last) / 1000 : 0; perf.last = now;
+    if (now < perf.at || tier === 0 || document.hidden || real > 1) return;
+    perf.n++; perf.t += real;
+    if (perf.t < 2) return;
+    const fps = perf.n / perf.t; perf.n = 0; perf.t = 0;
+    if (fps < 40) { setTier(tier - 1); perf.at = now + 2500; }
+  }
   const clock = new THREE.Clock();
   const eye = new THREE.Vector3();
   function frame() {
@@ -265,7 +287,8 @@ export async function mountStudio(canvas, design, hooks = {}) {
     selPulse = Math.max(0, selPulse - dt * 1.4);
     look.highlight(selPart, selPulse * selPulse);
     arena?.update(t, dt);
-    if (t - envAt > 2.5) captureEnv(t);
+    if (t - envAt > ENV_EVERY[tier]) captureEnv(t);
+    watchFps(now);
     // камера
     for (const k2 of ['elev', 'dist', 'shiftX', 'lift']) view[k2] += (want[k2] - view[k2]) * (1 - Math.exp(-dt * 4));
     shake = Math.max(0, shake - dt);

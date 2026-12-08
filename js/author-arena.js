@@ -100,7 +100,7 @@ export async function loadArena() {
   ]);
   const root = gltf.scene, tl = new THREE.TextureLoader();
   const logo = tl.load('assets/logo.webp'); logo.colorSpace = THREE.SRGBColorSpace;
-  const leds = [], emits = [], beams = [], glowFrom = [];
+  const leds = [], emits = [], beams = [], glowFrom = [], flares = [];
   const disposables = [logo];
   root.traverse(o => {
     if (!o.isMesh) return;
@@ -183,7 +183,7 @@ export async function loadArena() {
     lf.addElement(new LensflareElement(flareRing, 90, .5, col));
     lf.addElement(new LensflareElement(flareRing, 140, .8, col));
     lf.addElement(new LensflareElement(flareMain, 50, 1, col));
-    lf.position.copy(b.m.position); root.add(lf);
+    lf.position.copy(b.m.position); root.add(lf); flares.push(lf);
   }
   // Свет от главного экрана: на кейс (прямоугольный источник) и светлое пятно на сцене перед экраном
   RectAreaLightUniformsLib.init();
@@ -225,6 +225,12 @@ export async function loadArena() {
   const hit = new THREE.Vector3();
   return {
     root, PAD_TOP, reflector,
+    // качество: 2 — всё, 1 — без зеркального пола и бликов, половина дыма; 0 — ещё и без дыма
+    quality(t) {
+      reflector.visible = t >= 2;
+      flares.forEach(f => { f.visible = t >= 2; });
+      smoke.forEach((s, i) => { s.visible = t >= 2 || (t === 1 && i % 2 === 0); });
+    },
     hype(k) { hype = k; },
     flash() { flash = 1; },
     update(t, dt) {

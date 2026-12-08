@@ -4638,7 +4638,7 @@ let authorTools;
 function authorUI() {
   return authorTools ||= import('./author-cases.js?v=ws3').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
-    toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile
+    toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low
   }));
 }
 function pageCases() {
