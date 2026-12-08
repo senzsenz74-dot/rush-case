@@ -422,7 +422,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
   };
   canvas.onpointermove = e => {
     const r = canvas.getBoundingClientRect();
-    par.x = (e.clientX - r.left) / r.width - .5; par.y = (e.clientY - r.top) / r.height - .5;
+    // без параллакса за мышью
     if (!drag) {
       const now = performance.now();
       if (now - hoverAt > 70 && e.pointerType === 'mouse') { hoverAt = now; canvas.style.cursor = partAt(e) ? 'pointer' : 'grab'; }
@@ -497,7 +497,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
     if (canvas.width !== pw || canvas.height !== ph) renderer.setSize(w, h, false);
     camera.aspect = w / h;
     const d = view.dist * Math.max(1, 1.35 / camera.aspect);
-    const yaw = view.yaw + par.x * .06, el = view.elev - par.y * .03;
+    const yaw = view.yaw, el = view.elev;   // камера не следит за мышью (владелец 09.12)
     // колесо приближает к кейсу: чем ближе, тем ниже взгляд — прямо на кейс (и в полёте тоже)
     const caseY = caseGroup.position.y + size.y * .5;
     const zoomK = THREE.MathUtils.clamp((view.dist - 4.5) / 7, 0, 1);
