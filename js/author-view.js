@@ -21,8 +21,7 @@ export async function mountView() {
   const { scene: src } = await loadCase();
   const canvas = document.createElement('canvas'); canvas.className = 'mk-3d';
   canvas.setAttribute('aria-label', '3D-кейс: потяните, чтобы повернуть');
-  // непрозрачный холст со своим фоном-витриной (09.12): прозрачный WebGL поверх «стекла» с размытием во встроенном окне
-  // приложения иногда не выводился — кейс «пропадал», хотя рисовался
+  // непрозрачный холст: прозрачный WebGL во встроенном окне приложения не выводится; фон = цвет панели, подложки нет
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
@@ -30,7 +29,7 @@ export async function mountView() {
   const bgC = document.createElement('canvas'); bgC.width = bgC.height = 256;
   { const g = bgC.getContext('2d'), gr = g.createRadialGradient(128, 150, 10, 128, 140, 190);
     gr.addColorStop(0, '#2a3a46'); gr.addColorStop(.55, '#151e26'); gr.addColorStop(1, '#0c1116'); g.fillStyle = gr; g.fillRect(0, 0, 256, 256); }
-  const bgTex = new THREE.CanvasTexture(bgC); bgTex.colorSpace = THREE.SRGBColorSpace; world.background = bgTex;
+  const bgTex = new THREE.CanvasTexture(bgC); bgTex.colorSpace = THREE.SRGBColorSpace; world.background = new THREE.Color(0x10161c);   // цвет панели .mk-term — фон сливается, подложки не видно (владелец 09.12)
   const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(new RoomEnvironment(), .04); pm.dispose();
   world.environment = env.texture; world.environmentIntensity = .5;
   world.add(new THREE.HemisphereLight(0xc8d8ea, 0x1a2229, .6));
