@@ -227,6 +227,14 @@ export async function mountStudio(canvas, design, hooks = {}) {
   // Кейс отражает арену: снимок окружения из центра сцены (раз в 2.5 с — экраны и лучи живые)
   const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
   const cubeCam = new THREE.CubeCamera(.1, 80, cubeRT); cubeCam.position.set(0, 1.3, 0);
+  // Студийные софтбоксы: видны ТОЛЬКО в отражениях на кейсе (слой 1), чтобы металл не был чёрным в тёмном зале
+  const SOFT = 1;
+  cubeCam.children.forEach(c => c.layers.enable(SOFT));
+  const softMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.05, 1.05, 1.12), toneMapped: false, side: THREE.DoubleSide });
+  for (const [w, h, x, y, z, rx, ry, k] of [[7, 4, 0, 7.5, 0, Math.PI / 2, 0, 1], [6, 3.5, 0, 2.6, -6.5, 0, 0, .8], [4, 5, -6, 2.5, 0, 0, Math.PI / 2, .55], [4, 5, 6, 2.5, 0, 0, Math.PI / 2, .55], [8, 2.5, 0, 2.2, 6.5, 0, 0, .35]]) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), k === 1 ? softMat : new THREE.MeshBasicMaterial({ color: new THREE.Color(1.05 * k, 1.05 * k, 1.12 * k), toneMapped: false, side: THREE.DoubleSide }));
+    p.position.set(x, y, z); p.rotation.set(rx, ry, 0); p.layers.set(SOFT); world.add(p);
+  }
   const envGen = new THREE.PMREMGenerator(renderer); let envRT = null, envAt = -99;
   function captureEnv(t) {
     if (!arena) return;
