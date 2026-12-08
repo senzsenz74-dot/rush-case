@@ -173,24 +173,29 @@ void wearMasks(){
   float micro = smoothstep(.94, 1., vn(vec3(uv.x * 160., uv.y * 9., 3.))) * smoothstep(.1, .6, w) * .45;
   // пулевые отверстия: кратер, вывернутая кромка, трещины, сбитая вокруг краска
   vec2 hu = faceUV() * 3.2 + uWearSeed * 1.7, cell = floor(hu), f = fract(hu);
-  float hole = 0., lip = 0., crater = 0.;
+  float hole = 0., lip = 0., crater = 0., soot = 0.;
   if (h31(vec3(cell, uWearSeed + 3.)) < (w - .38) * .55) {
     vec2 c = .25 + .5 * vec2(h31(vec3(cell, 7.)), h31(vec3(cell, 9.)));
     vec2 dv = (f - c) / 3.2;
-    float d = length(dv) * 2.3, rr = .022 + .012 * h31(vec3(cell, 11.));
-    hole = 1. - smoothstep(rr * .88, rr, d);
-    lip = exp(-pow((d - rr * 1.15) / (rr * .32), 2.)) * (1. - hole);
-    float crack = step(.78, vn(vec3(atan(dv.y, dv.x) * 4., cell))) * (1. - smoothstep(rr, rr * 3.6, d)) * (1. - hole);
-    crater = smoothstep(rr * 2.8, rr, d);
-    chip = max(chip, (1. - smoothstep(rr * 1.2, rr * 2.5, d)) * (1. - hole));
-    lip = max(lip, crack * .8);
+    float d = length(dv) * 2.3, ang = atan(dv.y, dv.x);
+    float rr = .011 + .006 * h31(vec3(cell, 11.));                                  // меньше: ~3–4 мм в масштабе кейса
+    float jag = 1. + .28 * (vn(vec3(ang * 3.2, cell * 1.7)) - .5) + .12 * (vn(vec3(ang * 9., cell)) - .5);   // рваный край
+    float re = rr * jag;
+    hole = 1. - smoothstep(re * .86, re, d);
+    lip = exp(-pow((d - re * 1.12) / (rr * .22), 2.)) * (1. - hole) * (.6 + .4 * vn(vec3(ang * 6., cell)));   // тонкий вывернутый металл
+    float chipR = rr * (1.7 + .9 * vn(vec3(ang * 2.5, cell + 5.)));                  // неровно сбитая краска
+    chip = max(chip, (1. - smoothstep(chipR * .85, chipR, d)) * (1. - hole));
+    float crack = step(.82, vn(vec3(ang * 5., cell))) * (1. - smoothstep(chipR, chipR * 2.2, d)) * smoothstep(chipR * .9, chipR, d);
+    lip = max(lip, crack * .45);
+    crater = smoothstep(rr * 3., rr, d);
+    soot = (1. - smoothstep(rr, rr * 4.5, d)) * (1. - hole) * .55;                    // нагар вокруг
   }
   // грязь: подтёки сверху вниз, гуще у дна и в углах
   float streak = fbm(vec3(q.x * 16., q.y * 1.6, q.z * 16.) + 7.);
   float dirt = smoothstep(.45, .82, streak * .7 + fbm(q * 4. + 9.) * .5 + (1. - p.y) * .3 + edgeK(p) * .15) * smoothstep(0., .55, w) * (1. - chip * .5);
   gRust = chip * smoothstep(.45, .95, w) * smoothstep(.42, .75, fbm(q * 18. + 5.));
-  gW = vec4(max(chip, max(scr, micro)), dirt * .85, hole, lip);
-  gH = -chip * .004 - scr * .0012 - crater * .012 + lip * .004 - hole * .03;
+  gW = vec4(max(chip, max(scr, micro)), max(dirt * .85, soot), hole, lip);
+  gH = -chip * .003 - scr * .0012 - crater * .006 + lip * .003 - hole * .02;
 }
 `;
 
@@ -238,9 +243,9 @@ function patternMaterial(base, part, shared) {
           normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2));
         }
         if (uHolo > 0.) { float fr = 1. - abs(dot(normal, normalize(vViewPosition)));
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * rainbow(fr * 1.6 + vCase.y * .8 + vCase.x * .5) * 1.5, uHolo * .6); }`)
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * rainbow(fr * 1.6 + vCase.y * .8 + vCase.x * .5) * 1.5, uHolo * .6 * (1. - max(max(gW.x, gW.z), gW.w))); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * uGlow * (1. - max(gW.x, gW.z)) * (1. - gW.y * .7) + uSel * vec3(.16, .42, .6);`);
+        totalEmissiveRadiance += diffuseColor.rgb * uGlow * (1. - max(max(gW.x, gW.z), gW.w)) * (1. - gW.y * .7) + uSel * vec3(.16, .42, .6);`);
   };
   return mat;
 }
