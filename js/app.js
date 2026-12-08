@@ -4636,7 +4636,7 @@ function ixPlan() {
 }
 let authorTools;
 function authorUI() {
-  return authorTools ||= import('./author-cases.js?v=ws4').then(({authorCases}) => authorCases({
+  return authorTools ||= import('./author-cases.js?v=ws5').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
     toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low
   }));
@@ -5549,7 +5549,7 @@ function c2Mount(c) {
     const gl = await load((c && c.c2glb) || 'case.glb');
     if (!S.alive) return renderer.dispose();
     if (c && c.design) { // авторский кейс: тот же вид, что в мастерской (узор, покрытие, износ, фото) — js/author-look.js
-      try { const { dressCase } = await import('./author-look.js?v=2'); dressCase(gl.scene.getObjectByName('CASE_ROOT') || gl.scene, c.design).stickers(); }
+      try { const { dressCase } = await import('./author-look.js?v=3'); dressCase(gl.scene.getObjectByName('CASE_ROOT') || gl.scene, c.design).stickers(); }
       catch (e) { console.warn('оформление авторского кейса', e); }
       if (!S.alive) return renderer.dispose();
     }

@@ -116,6 +116,14 @@ async function test(){
   assert.equal(history.points[0].value,500);assert.equal(history.points.reduce((n,p)=>n+p.volume,0),3);
   assert.equal((await chart(a,'7d')).points.reduce((n,p)=>n+p.volume,0),2);
   assert.equal(+(await scalar("select v->>'value' from author_market_list() v where v->>'id'=$1",[a])),await current());
+  // биржа «как акции» (09.12): цена сутки назад, открытия за сутки, мини-график, автор; верх биржи; состав в графике
+  const mrow=await scalar("select v from author_market_list() v where v->>'id'=$1",[a]);
+  assert.equal(mrow.spark.length,8);assert.equal(+mrow.spark.at(-1),+mrow.value);assert.ok(mrow.prev!=null);
+  assert.equal(mrow.opens,2);assert.equal(mrow.author,"Игрок");assert.ok(mrow.since);
+  const tops=await scalar('select author_market_tops()');
+  assert.ok(['ticker','up','down','fresh'].every(k=>Array.isArray(tops[k])));assert.ok(tops.ticker.some(t=>t.id===a));
+  assert.ok(tops.fresh.length<=5&&tops.up.every(t=>t.pct>0)&&tops.down.every(t=>t.pct<0));
+  const full=await chart();assert.ok(Array.isArray(full.names)&&full.names.length>0);assert.equal(full.author,'Игрок');
   await assert.rejects(chart(competitor,'invalid'),/период/);
   await uid(buyer);await assert.rejects(sell(8.17),/недоступен/);
   await uid(owner);const before=await bal(owner);await assert.rejects(sell(500),/изменилась/);

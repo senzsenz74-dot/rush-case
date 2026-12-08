@@ -80,7 +80,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     m.className='aw';
     root.replaceChildren(m);
     m.innerHTML='<p class="aw-wait">Готовим мастерскую…</p>';
-    import('./author-studio.js?v=45').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
+    import('./author-studio.js?v=46').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
       .catch(()=>{m.innerHTML='<p class="aw-wait">Мастерская не загрузилась. Обновите страницу.</p>';});
   }
   const SWATCHES=['#f2f6f8','#c9ced4','#8a9098','#4a5058','#1b1f24','#08090b','#84d9fd','#2f8cff','#1a3cff','#6a3cff','#b04cff','#ff4fd8','#ff3b5c','#e81e1e','#8b0f0f','#ff7a1a','#ffb800','#f5e04a','#d8b45a','#9a7a35','#7dff4a','#22c55e','#0f766e','#5b4636'];
@@ -429,7 +429,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       cover.insertAdjacentHTML('afterend',stage('Осмотр корпуса на модерации'));
       const canvas=m.querySelector('.au-stage canvas');
       const approve=m.querySelector('[data-action=approve]');approve.disabled=true;
-      import('./author-model.js?v=2').then(x=>x.mountCase(canvas,a.design,()=>null)).then(model=>{
+      import('./author-model.js?v=3').then(x=>x.mountCase(canvas,a.design,()=>null)).then(model=>{
         if(model)approve.disabled=false;
       }).catch(()=>{canvas.replaceWith('Модель не загрузилась. Откройте заявку ещё раз.');});
     }
@@ -487,7 +487,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       box.onclick=e=>{const a=rows.find(v=>v.id===e.target.closest('[data-author]')?.dataset.author);if(a)location.hash='#/case/a-'+a.id;};   // обычная сцена открытия
     }catch(err){if(box.isConnected)box.insertAdjacentHTML('beforebegin','<p role="status">Не удалось загрузить авторские кейсы</p>');}
   }
-  const market=(root,id)=>import('./author-market.js').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview}));
+  const market=(root,id)=>import('./author-market.js?v=2').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview,prc,img,skin:n=>items.find(x=>x.name===n),cover:fitCatalogCover}));
   async function publicCase(id){const [a]=await list('public',id);return a&&a.status==='published'?a:null;}
   return {editor,openDraft,myCases,catalog,queue,market,publicCase};
 }

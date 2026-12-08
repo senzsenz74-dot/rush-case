@@ -364,7 +364,8 @@ export function dressCase(root, design, { hide = ['LOGO_BLAST'] } = {}) {
   function texFor(s) {   // пока картинка рисуется — прозрачная заглушка (не чёрный квадрат)
     const blank = document.createElement('canvas'); blank.width = blank.height = 2;
     const tex = new THREE.CanvasTexture(blank); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    stickerCanvas(s).then(c => { tex.image = c; tex.needsUpdate = true; }).catch(() => {});
+    // размер меняется (2×2 → 512): старую текстуру в видеокарте освобождаем, иначе подмена не загрузится (GL_INVALID_VALUE)
+    stickerCanvas(s).then(c => { tex.dispose(); tex.image = c; tex.needsUpdate = true; }).catch(() => {});
     return tex;
   }
   function place(s) {

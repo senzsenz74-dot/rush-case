@@ -273,14 +273,45 @@ returns table(case_id uuid, value numeric) language sql stable set search_path='
 $$;
 
 drop function if exists public.author_market_list();
+-- Биржа «как акции» (09.12): к цене добавлены цена сутки назад (prev), открытия другими игроками за сутки (opens),
+-- 8 точек цены за неделю для мини-графика (spark), автор и дата выхода на биржу.
 create or replace function public.author_market_list(p_search text default '',p_offset integer default 0) returns setof jsonb
 language sql stable security definer set search_path='' as $$
-  select jsonb_build_object('id',a.id,'title',a.title,'value',q.value,
-    'design',jsonb_build_object('preview',a.design->'preview'),'sold_at',a.sold_at)
-  from public._author_market_quotes(statement_timestamp()) q join public.author_cases a on a.id=q.case_id
-  where strpos(lower(a.title),lower(left(trim(coalesce(p_search,'')),60)))>0
-  order by a.market_since desc,a.id
-  limit 25 offset greatest(0,p_offset)
+  with page as (
+    select a.*,q.value from public._author_market_quotes(statement_timestamp()) q join public.author_cases a on a.id=q.case_id
+    where strpos(lower(a.title),lower(left(trim(coalesce(p_search,'')),60)))>0
+    order by a.market_since desc,a.id limit 25 offset greatest(0,p_offset)
+  ), day as (select * from public._author_market_quotes(statement_timestamp()-interval '24 hours')),
+  spark as (
+    select q.case_id,jsonb_agg(q.value order by g) pts
+    from generate_series(0,7) g cross join lateral public._author_market_quotes(statement_timestamp()-interval '24 hours'*(7-g)) q
+    where q.case_id in (select id from page) group by q.case_id
+  ), opens as (
+    select o.case_id,count(*) n from public.author_openings o join page p on p.id=o.case_id
+    where o.buyer<>p.owner_id and o.opened_at>statement_timestamp()-interval '24 hours' group by o.case_id
+  )
+  select jsonb_build_object('id',p.id,'title',p.title,'value',p.value,'prev',d.value,'opens',coalesce(o.n,0),'spark',coalesce(s.pts,'[]'),
+    'since',p.market_since,'author',coalesce(pr.name,'Игрок'),'design',jsonb_build_object('preview',p.design->'preview'),'sold_at',p.sold_at)
+  from page p left join day d on d.case_id=p.id left join spark s on s.case_id=p.id left join opens o on o.case_id=p.id
+  left join public.profiles pr on pr.id=p.owner_id
+  order by p.market_since desc,p.id
+$$;
+
+-- Верх биржи: бегущая строка (до 40 кейсов) и три блока — топ роста, топ падения за сутки, новые (по 5). Проданные сайту не показываем.
+create or replace function public.author_market_tops() returns jsonb
+language sql stable security definer set search_path='' as $$
+  with d as (select * from public._author_market_quotes(statement_timestamp()-interval '24 hours')),
+  r as (
+    select a.id,a.title,q.value,a.market_since since,a.design->'preview' preview,
+      case when d.value>0 then round((q.value-d.value)/d.value*100,2) end pct
+    from public._author_market_quotes(statement_timestamp()) q join public.author_cases a on a.id=q.case_id
+    left join d on d.case_id=a.id where a.sold_at is null
+  )
+  select jsonb_build_object(
+    'ticker',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'title',title,'value',value,'pct',pct) order by since desc),'[]') from (select * from r order by since desc limit 40) x),
+    'up',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'title',title,'value',value,'pct',pct,'preview',preview) order by pct desc),'[]') from (select * from r where pct>0 order by pct desc limit 5) x),
+    'down',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'title',title,'value',value,'pct',pct,'preview',preview) order by pct),'[]') from (select * from r where pct<0 order by pct limit 5) x),
+    'fresh',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'title',title,'value',value,'pct',pct,'preview',preview) order by since desc),'[]') from (select * from r order by since desc limit 5) x))
 $$;
 
 create or replace function public.author_market_chart(p_id uuid,p_period text) returns jsonb
@@ -325,7 +356,8 @@ begin
   )
   select jsonb_agg(jsonb_build_object('at',at,'value',value,'volume',volume) order by i) into points from series;
   return jsonb_build_object('id',a.id,'title',a.title,'price',public._author_live_price(a.names),'design',jsonb_build_object('preview',a.design->'preview'),
-    'mine',coalesce(auth.uid()=a.owner_id,false),'sold_at',a.sold_at,'sale_price',a.sale_price,'points',points);
+    'mine',coalesce(auth.uid()=a.owner_id,false),'sold_at',a.sold_at,'sale_price',a.sale_price,'points',points,
+    'names',to_jsonb(a.names),'since',a.market_since,'author',(select coalesce(p.name,'Игрок') from public.profiles p where p.id=a.owner_id));
 end $$;
 
 create or replace function public.author_sell(p_id uuid,p_expected numeric) returns jsonb
@@ -345,7 +377,7 @@ begin
   return jsonb_build_object('data',d,'amount',amount);
 end $$;
 revoke all on function public._author_quote(timestamptz,timestamptz,numeric,numeric,numeric), public._author_market_quotes(timestamptz),
-  public.author_market_list(text,integer),public.author_market_chart(uuid,text),public.author_sell(uuid,numeric) from public,anon,authenticated;
-grant execute on function public.author_market_list(text,integer),public.author_market_chart(uuid,text) to anon,authenticated;
+  public.author_market_list(text,integer),public.author_market_tops(),public.author_market_chart(uuid,text),public.author_sell(uuid,numeric) from public,anon,authenticated;
+grant execute on function public.author_market_list(text,integer),public.author_market_tops(),public.author_market_chart(uuid,text) to anon,authenticated;
 grant execute on function public.author_sell(uuid,numeric) to authenticated;
 commit;

@@ -119,7 +119,7 @@ export async function mountCase(canvas, design, selected) {
       // наклейки сайта и надписи (09.12) рисуются тем же рисовальщиком, что в мастерской
       const blank=document.createElement('canvas');blank.width=blank.height=2;
       const map=new THREE.CanvasTexture(blank);
-      stickerCanvas(s).then(c=>{map.image=c;map.needsUpdate=true;draw();}).catch(()=>{});
+      stickerCanvas(s).then(c=>{map.dispose();map.image=c;map.needsUpdate=true;draw();}).catch(()=>{});
       map.colorSpace=THREE.SRGBColorSpace;
       textures.set(s,map);
       decal=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({map,polygonOffset:true,polygonOffsetFactor:-4,depthWrite:false,transparent:true}));
