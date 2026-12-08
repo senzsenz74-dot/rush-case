@@ -2627,15 +2627,28 @@ Snd.preload('c4Tick', 'assets/sounds/c4-tick.mp3'); Snd.preload('c4Beep', 'asset
 // звуки контрактов
 Snd.preload('conOpen', 'assets/sounds/con-open.mp3'); Snd.preload('conAdd', 'assets/sounds/con-add.mp3'); Snd.preload('conSign', 'assets/sounds/con-sign.mp3');
 // звуки кнопок — файлы владельца 08.12: «Кейсы», «Краш», «Апгрейд» в верхнем меню, вход в профиль, «Пополнить», зачисление средств
-const UI_SND = { navCases: 'nav-cases.wav', navCrash: 'nav-crash.wav', navUpgrade: 'nav-upgrade.wav', uiProfile: 'profile.mp3', uiDeposit: 'deposit-btn.mp3', uiCredit: 'credit.mp3' };
+const UI_SND = { navCases: 'nav-cases.wav', navCrash: 'nav-crash.wav', navUpgrade: 'nav-upgrade.wav', uiProfile: 'profile.mp3', uiDeposit: 'deposit-btn.mp3', uiCredit: 'credit.mp3',
+  // мастерская «Свой кейс» (09.12): вход, кнопки, «Далее: дроп», «Оплатить», покраска (3 варианта)
+  auEnter: 'au-enter.mp3', auBtn: 'au-btn.mp3', auNext: 'au-next.mp3', auPay: 'au-pay.mp3', auPaint1: 'au-paint-1.mp3', auPaint2: 'au-paint-2.mp3', auPaint3: 'au-paint-3.mp3' };
+const AU_SVOL = .2; // мастерская — тихо (владелец: «громкость не громко»)
 const UI_VOL = .38; // громкость чуть меньше средней
 Object.entries(UI_SND).forEach(([k, f]) => Snd.preload(k, 'assets/sounds/ui/' + f, true));
-const uiSnd = k => Snd.play(k, UI_VOL).then(ok => { if (!ok) Snd.file('assets/sounds/ui/' + UI_SND[k], UI_VOL); });
+const uiSnd = (k, vol = UI_VOL) => Snd.play(k, vol).then(ok => { if (!ok) Snd.file('assets/sounds/ui/' + UI_SND[k], vol); });
 document.addEventListener('click', e => {
   const n = e.target.closest('#nav a[data-nav]');
   if (n) { const k = { cases: 'navCases', crash: 'navCrash', upgrade: 'navUpgrade' }[n.dataset.nav]; if (k) uiSnd(k); return; }
   if (e.target.closest('#header a[href="#/profile"]')) uiSnd('uiProfile');
+  if (e.target.closest('#ixCreate, a[href="#/author-editor"]')) return uiSnd('auEnter', AU_SVOL);   // вход в «Создать свой кейс»
+  const ab = e.target.closest('#authorPage button');   // кнопки мастерской
+  if (ab && !ab.disabled) {
+    if (ab.matches('[data-action=submit]')) return uiSnd('auPay', AU_SVOL);
+    if (ab.matches('[data-go="2"]')) return uiSnd('auNext', AU_SVOL);
+    if (ab.matches('[data-sw],[data-scol]')) return uiSnd('auPaint3', AU_SVOL);   // цвет
+    if (ab.matches('[data-pat],[data-preset],[data-fin]')) return uiSnd(Math.random() < .5 ? 'auPaint1' : 'auPaint2', AU_SVOL);   // узор, стиль, покрытие
+    uiSnd('auBtn', AU_SVOL);
+  }
 }, true);
+document.addEventListener('change', e => { if (e.target.matches?.('#authorPage input[type=color]')) uiSnd('auPaint3', AU_SVOL); }, true);   // свой цвет в мастерской
 Snd.preload('conStamp', 'assets/sounds/con-stamp.mp3'); Snd.preload('conHover', 'assets/sounds/con-hover.mp3'); Snd.preload('conPen', 'assets/sounds/con-pen-src.mp3');
 
 /* ---------- toast / modal ---------- */
@@ -4672,7 +4685,7 @@ function auMusic() {
   }, 100);
 }
 function authorUI() {
-  return authorTools ||= import('./author-cases.js?v=ws24').then(({authorCases}) => authorCases({
+  return authorTools ||= import('./author-cases.js?v=ws25').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
     toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low, deposit: () => openDeposit(), sfx: { fall: () => Snd.playCtl(C2S.fall, C2S.vol, .26), music: auMusic }   // .26 с — в fall.wav удар на 0,27 с: играем сразу с удара
   }));
