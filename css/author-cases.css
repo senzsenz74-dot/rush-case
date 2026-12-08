@@ -507,3 +507,8 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 .aw-tcol{margin:4px 0 10px}
 .aw-sfin{grid-template-columns:repeat(4,1fr)}
 .aw-sfin button{font-size:13px}
+/* автор на плитке авторского кейса (09.12): аватарка-квадрат в новом стиле + ник */
+.ix-by{display:flex;align-items:center;gap:6px;min-width:0;margin:3px 0 2px;color:#a9bac6;font-size:12px}
+.ix-by span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ix-by-ava{flex:none;display:grid;place-items:center;width:18px;height:18px;overflow:hidden;border:1px solid rgb(207 227 241 / 28%);border-radius:2px;background:rgb(132 217 253 / 14%);color:#84d9fd;font:500 11px/1 'Oswald',var(--ff);font-style:normal}
+.ix-by-ava img{width:100%;height:100%;object-fit:cover}

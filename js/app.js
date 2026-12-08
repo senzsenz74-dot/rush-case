@@ -4553,14 +4553,17 @@ const ixRisk = c => {
   return { level: ok < .2 ? 'High' : ok < .4 ? 'Medium' : 'Low', title: `Риск: шанс окупить кейс — ${Math.round(ok * 100)}%` };
 };
 const NY_ICE = '<i class="ix-ice" aria-hidden="true"></i>'; // новогодний ивент: ледяной слой на карточке, тает при наведении (css/newyear.css, владелец 25.11)
+// автор авторского кейса на плитке: квадратная аватарка в новом стиле (без фото — первая буква ника) и ник
+const ixBy = u => `<span class="ix-by"><i class="ix-by-ava">${u.ava ? `<img src="${esc(u.ava)}" alt="" loading="lazy" decoding="async">` : esc(String(u.name || '?').trim()[0] || '?').toUpperCase()}</i><span>${esc(u.name || 'Игрок')}</span></span>`;
 function ixTile(c, i, o = {}) {
   const tag = c.disabled ? '<i class="ix-tag ix-off">Закончился</i>' : isNewCase(c) ? '<i class="ix-tag ix-new">New</i>' : isHitCase(c) ? '<i class="ix-tag ix-hit">Hot</i>' : '';
-  const rk = o.author ? (Object.hasOwn(IX_RISK_COLOR,c.risk) && { level: c.risk, title: 'Уровень риска' }) : o.risk && c.items?.length && ixRisk(c);
+  // авторский кейс (владелец 09.12): метка — популярность (открытия другими игроками за 30 дней, трети среди авторских), а не риск
+  const rk = o.author ? (Object.hasOwn(IX_RISK_COLOR, c.pop) && { level: c.pop, title: 'Популярность: ' + ({ High: 'открывают чаще всего', Medium: 'открывают средне', Low: 'открывают редко' })[c.pop] }) : o.risk && c.items?.length && ixRisk(c);
   const element = o.author ? 'button' : 'a';
   const action = o.author ? `type="button" data-author="${esc(c.id)}"` : `href="#/case/${esc(c.id)}"`;
   return `<${element} class="ix${c.disabled ? ' ix-closed' : ''}${rk ? ' ix-rk' : ''}" ${action} style="--ca:${c.th.a};--i:${i}${rk ? `;--rk:${IX_RISK_COLOR[rk.level]}` : ''}" data-price="${c.price ?? ''}"${c.rc ? ' data-rc="1"' : ''} data-q="${ixQ(c)}"><span class="ix-c">
     <span class="ix-img">${caseArt(c)}<i class="ix-fx" aria-hidden="true"></i>${tag}${c2Old(c) ? c2OldTag() : ''}${rk ? `<i class="ix-risk" title="${rk.title}">${rk.level}</i>` : ''}</span>
-    <span class="ix-info"><b class="ix-name">${esc(c.name)}</b><span class="ix-price">${c.price == null ? 'Открытие недоступно' : casePrice(c, c.price)}</span></span>${window.NY_ON ? NY_ICE : ''}</span></${element}>`;
+    <span class="ix-info"><b class="ix-name">${esc(c.name)}</b>${c.by ? ixBy(c.by) : ''}<span class="ix-price">${c.price == null ? 'Открытие недоступно' : casePrice(c, c.price)}</span></span>${window.NY_ON ? NY_ICE : ''}</span></${element}>`;
 }
 const ixShort = s => String(s.name || '').replace(/ \([^)]+\)$/, '');
 const ixBase = s => ixShort(s).replace('StatTrak™ ', '');            // без износа и StatTrak
@@ -4636,7 +4639,7 @@ function ixPlan() {
 }
 let authorTools;
 function authorUI() {
-  return authorTools ||= import('./author-cases.js?v=ws6').then(({authorCases}) => authorCases({
+  return authorTools ||= import('./author-cases.js?v=ws7').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
     toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low
   }));

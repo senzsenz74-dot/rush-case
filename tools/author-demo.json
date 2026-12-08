@@ -207,7 +207,8 @@
     }
    ],
    "color": "#1b1f24"
-  }
+  },
+  "ava": "assets/agent-fbi.webp"
  },
  {
   "title": "Кровавый закат",
@@ -515,6 +516,7 @@
     }
    ],
    "color": "#1b1f24"
-  }
+  },
+  "ava": "assets/login-agent.webp"
  }
 ]

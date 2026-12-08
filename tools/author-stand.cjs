@@ -31,7 +31,7 @@ async function start(){
  const bands=[[15,40],[40,90],[90,180],[180,400],[400,900],[900,2000],[2000,5000],[5000,15000]];
  for(const [n,d] of demo.entries()){
    const cid='4ba55a00-0000-4000-8000-0000000000'+(10+n), owner=ids[n];
-   await db.query('update profiles set name=$2 where id=$1',[owner,d.author]);
+   await db.query('update profiles set name=$2,ava=$3 where id=$1',[owner,d.author,d.ava||null]);
    const names=bands.map(([lo,hi],j)=>{const l=catalog.filter(x=>x.p>=lo&&x.p<hi);return l.length?l[(n*13+j*7)%l.length].n:null;}).filter(Boolean);
    const shot=path.join(root,'tools/author-demo/'+n+'.jpg');
    const design={...d.design,preview:fs.existsSync(shot)?'data:image/jpeg;base64,'+fs.readFileSync(shot).toString('base64'):''};

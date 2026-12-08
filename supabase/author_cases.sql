@@ -170,16 +170,28 @@ exception when raise_exception then return jsonb_build_object('price',null,'risk
 end $$;
 revoke all on function public._author_card_terms(text[]) from public,anon,authenticated;
 
+-- Витрина (09.12, владелец): у опубликованных — автор (ник, аватар) и популярность pop: High / Medium / Low —
+-- по открытиям другими игроками за 30 дней, трети среди всех опубликованных авторских кейсов (без открытий — Low).
 create or replace function public.author_list(p_scope text,p_id uuid default null) returns setof jsonb
 language sql stable security definer set search_path='' as $$
-  select jsonb_build_object('id',id,'title',title,'names',names,'status',status,'revision',revision,
-    'design',case when p_id is null then jsonb_build_object('preview',design->'preview') else design end,
-    'reason',case when owner_id=auth.uid() then reason else '' end)
-    || case when status='published' then public._author_card_terms(names) else jsonb_build_object('price',price) end
-    || case when p_scope='review' then jsonb_build_object('odds',reviewed_odds) else '{}'::jsonb end
-  from public.author_cases where (p_id is null or id=p_id) and
-    ((p_scope='public' and status='published') or (p_scope='mine' and owner_id=auth.uid()) or
-     (p_scope='review' and status='pending' and public.has_perm('shop'))) order by updated_at desc
+  with opens as (
+    select o.case_id,count(*) n from public.author_openings o join public.author_cases c on c.id=o.case_id
+    where p_scope='public' and o.buyer<>c.owner_id and o.opened_at>statement_timestamp()-interval '30 days' group by o.case_id
+  ), pop as (
+    select c.id,coalesce(o.n,0) n,percent_rank() over (order by coalesce(o.n,0) desc) pr
+    from public.author_cases c left join opens o on o.case_id=c.id where p_scope='public' and c.status='published'
+  )
+  select jsonb_build_object('id',a.id,'title',a.title,'names',a.names,'status',a.status,'revision',a.revision,
+    'design',case when p_id is null then jsonb_build_object('preview',a.design->'preview') else a.design end,
+    'reason',case when a.owner_id=auth.uid() then a.reason else '' end)
+    || case when a.status='published' then public._author_card_terms(a.names) else jsonb_build_object('price',a.price) end
+    || case when p_scope='review' then jsonb_build_object('odds',a.reviewed_odds) else '{}'::jsonb end
+    || case when p_scope='public' then jsonb_build_object('author',coalesce(pr.name,'Игрок'),'ava',pr.ava,'opens30',coalesce(p.n,0),
+      'pop',case when coalesce(p.n,0)=0 then 'Low' when p.pr<1/3.0 then 'High' when p.pr<2/3.0 then 'Medium' else 'Low' end) else '{}'::jsonb end
+  from public.author_cases a left join pop p on p.id=a.id left join public.profiles pr on pr.id=a.owner_id
+  where (p_id is null or a.id=p_id) and
+    ((p_scope='public' and a.status='published') or (p_scope='mine' and a.owner_id=auth.uid()) or
+     (p_scope='review' and a.status='pending' and public.has_perm('shop'))) order by a.updated_at desc
 $$;
 
 drop function if exists public.author_open(uuid,uuid);

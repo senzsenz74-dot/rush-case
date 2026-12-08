@@ -480,7 +480,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       const rows=await list('public');
       if(!box.isConnected)return;
       box.insertAdjacentHTML('afterbegin',rows.map((a,i)=>ixTile({
-        id:a.id,name:a.title,price:a.price,risk:a.risk,img:preview(a),custom:true,
+        id:a.id,name:a.title,price:a.price,pop:a.pop,by:{name:a.author,ava:a.ava},img:preview(a),custom:true,
         th:{a:'#84d9fd'},items:a.names.map(name=>({name}))
       },i,{author:true})).join(''));
       box.querySelectorAll('[data-author] .ca-img').forEach(fitCatalogCover);

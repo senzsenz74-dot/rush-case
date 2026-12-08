@@ -7,7 +7,7 @@ async function createDb(){
   await db.exec(`
     create role anon; create role authenticated; create schema auth;
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid',true),'')::uuid $$;
-    create table profiles(id uuid primary key,data jsonb,updated_at timestamptz,name text,luck numeric);
+    create table profiles(id uuid primary key,data jsonb,updated_at timestamptz,name text,luck numeric,ava text);
     create table catalog(n text primary key,p numeric,c text);
     create table live_drops(uid uuid,name text,n text,t text,c text,x numeric);
     create table site_events(uid uuid,sid text,kind text,amount numeric,won numeric,x numeric,c text,ts timestamptz);
@@ -124,6 +124,10 @@ async function test(){
   assert.ok(['ticker','up','down','fresh'].every(k=>Array.isArray(tops[k])));assert.ok(tops.ticker.some(t=>t.id===a));
   assert.ok(tops.fresh.length<=5&&tops.up.every(t=>t.pct>0)&&tops.down.every(t=>t.pct<0));
   const full=await chart();assert.ok(Array.isArray(full.names)&&full.names.length>0);assert.equal(full.author,'Игрок');
+  // витрина (09.12): автор и популярность по открытиям за 30 дней (трети, без открытий — Low)
+  const shop=(await db.query("select v from author_list('public') v")).rows.map(r=>r.v);
+  assert.ok(shop.length&&shop.every(c=>['High','Medium','Low'].includes(c.pop)&&c.author==='Игрок'&&'ava' in c));
+  assert.equal(shop.find(c=>c.id===a).pop,'High');assert.ok(shop.filter(c=>c.opens30===0).every(c=>c.pop==='Low'));
   await assert.rejects(chart(competitor,'invalid'),/период/);
   await uid(buyer);await assert.rejects(sell(8.17),/недоступен/);
   await uid(owner);const before=await bal(owner);await assert.rejects(sell(500),/изменилась/);
