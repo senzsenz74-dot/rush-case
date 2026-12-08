@@ -2151,7 +2151,32 @@ CASES.forEach(c => {
   c.show = c.items.slice(0, 3).map(s => s.name);
 });
 CASES.sort((a, b) => a.price - b.price);
-const caseById = id => CASES.find(c => c.id === id) || (id === 'build' ? buildCase() : /^b-/.test(id || '') ? bcCase(id.slice(2)) || undefined : undefined);
+/* Авторские кейсы в обычной сцене открытия (#/case/a-<id>, 09.12): данные — author_list('public', id), вид — design (js/author-look.js),
+   выдача — author_open. Шансы на странице не показываются; веса ленты — только для вида (дорогие реже). */
+const AUTH_CASES = {};
+function authorCaseObj(a) {
+  const names = (a.names || []).filter(n => SK[n]);
+  const fr = names.map(n => 1 / Math.sqrt(Math.max(1, SK[n].p))), fs = fr.reduce((x, y) => x + y, 0) || 1;
+  const items = names.map((n, i) => ({ ...SK[n], ch: fr[i] / fs, fw: fr[i] / fs })).sort((x, y) => y.p - x.p);
+  const prev = /^data:image\/jpeg;base64,/.test(a.design?.preview || '') ? a.design.preview : 'assets/case-build-s.webp';
+  return { id: 'a-' + a.id, acid: a.id, author: true, name: a.title || 'Авторский кейс', price: a.price, disabled: a.price == null, ui: 'cs2',
+    design: a.design || {}, img: prev, th: { a: '#84d9fd' }, items, show: items.slice(0, 3).map(s => s.name), rareChance: 0 };
+}
+function authorCaseLoad(id) {
+  authorCaseLoad.busy ||= {}; if (authorCaseLoad.busy[id]) return; authorCaseLoad.busy[id] = 1;
+  authorUI().then(ui => ui.publicCase(id)).then(a => {
+    AUTH_CASES['a-' + id] = a ? authorCaseObj(a) : null;
+    if (location.hash === '#/case/a-' + id) route();
+  }).catch(() => { toast('Не удалось загрузить кейс', 'err'); }).finally(() => { delete authorCaseLoad.busy[id]; });
+}
+async function authorOpenSrv(c) {
+  const before = new Set(st.inv.map(x => x.id));
+  const r = await srv('author_open', { p_id: c.acid, p_request: crypto.randomUUID(), p_expected_price: c.price });
+  if (!r || !r.item) return null;
+  const got = st.inv.find(x => !before.has(x.id) && x.n === r.item) || st.inv.find(x => x.n === r.item);
+  return { drops: [{ n: r.item, id: got ? got.id : uid() }] };
+}
+const caseById = id => (/^a-/.test(id || '') ? AUTH_CASES[id] || undefined : undefined) || CASES.find(c => c.id === id) || (id === 'build' ? buildCase() : /^b-/.test(id || '') ? bcCase(id.slice(2)) || undefined : undefined);
 
 /* ---------- ranks ---------- */
 // 18 званий как в CS:GO (09.11, владелец): растут от суммы открытых кейсов; иконки — assets/ranks/r1…r18.webp (из папки «Звания»).
@@ -4611,7 +4636,7 @@ function ixPlan() {
 }
 let authorTools;
 function authorUI() {
-  return authorTools ||= import('./author-cases.js?v=ws2').then(({authorCases}) => authorCases({
+  return authorTools ||= import('./author-cases.js?v=ws3').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
     toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile
   }));
@@ -4948,6 +4973,7 @@ const rcard = (s, win) => `<div class="rcard r-${s.r}${win ? ' is-win' : ''}"><i
 function pageCase(id) {
   if (id === 'build') { setTimeout(() => { location.hash = '#/build'; }); return ''; }
   if (/^b-/.test(id || '') && !caseById(id)) { setTimeout(() => { location.hash = st.user ? '#/profile' : '#/build'; }); return ''; }
+  if (/^a-/.test(id || '') && !(id in AUTH_CASES)) { authorCaseLoad(id.slice(2)); return '<section class="container case-page"><p style="padding:140px 0;text-align:center;color:#9fb0bc">Загружаем авторский кейс…</p></section>'; }
   const c = caseById(id); if (!c || !caseSeen(c)) return page404();
   if (c2Like(c) && window.innerWidth >= 900) return pageCaseCs2(c); // вид как в CS2 (BLAST) — у всех кейсов, кроме «старых»; только на компьютере
   const ghost = Array.from({ length: 12 }, () => { const s = roll(c.items, stripKey(c)); return `<div class="gcard r-${s.r}"><img src="${imgUrl(s, 'm')}" alt=""><div class="gc-w">${esc(s.w)}</div><div class="gc-f">${esc(s.f)}</div></div>`; }).join('');
@@ -5124,7 +5150,7 @@ async function openCase(c, demo, ok, gift, free) { // ok — подтвержд�
   else {
     // выпадение решает сервер: он же списывает деньги, выдаёт предметы, R-COIN и статистику
     spinning = true;
-    const r = free ? await srv('open_case_free', { p_case: c.id }) : gift ? await srv('ref_gift_open', { p_case: c.id }) : c.bcid ? await srv('build_open', { p_id: c.bcid }) : await srv('open_case', { p_case: c.id, p_n: n });
+    const r = free ? await srv('open_case_free', { p_case: c.id }) : gift ? await srv('ref_gift_open', { p_case: c.id }) : c.acid ? await authorOpenSrv(c) : c.bcid ? await srv('build_open', { p_id: c.bcid }) : await srv('open_case', { p_case: c.id, p_n: n });
     spinning = false;
     if (gift && r) refGiftCase = null; // подарок открыт — кнопку «бесплатно» больше не показываем
     if (!r) return;
@@ -5522,6 +5548,11 @@ function c2Mount(c) {
     // кейс
     const gl = await load((c && c.c2glb) || 'case.glb');
     if (!S.alive) return renderer.dispose();
+    if (c && c.design) { // авторский кейс: тот же вид, что в мастерской (узор, покрытие, износ, фото) — js/author-look.js
+      try { const { dressCase } = await import('./author-look.js?v=1'); dressCase(gl.scene.getObjectByName('CASE_ROOT') || gl.scene, c.design).stickers(); }
+      catch (e) { console.warn('оформление авторского кейса', e); }
+      if (!S.alive) return renderer.dispose();
+    }
     const caseMats = new Set();
     scene.add(gl.scene);
     gl.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; caseMats.add(o.material); } });

@@ -441,9 +441,10 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         th:{a:'#84d9fd'},items:a.names.map(name=>({name}))
       },i,{author:true})).join(''));
       box.querySelectorAll('[data-author] .ca-img').forEach(fitCatalogCover);
-      box.onclick=e=>{const a=rows.find(v=>v.id===e.target.closest('[data-author]')?.dataset.author);if(a)detail(a,'public');};
+      box.onclick=e=>{const a=rows.find(v=>v.id===e.target.closest('[data-author]')?.dataset.author);if(a)location.hash='#/case/a-'+a.id;};   // обычная сцена открытия
     }catch(err){if(box.isConnected)box.insertAdjacentHTML('beforebegin','<p role="status">Не удалось загрузить авторские кейсы</p>');}
   }
   const market=(root,id)=>import('./author-market.js').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview}));
-  return {editor,openDraft,myCases,catalog,queue,market};
+  async function publicCase(id){const [a]=await list('public',id);return a&&a.status==='published'?a:null;}
+  return {editor,openDraft,myCases,catalog,queue,market,publicCase};
 }
