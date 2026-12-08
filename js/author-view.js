@@ -1,5 +1,5 @@
 // Живой 3D-кейс для карточки биржи (09.12, владелец: «давай тут всё-таки 3D»): case.glb, одетый общим модулем вида
-// js/author-look.js (тот же вид, что в мастерской и в сцене открытия), медленно крутится, мышью/пальцем можно повернуть.
+// js/author-look.js (тот же вид, что в мастерской и в сцене открытия), стоит неподвижно передом (владелец 09.12), мышью можно повернуть — потом вернётся.
 // Один WebGL на страницу: canvas переезжает между карточками, show() меняет кейс. Рисует только когда canvas виден.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -21,10 +21,16 @@ export async function mountView() {
   const { scene: src } = await loadCase();
   const canvas = document.createElement('canvas'); canvas.className = 'mk-3d';
   canvas.setAttribute('aria-label', '3D-кейс: потяните, чтобы повернуть');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  // непрозрачный холст со своим фоном-витриной (09.12): прозрачный WebGL поверх «стекла» с размытием во встроенном окне
+  // приложения иногда не выводился — кейс «пропадал», хотя рисовался
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   const world = new THREE.Scene();
+  const bgC = document.createElement('canvas'); bgC.width = bgC.height = 256;
+  { const g = bgC.getContext('2d'), gr = g.createRadialGradient(128, 150, 10, 128, 140, 190);
+    gr.addColorStop(0, '#2a3a46'); gr.addColorStop(.55, '#151e26'); gr.addColorStop(1, '#0c1116'); g.fillStyle = gr; g.fillRect(0, 0, 256, 256); }
+  const bgTex = new THREE.CanvasTexture(bgC); bgTex.colorSpace = THREE.SRGBColorSpace; world.background = bgTex;
   const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(new RoomEnvironment(), .04); pm.dispose();
   world.environment = env.texture; world.environmentIntensity = .5;
   world.add(new THREE.HemisphereLight(0xc8d8ea, 0x1a2229, .6));
@@ -39,7 +45,8 @@ export async function mountView() {
   const cam = new THREE.PerspectiveCamera(30, 1, .05, 60);
 
   let holder = null, look = null, shown = null, height = 1.3;
-  let spin = .5, vSpin = 0, tilt = 0, drag = null, lastInput = -1e9, visible = true, alive = true, detached = 0, raf = 0, prev = performance.now();
+  const POSE = .45;   // владелец 09.12: кейс стоит неподвижно — передом, чуть вполоборота
+  let spin = POSE, vSpin = 0, tilt = 0, drag = null, lastInput = -1e9, visible = true, alive = true, detached = 0, raf = 0, prev = performance.now();
   const aim = () => { // кейс по центру кадра, чуть сверху; расстояние — чтобы кейс влезал и в узкую карточку
     const t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)), d = Math.max(1.4 / (t * cam.aspect), 1.2 / t);
     cam.position.set(0, height * .55 + Math.sin(.32 + tilt) * d, -Math.cos(.32 + tilt) * d);
@@ -59,7 +66,7 @@ export async function mountView() {
     box = new THREE.Box3().setFromObject(root, true); height = box.getSize(new THREE.Vector3()).y;
     look = dressCase(root, structuredClone(design || {}), { hide: ['LOGO_BLAST', 'KEY'] });
     look.stickers();
-    spin = .5; vSpin = 0;
+    spin = POSE; vSpin = 0; tilt = 0;
     return new Promise(r => requestAnimationFrame(() => { frame(); r(); }));
   }
   function resize() {
@@ -71,8 +78,9 @@ export async function mountView() {
   function frame() {
     const now = performance.now(), dt = Math.min(.05, (now - prev) / 1000); prev = now;
     if (!drag) {
-      spin += vSpin; vSpin *= .92;
-      if (now - lastInput > 1500) spin += dt * .35;          // медленно крутится сам
+      spin += vSpin; vSpin *= .85;
+      // сам не крутится; после поворота мышью плавно возвращается в исходную позу (кратчайшим путём)
+      if (now - lastInput > 600) { const d = Math.atan2(Math.sin(POSE - spin), Math.cos(POSE - spin)); spin += d * Math.min(1, dt * 4); }
       tilt *= .96;
     }
     spinner.rotation.y = spin; aim(); resize();
@@ -80,7 +88,9 @@ export async function mountView() {
   }
   function loop() {
     raf = 0; if (!alive) return;
-    if (!canvas.isConnected) { if ((detached += 1) > 300) return dispose(); }   // ~5 с вне страницы — освобождаем
+    // вне страницы больше минуты (ушли с биржи) — освобождаем; пока грузится новый кейс, canvas тоже вне страницы,
+    // поэтому считаем время, а не кадры (09.12: на 144 Гц и медленной загрузке графика кейс «пропадал»)
+    if (!canvas.isConnected) { detached ||= performance.now(); if (performance.now() - detached > 60000) return dispose(); }
     else detached = 0;
     if (visible && canvas.isConnected && !document.hidden) frame(); else prev = performance.now();
     raf = requestAnimationFrame(loop);
@@ -94,10 +104,13 @@ export async function mountView() {
     spin += dx * .012; vSpin = dx * .012; tilt = THREE.MathUtils.clamp(tilt + dy * .004, -.25, .5); lastInput = performance.now();
   };
   canvas.onpointerup = canvas.onpointercancel = () => { drag = null; lastInput = performance.now(); canvas.style.cursor = ''; };
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); dispose(); });   // видеокарта сбросила 3D — биржа создаст новый
   function dispose() {
-    alive = false; cancelAnimationFrame(raf); io.disconnect(); look?.dispose();
-    env.dispose(); shTex.dispose(); shadow.geometry.dispose(); shadow.material.dispose(); renderer.dispose();
+    if (!alive) return;
+    alive = false;
+    canvas.parentElement?.classList.remove('is-3d'); canvas.remove();   // в карточке снова видна картинка cancelAnimationFrame(raf); io.disconnect(); look?.dispose();
+    env.dispose(); shTex.dispose(); bgTex.dispose(); shadow.geometry.dispose(); shadow.material.dispose(); renderer.dispose();
   }
   loop();
-  return { canvas, show, dispose };
+  return { canvas, show, dispose, get alive() { return alive; } };
 }

@@ -124,7 +124,11 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
   if (!root.isConnected) return;
   // живой 3D-кейс в карточке (владелец 09.12); «Экономная графика» или нет WebGL — остаётся картинка
   let viewer = null;
-  const view3d = () => low?.() ? Promise.resolve(null) : (viewer ||= import('./author-view.js?v=1').then(m => m.mountView()).catch(() => null));
+  const view3d = async () => {
+    if (low?.()) return null;
+    if (viewer && (await viewer)?.alive === false) viewer = null;   // просмотрщик выключился (сброс видеокарты) — создаём новый
+    return (viewer ||= import('./author-view.js?v=4').then(m => m.mountView()).catch(() => null));
+  };
   const fmt = v => prc(v);
   root.innerHTML = `<div class="mk">
     <header class="mk-head"><a class="mk-back" href="#/cases">‹ Кейсы</a><h1>Биржа кейсов</h1><span class="mk-live"><i></i>Торги идут</span>
@@ -307,7 +311,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
       if (!data.sold_at) bets(detail.querySelector('[data-bet]'), data.id, value);
       const cov = detail.querySelector('.mk-cover');
       view3d().then(v => {
-        if (!v || request !== version || !cov.isConnected) return;
+        if (!v || !v.alive || request !== version || !cov.isConnected) return;   // нет 3D — остаётся картинка
         cov.prepend(v.canvas);
         v.show(data.design, data.id).then(() => { if (cov.isConnected) cov.classList.add('is-3d'); });
       });
