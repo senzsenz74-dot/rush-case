@@ -152,6 +152,42 @@ async function test(){
   await assert.rejects(stats(),/permission/);await assert.rejects(db.exec('select * from author_cases'),/permission/);
   await assert.rejects(db.exec("select _author_weights(array['low'])"),/permission/);
   await assert.rejects(sell(1),/permission/);
+  // ставки на бирже (09.12): общий банк, раунды, защита
+  {
+    await db.exec('reset role');
+    const bc=id(),p1=id(),p2=id(),p3=id(),aut=id();
+    await db.query("insert into profiles(id,data) values($1,'{\"balance\":10000}'),($2,'{\"balance\":10000}'),($3,'{\"balance\":10000}'),($4,'{\"balance\":0}')",[p1,p2,p3,aut]);
+    await db.query("insert into author_cases(id,owner_id,title,price,design,names,status,market_since) values($1,$2,'Ставки',66,$3,array['low'],'published',now()-interval '3 days')",[bc,aut,design]);
+    const bet=(u,span,side,amt)=>uid(u).then(()=>scalar('select author_bet($1,$2,$3,$4)',[bc,span,side,amt]));
+    const cash=u=>bal(u);
+    await assert.rejects(bet(p1,'1h','up',100),/открытий за неделю/);
+    // 12 открытий другими игроками за неделю — кейс «живой»
+    await db.query("insert into author_openings(buyer,request_id,case_id,item,fee,paid,opened_at) select $1,gen_random_uuid(),$2,'low',0,66,now()-interval '2 days' from generate_series(1,12)",[p3,bc]);
+    await assert.rejects(bet(aut,'1h','up',100),/свой кейс/);
+    await assert.rejects(bet(p1,'1h','up',5),/от 10/);await assert.rejects(bet(p1,'1h','sideways',100),/Неверная/);
+    const v=await bet(p1,'1h','up',1000);assert.equal(v.rounds['1h'].next.up,1000);assert.equal(await cash(p1),9000);
+    await assert.rejects(bet(p1,'1h','down',100),/уже поставили/);
+    await bet(p2,'1h','down',3000);await bet(p3,'1h','down',1000);
+    // открытие игроком со ставкой не двигает цену
+    await uid(p1);await scalar("select author_open($1,$2,author_price(array['low']))",[bc,id()]);
+    assert.equal(await scalar("select counts from author_openings where case_id=$1 and buyer=$2",[bc,p1]),false);
+    const b1=await cash(p1);
+    await uid(aut);await scalar("select author_open($1,$2,author_price(array['low']))",[bc,id()]).catch(()=>{});
+    // раунд закончился: сдвигаем время ставок в прошлое и считаем; цену «вверх» даёт большой оборот в раунде
+    await db.query("update author_bets set round_at=round_at-interval '3 hours' where case_id=$1",[bc]);
+    const r0=(await db.query("select round_at from author_bets where case_id=$1 limit 1",[bc])).rows[0].round_at;
+    await db.query("insert into author_openings(buyer,request_id,case_id,item,fee,paid,opened_at) select $1,gen_random_uuid(),$2,'low',0,5000,$3::timestamptz+interval '30 minutes' from generate_series(1,40)",[p3,bc,r0]);
+    await uid(p2);const view=await scalar('select author_bets_view($1)',[bc]);
+    assert.equal(view.rounds['1h'].last.result,'up');
+    // банк проигравших 4000, комиссия 400 — угадавший получает 1000+3600
+    assert.equal(await cash(p1),b1+4600);assert.equal(await cash(p2),7000);
+    assert.equal(+(await scalar("select fee from author_bet_rounds where case_id=$1",[bc])),400);
+    // ставки только с одной стороны — возврат
+    await bet(p2,'24h','up',500);await db.query("update author_bets set round_at=round_at-interval '3 days' where case_id=$1 and settled_at is null",[bc]);
+    await uid(p2);await scalar('select author_bets_view($1)',[bc]);assert.equal(await cash(p2),7000);
+    await uid('');await db.exec('set role anon');assert.ok((await scalar('select author_bets_view($1)',[bc])).rounds['24h']);
+    await assert.rejects(scalar('select author_bet($1,$2,$3,$4)',[bc,'1h','up',100]),/permission/);await db.exec('reset role');await uid(owner);
+  }
   await db.close();console.log('PASS automatic price, EV, moderation and refunds, migration, rolling quotes, charts, own openings, sale, balances, permissions');
 }
 module.exports={createDb};

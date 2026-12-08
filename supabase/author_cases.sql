@@ -26,6 +26,8 @@ update public.author_openings o set paid=a.price from public.author_cases a
 where o.case_id=a.id and o.paid is null;
 alter table public.author_openings alter column paid set not null;
 create index if not exists author_openings_case on public.author_openings(case_id);
+-- false — открытие игрока со ставкой на этот кейс: не двигает цену выкупа (ставки на бирже, 09.12)
+alter table public.author_openings add column if not exists counts boolean not null default true;
 
 alter table public.author_cases enable row level security;
 alter table public.author_openings enable row level security;
@@ -176,7 +178,7 @@ create or replace function public.author_list(p_scope text,p_id uuid default nul
 language sql stable security definer set search_path='' as $$
   with opens as (
     select o.case_id,count(*) n from public.author_openings o join public.author_cases c on c.id=o.case_id
-    where p_scope='public' and o.buyer<>c.owner_id and o.opened_at>statement_timestamp()-interval '30 days' group by o.case_id
+    where p_scope='public' and o.buyer<>c.owner_id and o.counts and o.opened_at>statement_timestamp()-interval '30 days' group by o.case_id
   ), pop as (
     select c.id,coalesce(o.n,0) n,percent_rank() over (order by coalesce(o.n,0) desc) pr
     from public.author_cases c left join opens o on o.case_id=c.id where p_scope='public' and c.status='published'
@@ -238,8 +240,9 @@ begin
     insert into public.ref_users(uid,bal,earned) values(a.owner_id,fee,fee) on conflict(uid) do update
       set bal=public.ref_users.bal+excluded.bal,earned=public.ref_users.earned+excluded.earned,updated_at=now();
   end if;
-  insert into public.author_openings(buyer,request_id,case_id,item,fee,paid)
-    values(auth.uid(),p_request,p_id,item,fee,a.price);
+  -- игрок со ставкой на этот кейс не двигает его цену своими открытиями (ставки на бирже, 09.12)
+  insert into public.author_openings(buyer,request_id,case_id,item,fee,paid,counts)
+    values(auth.uid(),p_request,p_id,item,fee,a.price,not exists(select 1 from public.author_bets b where b.case_id=p_id and b.uid=auth.uid() and b.settled_at is null));
   perform public._ev('open',a.price,(part->>'price')::numeric,1,'author-'||a.id);
   return jsonb_build_object('data',d,'item',item);
 end $$;
@@ -275,7 +278,7 @@ returns table(case_id uuid, value numeric) language sql stable set search_path='
   with activity as (
     select o.case_id,count(*) qty,sum(o.paid) turnover
     from public.author_openings o join public.author_cases a on a.id=o.case_id
-    where a.status='published' and o.buyer<>a.owner_id and o.opened_at>=a.market_since
+    where a.status='published' and o.buyer<>a.owner_id and o.counts and o.opened_at>=a.market_since
       and o.opened_at>tick-interval '720 hours' and o.opened_at<=tick
     group by o.case_id
   ), market as (select sum(qty) total from activity)
@@ -300,7 +303,7 @@ language sql stable security definer set search_path='' as $$
     where q.case_id in (select id from page) group by q.case_id
   ), opens as (
     select o.case_id,count(*) n from public.author_openings o join page p on p.id=o.case_id
-    where o.buyer<>p.owner_id and o.opened_at>statement_timestamp()-interval '24 hours' group by o.case_id
+    where o.buyer<>p.owner_id and o.counts and o.opened_at>statement_timestamp()-interval '24 hours' group by o.case_id
   )
   select jsonb_build_object('id',p.id,'title',p.title,'value',p.value,'prev',d.value,'opens',coalesce(o.n,0),'spark',coalesce(s.pts,'[]'),
     'since',p.market_since,'author',coalesce(pr.name,'Игрок'),'design',jsonb_build_object('preview',p.design->'preview'),'sold_at',p.sold_at)
@@ -348,7 +351,7 @@ begin
   ), trades as (
     select o.opened_at,o.case_id=p_id target,o.paid
     from public.author_openings o join public.author_cases c on c.id=o.case_id
-    where c.status='published' and o.buyer<>c.owner_id and o.opened_at>=c.market_since
+    where c.status='published' and o.buyer<>c.owner_id and o.counts and o.opened_at>=c.market_since
       and o.opened_at>lo-interval '720 hours' and o.opened_at<=hi
   ), changes as (
     select t.target,t.paid,e.sign,e.when_at,t.opened_at from trades t
@@ -393,4 +396,137 @@ revoke all on function public._author_quote(timestamptz,timestamptz,numeric,nume
   public.author_market_list(text,integer),public.author_market_tops(),public.author_market_chart(uuid,text),public.author_sell(uuid,numeric) from public,anon,authenticated;
 grant execute on function public.author_market_list(text,integer),public.author_market_tops(),public.author_market_chart(uuid,text) to anon,authenticated;
 grant execute on function public.author_sell(uuid,numeric) to authenticated;
+-- ---------- Ставки на бирже «вырастет / упадёт» (09.12, решения владельца) ----------
+-- Общий банк по кейсу и раунду: угадавшие делят ставки проигравших пропорционально своей ставке, сайт берёт 10% банка проигравших.
+-- Раунды по расписанию: '1h' — каждый час, '24h' — сутки с 00:00 МСК. Ставка — всегда на СЛЕДУЮЩИЙ раунд, приём закрывается
+-- за 5 мин (1h) / за 1 ч (24h) до его начала. Итог — цена выкупа (_author_market_quotes) в конце раунда против начала.
+-- Ничья, кейс выкуплен сайтом до конца раунда или ставки только с одной стороны — всем возврат без комиссии.
+-- Защита: автор не ставит на свой кейс; ставки только на кейсы с 10+ открытиями другими игроками за 7 дней; одна ставка игрока
+-- на кейс за раунд; пока у игрока есть нерассчитанная ставка на кейс, его открытия этого кейса не двигают цену (author_openings.counts).
+-- Расчёт — author_bets_settle(): вызывается при каждом просмотре/ставке; на сервере можно добавить pg_cron раз в 5 минут.
+create table if not exists public.author_bets (
+  id uuid primary key default gen_random_uuid(),
+  case_id uuid not null references public.author_cases(id) on delete cascade,
+  uid uuid not null references public.profiles(id),
+  span text not null check (span in ('1h','24h')),
+  round_at timestamptz not null,
+  side text not null check (side in ('up','down')),
+  amount numeric not null check (amount between 10 and 5000),
+  payout numeric, settled_at timestamptz, created_at timestamptz not null default now(),
+  unique (case_id,uid,span,round_at)
+);
+create index if not exists author_bets_open on public.author_bets(round_at) where settled_at is null;
+create index if not exists author_bets_uid on public.author_bets(uid,created_at desc);
+create table if not exists public.author_bet_rounds (
+  case_id uuid not null references public.author_cases(id) on delete cascade, span text not null, round_at timestamptz not null,
+  p0 numeric, p1 numeric, result text not null, pool_up numeric not null, pool_down numeric not null, fee numeric not null,
+  settled_at timestamptz not null default now(), primary key (case_id,span,round_at)
+);
+alter table public.author_bets enable row level security;
+alter table public.author_bet_rounds enable row level security;
+revoke all on public.author_bets,public.author_bet_rounds from public,anon,authenticated;
+
+create or replace function public._author_span(p_span text) returns interval language sql immutable as $$
+  select case p_span when '1h' then interval '1 hour' when '24h' then interval '24 hours' end $$;
+create or replace function public._author_cutoff(p_span text) returns interval language sql immutable as $$
+  select case p_span when '1h' then interval '5 minutes' when '24h' then interval '1 hour' end $$;
+-- начало раунда, в котором лежит момент t
+create or replace function public._author_round(p_span text,t timestamptz) returns timestamptz language sql stable as $$
+  select case p_span when '1h' then date_trunc('hour',t)
+    when '24h' then date_trunc('day',t at time zone 'Europe/Moscow') at time zone 'Europe/Moscow' end $$;
+-- «живой» кейс: открытия другими игроками за 7 дней (только те, что двигают цену)
+create or replace function public._author_bet_live(p_id uuid) returns int language sql stable set search_path='' as $$
+  select count(*)::int from public.author_openings o join public.author_cases c on c.id=o.case_id
+  where o.case_id=p_id and o.buyer<>c.owner_id and o.counts and o.opened_at>statement_timestamp()-interval '7 days' $$;
+-- банк раунда и ставка текущего игрока
+create or replace function public._author_pool(p_id uuid,p_span text,p_at timestamptz) returns jsonb language sql stable set search_path='' as $$
+  select jsonb_build_object('up',coalesce(sum(amount) filter(where side='up'),0),'down',coalesce(sum(amount) filter(where side='down'),0),
+    'bets',count(*),'my_side',max(side) filter(where uid=auth.uid()),'my_amount',max(amount) filter(where uid=auth.uid()))
+  from public.author_bets where case_id=p_id and span=p_span and round_at=p_at $$;
+
+create or replace function public.author_bets_settle() returns int
+language plpgsql security definer set search_path='' as $$
+declare r record; q0 numeric; q1 numeric; res text; up numeric; dn numeric; win numeric; lose numeric; fee numeric:=0; fin timestamptz; n int:=0;
+begin
+  for r in select b.case_id,b.span,b.round_at from public.author_bets b
+      where b.settled_at is null and b.round_at+public._author_span(b.span)<=statement_timestamp()
+      group by 1,2,3 order by 3 limit 200 loop
+    perform pg_advisory_xact_lock(hashtext('author_bet:'||r.case_id||r.span||r.round_at));
+    if not exists(select 1 from public.author_bets where case_id=r.case_id and span=r.span and round_at=r.round_at and settled_at is null) then continue; end if;
+    fin:=r.round_at+public._author_span(r.span);
+    select value into q0 from public._author_market_quotes(r.round_at) where case_id=r.case_id;
+    select value into q1 from public._author_market_quotes(fin) where case_id=r.case_id;
+    if exists(select 1 from public.author_cases where id=r.case_id and sold_at is not null and sold_at<fin) then q1:=null; end if;
+    res:=case when q0 is null or q1 is null or q1=q0 then 'flat' when q1>q0 then 'up' else 'down' end;
+    select coalesce(sum(amount) filter(where side='up'),0),coalesce(sum(amount) filter(where side='down'),0) into up,dn
+      from public.author_bets where case_id=r.case_id and span=r.span and round_at=r.round_at;
+    win:=case res when 'up' then up when 'down' then dn else 0 end; lose:=up+dn-win;
+    if win=0 or lose=0 then   -- ничья или ставки только с одной стороны — возврат
+      fee:=0;
+      update public.author_bets set payout=amount,settled_at=statement_timestamp()
+        where case_id=r.case_id and span=r.span and round_at=r.round_at;
+    else
+      fee:=round(lose*.1,2);
+      update public.author_bets set payout=case when side=res then round(amount+(lose-fee)*amount/win,2) else 0 end,settled_at=statement_timestamp()
+        where case_id=r.case_id and span=r.span and round_at=r.round_at;
+    end if;
+    update public.profiles p set data=public._bal(p.data,x.s),updated_at=now()
+      from (select uid,sum(payout) s from public.author_bets where case_id=r.case_id and span=r.span and round_at=r.round_at and payout>0 group by uid) x
+      where p.id=x.uid;
+    insert into public.author_bet_rounds(case_id,span,round_at,p0,p1,result,pool_up,pool_down,fee)
+      values(r.case_id,r.span,r.round_at,q0,q1,res,up,dn,fee) on conflict do nothing;
+    n:=n+1;
+  end loop;
+  return n;
+end $$;
+
+-- всё для панели ставок в карточке биржи: раунды 1h/24h (следующий — приём ставок, текущий — идёт), прошлый итог, мои ставки
+create or replace function public.author_bets_view(p_id uuid) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare res jsonb:='{}'; s text; cur timestamptz; nxt timestamptz; a public.author_cases;
+begin
+  perform public.author_bets_settle();
+  select * into a from public.author_cases where id=p_id and status='published';
+  if not found then raise exception 'Кейс не найден'; end if;
+  foreach s in array array['1h','24h'] loop
+    cur:=public._author_round(s,statement_timestamp()); nxt:=cur+public._author_span(s);
+    res:=res||jsonb_build_object(s,jsonb_build_object(
+      'next',jsonb_build_object('at',nxt,'closes',nxt-public._author_cutoff(s),'ends',nxt+public._author_span(s))||public._author_pool(p_id,s,nxt),
+      'cur',jsonb_build_object('at',cur,'ends',nxt,'p0',(select q.value from public._author_market_quotes(cur) q where q.case_id=p_id))||public._author_pool(p_id,s,cur),
+      'last',(select jsonb_build_object('at',r.round_at,'result',r.result,'p0',r.p0,'p1',r.p1,'up',r.pool_up,'down',r.pool_down)
+              from public.author_bet_rounds r where r.case_id=p_id and r.span=s order by r.round_at desc limit 1)));
+  end loop;
+  return jsonb_build_object('rounds',res,'live',public._author_bet_live(p_id),'need',10,'fee',.1,'min',10,'max',5000,
+    'author',coalesce(a.owner_id=auth.uid(),false),'open',a.sold_at is null,'now',statement_timestamp(),
+    'mine',(select coalesce(jsonb_agg(jsonb_build_object('span',x.span,'at',x.round_at,'side',x.side,'amount',x.amount,'payout',x.payout,'settled',x.settled_at is not null) order by x.round_at desc,x.span),'[]'::jsonb)
+            from (select * from public.author_bets b where b.case_id=p_id and b.uid=auth.uid() order by b.round_at desc limit 8) x));
+end $$;
+
+create or replace function public.author_bet(p_id uuid,p_span text,p_side text,p_amount numeric) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare d jsonb; a public.author_cases; nxt timestamptz; amt numeric:=round(coalesce(p_amount,0),2);
+begin
+  perform public.author_bets_settle();
+  d:=public._me();
+  if p_span is null or p_span not in ('1h','24h') or p_side is null or p_side not in ('up','down') then raise exception 'Неверная ставка'; end if;
+  if amt<10 or amt>5000 then raise exception 'Ставка — от 10 до 5000 ₽'; end if;
+  select * into a from public.author_cases where id=p_id and status='published' and sold_at is null for share;
+  if not found then raise exception 'Ставки на этот кейс не принимаются'; end if;
+  if a.owner_id=auth.uid() then raise exception 'На свой кейс ставить нельзя'; end if;
+  if public._author_bet_live(p_id)<10 then raise exception 'Ставки открываются, когда у кейса 10+ открытий за неделю'; end if;
+  nxt:=public._author_round(p_span,statement_timestamp())+public._author_span(p_span);
+  if statement_timestamp()>=nxt-public._author_cutoff(p_span) then raise exception 'Приём ставок на этот раунд закрыт — подождите следующий'; end if;
+  if coalesce((d->>'balance')::numeric,0)<amt then raise exception 'Недостаточно средств на балансе'; end if;
+  insert into public.author_bets(case_id,uid,span,round_at,side,amount) values(p_id,auth.uid(),p_span,nxt,p_side,amt)
+    on conflict (case_id,uid,span,round_at) do nothing;
+  if not found then raise exception 'Вы уже поставили на этот раунд'; end if;
+  d:=public._bal(d,-amt); perform public._save(d);
+  return jsonb_build_object('data',d)||public.author_bets_view(p_id);
+end $$;
+
+revoke all on function public._author_span(text),public._author_cutoff(text),public._author_round(text,timestamptz),public._author_bet_live(uuid),
+  public._author_pool(uuid,text,timestamptz),public.author_bets_settle(),public.author_bets_view(uuid),public.author_bet(uuid,text,text,numeric) from public,anon,authenticated;
+grant execute on function public.author_bets_view(uuid) to anon,authenticated;
+grant execute on function public.author_bet(uuid,text,text,numeric) to authenticated;
+
 commit;
