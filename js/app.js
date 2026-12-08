@@ -4703,7 +4703,7 @@ function pageCases() {
     if (id === IX_AUTH_BLOCK) { // раздел «Про игроки» на странице — «Авторские кейсы»
       tabs.push(['auth', 'Авторские']);
       secs.push(ixSec('auth', 'Авторские кейсы', `<div id="authorCatalog" class="ix-grid">${P.auth.map((c, i) => ixTile(c, i, { risk: true })).join('')}</div>`,
-        { side: '<div class="au-shop-actions"><button class="ix-create" id="ixCreate" type="button">Создать свой кейс</button><a class="au-mine-link" href="#/my-cases">Мои кейсы</a><a class="au-mine-link" href="#/case-market">Биржа кейсов</a></div>' }));
+        { side: '<div class="au-shop-actions"><button class="ix-create" id="ixCreate" type="button">Создать свой кейс</button><a class="au-mine-link" href="#/case-market">Биржа кейсов</a></div>' }));
       return;
     }
     const b = CASE_BLOCKS.find(x => x.id === id), L = b ? shopCases(b) : []; if (!L.length) return;
