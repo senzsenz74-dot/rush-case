@@ -1,7 +1,7 @@
 // Биржа авторских кейсов (09.12, раскладка «Сцена + лента», новый стиль CS2; владелец: «чтобы было понятно, что делать»):
 // сверху бегущая строка; сцена выбранного кейса — слева «Стоимость кейса», % за сутки и график (линия/свечи),
 // в центре крупно 3D-кейс (js/author-view.js), справа зелёная «Открыть кейс» и прогноз «выше / ниже» (общий банк);
-// ниже лента карточек кейсов с вкладками Все/Растут/Падают/Новые и «Что внутри».
+// ниже лента карточек кейсов с вкладками Все/Растут/Падают/Новые и пояснение про стоимость («Что внутри» владелец убрал).
 // Сервер: author_market_list / _tops / _chart, author_bets_view / author_bet, author_sell (supabase/author_cases.sql).
 const periods = { '7d': '7 дн', '30d': '1 мес', '90d': '3 мес', '180d': '6 мес', '1y': 'Год', all: 'Всё' };
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
@@ -79,7 +79,7 @@ function drawChart(container, points, mode, fmt) {
     const labels = idx.map((i, j) => `<text x="${x(i).toFixed(1)}" y="229" text-anchor="${j === 0 ? 'start' : j === idx.length - 1 ? 'end' : 'middle'}">${tf.format(new Date(slots[i].at))}</text>`).join('');
     const last = slots.at(-1).c;
     svg.innerHTML = grid + body + `<path class="mk-grid" d="M${left} ${base}H${right}"/><g class="mk-vol">${vols}</g>` + labels +
-      `<g class="mk-last ${up ? 'is-up' : 'is-down'}"><path d="M${left} ${y(last).toFixed(1)}H${right}"/><rect x="${right + 2}" y="${(y(last) - 9).toFixed(1)}" width="${width - right - 2}" height="18" rx="2"/><text x="${right + 8}" y="${(y(last) + 4).toFixed(1)}">${num.format(last)}</text></g>` +
+      `<g class="mk-last ${up ? 'is-up' : 'is-down'}"><path d="M${left} ${y(last).toFixed(1)}H${right}"/><circle class="mk-now" cx="${x(slots.length - 1).toFixed(1)}" cy="${y(last).toFixed(1)}" r="4"/><rect x="${right + 2}" y="${(y(last) - 9).toFixed(1)}" width="${width - right - 2}" height="18" rx="2"/><text x="${right + 8}" y="${(y(last) + 4).toFixed(1)}">${num.format(last)}</text></g>` +
       `<g class="mk-cursor" visibility="hidden"><line y1="${yMin}" y2="${base}"/><circle r="4"/></g>`;
     highlight(active);
   }
@@ -127,7 +127,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
   const view3d = async () => {
     if (low?.()) return null;
     if (viewer && (await viewer)?.alive === false) viewer = null;   // просмотрщик выключился (сброс видеокарты) — создаём новый
-    return (viewer ||= import('./author-view.js?v=5').then(m => m.mountView()).catch(() => null));
+    return (viewer ||= import('./author-view.js?v=8').then(m => m.mountView()).catch(() => null));
   };
   const fmt = v => prc(v);
   root.innerHTML = `<div class="mk">
@@ -145,7 +145,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
   </div>`;
   const q = s => root.querySelector(s);
   const detail = q('[data-detail]'), list = q('[data-rows]'), search = q('input[type=search]'), more = q('[data-more]'), inside = q('[data-inside]');
-  let rows = [], currentId = id, period = '30d', mode = 'line', tab = 'all', version = 0, listVersion = 0, searchTimer, disconnect, selling = false;
+  let liveTimer = 0, rows = [], currentId = id, period = '30d', mode = 'line', tab = 'all', version = 0, listVersion = 0, searchTimer, disconnect, selling = false;
   const pageSize = 24;
   const pc = r => pctOf(r.value, r.prev) ?? 0;
   const TABS = { all: () => true, up: r => pc(r) > 0, down: r => pc(r) < 0, fresh: r => Date.now() - new Date(r.since) < 7 * 86400000 };
@@ -240,20 +240,22 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
     const mineNext = nx.my_side, closed = new Date(nx.closes) <= Date.now();
     const why = V.author ? 'Это ваш кейс — прогноз на него делать нельзя.' : !V.open ? 'Кейс выкуплен сайтом — прогнозы закрыты.'
       : V.live < V.need ? `Прогнозы откроются, когда у кейса будет ${V.need}+ открытий за неделю (сейчас ${V.live}).` : '';
-    const side = (k, label) => { const mine = +nx[k], other = +nx[k === 'up' ? 'down' : 'up'], m = multOf(mine, other, mineNext ? 0 : bet.amt, V.fee);
-      return `<button type="button" class="mk-side mk-side-${k}" data-side="${k}" aria-pressed="${bet.side === k || mineNext === k}" ${why || mineNext || closed ? 'disabled' : ''}>
-        <b>${label}</b><small>${m ? 'выигрыш ×' + num.format(Math.floor(m * 100) / 100) : 'пока никто против'}</small></button>`; };
+    // порядок как в торговых приложениях (владелец 09.12): сумма → две цветные кнопки; первое нажатие просит подтвердить, второе ставит
+    const can = !why && !mineNext && !closed && user?.();
+    const side = (k, label) => { const mine = +nx[k], other = +nx[k === 'up' ? 'down' : 'up'], m = multOf(mine, other, mineNext ? 0 : bet.amt, V.fee), arm = bet.side === k;
+      return `<button type="button" class="mk-side mk-side-${k}${arm ? ' is-arm' : ''}" data-side="${k}" aria-pressed="${arm || mineNext === k}" ${can || mineNext === k ? '' : 'disabled'}>
+        <b>${arm ? 'Подтвердить' : label}</b><small>${arm ? num.format(bet.amt) + ' ₽ · ' + (k === 'up' ? 'выше' : 'ниже') : m ? 'выплата ×' + num.format(Math.floor(m * 100) / 100) : 'пока никто против'}</small></button>`; };
     const res = r => r === 'up' ? '<em class="is-up">▲ вырос</em>' : r === 'down' ? '<em class="is-down">▼ упал</em>' : '<em>не изменился — возврат</em>';
     const mineCur = cu.my_side ? `<p class="mk-bet-msg">Идёт ваш раунд: ${cu.my_side === 'up' ? '▲' : '▼'} ${fmt(cu.my_amount)}, итог в ${hm.format(new Date(cu.ends))}</p>` : '';
     box.innerHTML = `<div class="mk-bet-h"><h3>Прогноз</h3><div class="mk-seg" role="group" aria-label="Срок">
         <button type="button" data-span="1h" aria-pressed="${bet.span === '1h'}">1 час</button><button type="button" data-span="24h" aria-pressed="${bet.span === '24h'}">24 часа</button></div></div>
       <p class="mk-bet-q">Стоимость кейса через ${bet.span === '1h' ? 'час' : 'сутки'} будет выше или ниже?</p>
-      ${why ? `<p class="mk-bet-msg">${why}</p>` : `<div class="mk-bet-sides">${side('up', '▲ Выше')}${side('down', '▼ Ниже')}</div>
+      ${why ? `<p class="mk-bet-msg">${why}</p>` : `
+      ${can ? `<label class="mk-bet-amt"><span>Сумма</span><span class="mk-amt-in"><input type="number" min="${V.min}" max="${V.max}" step="10" value="${bet.amt}" data-amt aria-label="Сумма прогноза"><i>₽</i></span>
+        ${[100, 500, 1000].map(v => `<button type="button" data-chip="${v}">+${num.format(v)}</button>`).join('')}</label>` : ''}
+      <div class="mk-bet-sides">${side('up', '▲ Выше')}${side('down', '▼ Ниже')}</div>
       ${mineNext ? `<p class="mk-bet-msg is-ok">Ваш прогноз ${mineNext === 'up' ? '▲ выше' : '▼ ниже'} — ${fmt(nx.my_amount)}. Итог в ${hm.format(new Date(nx.ends))}${bet.span === '24h' ? ' ' + dm.format(new Date(nx.ends)) : ''}.</p>`
-        : user?.() ? `<div class="mk-bet-amt"><input type="number" min="${V.min}" max="${V.max}" step="10" value="${bet.amt}" data-amt aria-label="Сумма прогноза">
-            ${[100, 500, 1000].map(v => `<button type="button" data-chip="${v}">${num.format(v)}</button>`).join('')}</div>
-          <button type="button" class="mk-place" data-place ${bet.side && !closed ? '' : 'disabled'}>${bet.side ? 'Поставить ' + num.format(bet.amt) + ' ₽' : 'Выберите: выше или ниже'}</button>`
-        : '<button type="button" class="mk-sell" data-login>Войдите, чтобы сделать прогноз</button>'}`}
+        : !user?.() ? '<button type="button" class="mk-sell" data-login>Войдите, чтобы сделать прогноз</button>' : ''}`}
       ${bet.msg ? `<p class="mk-bet-msg">${esc(bet.msg)}</p>` : ''}${mineCur}
       <p class="mk-bet-foot">Раунд ${roundTxt(bet.span, nx.at, nx.ends)} · приём ещё <b data-left>${closed ? 'закрыт' : leftTxt(new Date(nx.closes) - Date.now())}</b>${last ? ' · прошлый: ' + res(last.result) : ''}</p>
       <details class="mk-how"><summary>Как это работает?</summary><p>Ставки на «выше» и «ниже» собираются в общий банк. Кто угадал, делит ставки тех, кто не угадал, пропорционально своей ставке; сайт берёт ${Math.round(V.fee * 100)}% банка проигравших. Если цена не изменилась или ставки только с одной стороны — всем возврат. Ставка ${V.min}–${num.format(V.max)} ₽, одна на раунд.</p></details>`;
@@ -261,6 +263,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
   async function placeBet() {
     if (bet.busy || !bet.side) return;
     bet.busy = true; bet.msg = '';
+    clearTimeout(bet.armT);
     try { bet.view = await rpc('author_bet', { p_id: bet.id, p_span: bet.span, p_side: bet.side, p_amount: bet.amt }); bet.side = null; }
     catch (err) { bet.msg = err.message; } finally { bet.busy = false; drawBets(); }
   }
@@ -278,8 +281,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
       const dayAgo = [...pts].reverse().find(p => at(p) <= at(end) - 86400000);
       const p24 = entry ? pctOf(entry.value, entry.prev) : dayAgo ? pctOf(value, dayAgo.value) : null;
       const volume = pts.reduce((n, p) => n + +p.volume, 0);
-      const items = (data.names || []).map(n => skin?.(n) || { name: n }).sort((a, b) => (b.p || 0) - (a.p || 0));
-      const canSell = data.mine && !data.sold_at && value > 0;
+            const canSell = data.mine && !data.sold_at && value > 0;
       detail.dataset.ready = '1';
       detail.innerHTML = `<div class="mk-info">
           <small class="mk-tag">Авторский кейс · ${esc(data.author || 'Игрок')}</small><h2>${esc(data.title)}</h2>
@@ -299,8 +301,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
           ${data.sold_at ? '' : '<div class="mk-bet" data-bet aria-live="polite"><p class="mk-bet-msg">Загружаем прогнозы…</p></div>'}
           ${canSell && !confirm ? `<button type="button" class="mk-sell-link" data-sell>Продать свой кейс сайту за ${fmt(value)}</button>` : ''}
         </div>`;
-      inside.innerHTML = `<h3>Что внутри · ${items.length}</h3><div class="mk-items">${items.map(s => `<div class="mk-item r-${esc(s.r || 'common')}" title="${esc(s.name)}"><img loading="lazy" src="${s.r ? esc(img(s)) : 'assets/case-build-s.webp'}" alt=""><span>${esc(s.name.replace(/\s*\([^()]*\)$/, ''))}</span>${s.p ? `<b>${fmt(s.p)}</b>` : ''}</div>`).join('')}</div>
-        <details class="mk-how"><summary>Откуда берётся стоимость кейса</summary><p>При выходе на биржу кейс стоит 500 ₽. За 30 дней стоимость плавно снижается до нуля, а каждое открытие кейса другими игроками её поднимает: прибавляется 5% оборота кейса за 30 дней с учётом его доли среди всех авторских кейсов. Открытия самого автора и игроков со ставкой на этот кейс не учитываются. Автор может продать кейс сайту по текущей стоимости.</p></details>`;
+      inside.innerHTML = `<details class="mk-how"><summary>Откуда берётся стоимость кейса</summary><p>При выходе на биржу кейс стоит 500 ₽. За 30 дней стоимость плавно снижается до нуля, а каждое открытие кейса другими игроками её поднимает: прибавляется 5% оборота кейса за 30 дней с учётом его доли среди всех авторских кейсов. Открытия самого автора и игроков со ставкой на этот кейс не учитываются. Автор может продать кейс сайту по текущей стоимости.</p></details>`;
       cropAll(detail, cover);
       const cov = detail.querySelector('.mk-cover');
       view3d().then(v => {
@@ -310,14 +311,35 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
       });
       if (!data.sold_at) bets(detail.querySelector('[data-bet]'), data.id, value);
       detail.oninput = e => { const t = e.target; if (t.dataset.amt == null) return;
-        bet.amt = Math.max(10, Math.min(5000, Math.round(+t.value || 0)));
-        const p = detail.querySelector('[data-place]'); if (p && bet.side) p.textContent = 'Поставить ' + num.format(bet.amt) + ' ₽'; };
+        bet.amt = Math.max(10, Math.min(5000, Math.round(+t.value || 0))); bet.touched = true; };
       disconnect = drawChart(detail.querySelector('.mk-chart'), pts, mode, fmt);
+      // живой график (владелец 09.12): раз в 10 с свежие точки — линия дорисовывается, стоимость и карточка обновляются
+      clearInterval(liveTimer);
+      liveTimer = setInterval(async () => {
+        if (!detail.isConnected) return clearInterval(liveTimer);
+        if (document.hidden || detail.querySelector('.mk-chart svg:hover, .mk-chart svg:focus')) return;   // не мешаем смотреть точку
+        const req = version;
+        try {
+          const d = await rpc('author_market_chart', { p_id: currentId, p_period: period });
+          if (req !== version || !detail.isConnected) return;
+          const v = +d.points.at(-1).value, st = detail.querySelector('.mk-quote strong');
+          if (st && st.textContent.replace(/D/g, '') !== String(fmt(v)).replace(/<[^>]+>/g, '').replace(/D/g, '')) {
+            st.innerHTML = fmt(v); st.classList.remove('mk-tick'); void st.offsetWidth; st.classList.add('mk-tick');
+          }
+          disconnect?.(); disconnect = drawChart(detail.querySelector('.mk-chart'), d.points, mode, fmt);
+          const e = rows.find(c => c.id === currentId); if (e) e.value = v;
+          const cq = list.querySelector(`[data-id="${currentId}"] .mk-card-q span`); if (cq) cq.innerHTML = fmt(v);
+          bet.value = v;
+        } catch { /* сеть моргнула — попробуем через 10 с */ }
+      }, 10000);
       detail.onclick = async e => {
         const b = e.target.closest('button'); if (!b || selling) return;
         if (b.dataset.span) { bet.span = b.dataset.span; bet.side = null; bet.msg = ''; return drawBets(); }
-        if (b.dataset.side) { bet.side = b.dataset.side; return drawBets(); }
-        if (b.dataset.chip) { bet.amt = +b.dataset.chip; return drawBets(); }
+        if (b.dataset.side) {   // первое нажатие — «Подтвердить», второе (за 4 с) — ставка
+          if (bet.side === b.dataset.side) return placeBet();
+          bet.side = b.dataset.side; clearTimeout(bet.armT); bet.armT = setTimeout(() => { bet.side = null; drawBets(); }, 4000); return drawBets();
+        }
+        if (b.dataset.chip) { bet.amt = Math.min(5000, (bet.side ? bet.amt : bet.amt === 100 && !bet.touched ? 0 : bet.amt) + +b.dataset.chip); bet.touched = true; bet.side = null; return drawBets(); }
         if (b.hasAttribute('data-place')) return placeBet();
         if (b.hasAttribute('data-login')) return auth?.();
         if (b.dataset.period) { period = b.dataset.period; return load(); }

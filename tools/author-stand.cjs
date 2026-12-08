@@ -105,5 +105,9 @@ async function start(){
    send(200,type,content);
   }catch(e){send(500,'text/plain','Preview unavailable');console.error(e.message);}
  }).listen(port,'127.0.0.1',()=>console.log('Preview '+base));
+ // живая биржа на стенде (09.12): раз в ~20 с кто-то открывает случайный кейс — стоимость и график двигаются, как на сайте
+ setInterval(()=>db.query(`insert into author_openings(case_id,buyer,request_id,item,fee,paid,opened_at)
+   select a.id,$1,gen_random_uuid(),a.names[1],round(a.price*.05,2),a.price*(1+floor(random()*4)),now()
+   from author_cases a where a.status='published' and a.sold_at is null order by random() limit 1`,[ids[5]]).catch(()=>{}),20000);
 }
 start().catch(e=>{console.error(e.message);process.exit(1);});

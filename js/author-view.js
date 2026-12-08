@@ -58,6 +58,7 @@ export async function mountView() {
     holder = src.clone(true);
     const root = holder.getObjectByName('CASE_ROOT') || holder; if (root !== holder) root.quaternion.identity();
     const fit = new THREE.Group(); fit.add(holder); spinner.add(fit); holder = fit;
+    spinner.rotation.y = 0;   // центр кейса меряем без поворота, иначе новый кейс «улетал» из кадра (смена кейса, 09.12)
     world.updateMatrixWorld(true);
     let box = new THREE.Box3().setFromObject(root, true);
     const raw = box.getSize(new THREE.Vector3()), k = 2.3 / Math.max(raw.x, raw.y, raw.z), c0 = box.getCenter(new THREE.Vector3());
@@ -91,11 +92,12 @@ export async function mountView() {
     // поэтому считаем время, а не кадры (09.12: на 144 Гц и медленной загрузке графика кейс «пропадал»)
     if (!canvas.isConnected) { detached ||= performance.now(); if (performance.now() - detached > 60000) return dispose(); }
     else detached = 0;
+    // видимость — по положению на экране в каждом кадре (IntersectionObserver после переезда холста в другую карточку
+    // мог оставить «не виден», и после смены кейса оставался кадр только с тенью — владелец 09.12)
+    if (canvas.isConnected) { const r = canvas.getBoundingClientRect(); visible = r.width > 0 && r.bottom > 0 && r.top < innerHeight; }
     if (visible && canvas.isConnected && !document.hidden) frame(); else prev = performance.now();
     raf = requestAnimationFrame(loop);
   }
-  const io = new IntersectionObserver(e => { visible = e[e.length - 1].isIntersecting; });   // последнее событие (canvas переезжает между карточками)
-  io.observe(canvas);
   canvas.onpointerdown = e => { if (e.button) return; drag = [e.clientX, e.clientY]; vSpin = 0; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; };
   canvas.onpointermove = e => {
     if (!drag) return;
@@ -107,7 +109,8 @@ export async function mountView() {
   function dispose() {
     if (!alive) return;
     alive = false;
-    canvas.parentElement?.classList.remove('is-3d'); canvas.remove();   // в карточке снова видна картинка cancelAnimationFrame(raf); io.disconnect(); look?.dispose();
+    canvas.parentElement?.classList.remove('is-3d'); canvas.remove();   // в карточке снова видна картинка
+    cancelAnimationFrame(raf); look?.dispose();
     env.dispose(); shTex.dispose(); bgTex.dispose(); shadow.geometry.dispose(); shadow.material.dispose(); renderer.dispose();
   }
   loop();

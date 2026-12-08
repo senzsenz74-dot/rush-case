@@ -396,7 +396,8 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 .mk-head nav{display:flex;align-items:center;gap:18px;margin-left:auto}
 .mk-head nav .mk-create{padding:8px 14px;border:1px solid rgb(132 217 253 / 45%);border-radius:2px;color:var(--sky)}
 .mk-head nav .mk-create:hover{background:rgb(132 217 253 / 10%)}
-.mk-tape,.mk-shelf,.mk-inside,.mk-none{background:var(--glass);border:1px solid var(--line);border-radius:3px;backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2)}
+/* все панели одного цвета со сценой (владелец 09.12: «всё в одном цветовом стиле») */
+.mk-tape,.mk-shelf,.mk-inside,.mk-none{background:var(--panel);border:1px solid var(--line);border-radius:3px}
 /* бегущая строка */
 .mk-tape{overflow:hidden;mask:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
 .mk-tape-run{display:flex;width:max-content;animation:mkRun var(--dur,40s) linear infinite}
@@ -454,14 +455,18 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 .mk-bet h3{margin:0;font:500 18px 'Oswald',var(--ff);text-transform:uppercase;letter-spacing:.04em}
 .mk-bet-q{margin:0;color:#c9d5dc;font-size:13px}
 .mk-bet-sides{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.mk-side{display:grid;gap:3px;padding:12px 6px;border:1px solid var(--line);border-radius:2px;background:rgb(255 255 255 / 4%);color:#dce6ec;cursor:pointer;transition:background .15s,border-color .15s}
-.mk-side b{font:500 20px 'Oswald',var(--ff);text-transform:uppercase;letter-spacing:.03em}.mk-side small{color:#8796a2;font-size:12px}
-.mk-side-up b{color:var(--up)}.mk-side-down b{color:var(--down)}
-.mk-side-up:hover:not(:disabled),.mk-side-up[aria-pressed=true]{border-color:var(--up);background:rgb(75 227 138 / 12%)}
-.mk-side-down:hover:not(:disabled),.mk-side-down[aria-pressed=true]{border-color:var(--down);background:rgb(255 95 109 / 12%)}
-.mk-side:disabled{cursor:default}.mk-side:disabled:not([aria-pressed=true]){opacity:.5}
-.mk-bet-amt{display:grid;grid-template-columns:1fr repeat(3,auto);gap:4px}
-.mk-bet-amt input{min-width:0;padding:7px 9px;background:rgb(0 0 0 / 35%);border:1px solid var(--line);border-radius:2px;color:#fff;font:inherit;font-size:14px}
+/* кнопки прогноза — сплошные зелёная/красная, как «купить/продать» в торговых приложениях */
+.mk-side{--c:var(--up);display:grid;gap:2px;padding:11px 6px;border:1px solid color-mix(in srgb,var(--c) 70%,transparent);border-radius:2px;background:linear-gradient(180deg,color-mix(in srgb,var(--c) 32%,transparent),color-mix(in srgb,var(--c) 18%,transparent));color:#fff;cursor:pointer;transition:filter .15s,box-shadow .15s}
+.mk-side-down{--c:var(--down)}
+.mk-side b{color:var(--c);font:500 21px/1.1 'Oswald',var(--ff);text-transform:uppercase;letter-spacing:.03em;filter:brightness(1.15)}.mk-side small{color:#c9d5dc;font-size:12px}
+.mk-side:hover:not(:disabled){filter:brightness(1.15);box-shadow:0 0 16px color-mix(in srgb,var(--c) 30%,transparent)}
+.mk-side.is-arm{background:var(--c);box-shadow:0 0 18px color-mix(in srgb,var(--c) 45%,transparent)}.mk-side.is-arm b,.mk-side.is-arm small{color:#0b0f14;filter:none}
+.mk-side:disabled{cursor:default}.mk-side:disabled:not([aria-pressed=true]){opacity:.4;filter:grayscale(.6)}
+.mk-bet-amt{display:grid;grid-template-columns:auto 1fr repeat(3,auto);align-items:center;gap:4px}
+.mk-bet-amt>span:first-child{margin-right:4px;color:#8796a2;font:500 12px 'Oswald',var(--ff);text-transform:uppercase;letter-spacing:.05em}
+.mk-amt-in{position:relative;min-width:0}.mk-amt-in i{position:absolute;right:9px;top:50%;transform:translateY(-50%);color:#8796a2;font-style:normal;font-size:13px;pointer-events:none}
+.mk-bet-amt input{width:100%;padding:8px 22px 8px 9px;background:rgb(0 0 0 / 35%);border:1px solid var(--line);border-radius:2px;color:#fff;font:500 15px var(--ff);appearance:textfield}
+.mk-bet-amt input::-webkit-inner-spin-button{appearance:none}
 .mk-bet-amt input:focus{outline:none;border-color:var(--sky)}
 .mk-bet-amt button{padding:6px 9px;background:rgb(255 255 255 / 5%);border:1px solid var(--line);border-radius:2px;color:#c6d6df;font:500 13px 'Oswald',var(--ff);cursor:pointer}
 .mk-bet-amt button:hover{border-color:var(--sky);color:var(--sky)}
@@ -515,3 +520,7 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 .mk-none{padding:40px;text-align:center}.mk-none h2{font:500 26px 'Oswald',var(--ff);text-transform:uppercase}.mk-none p{color:#9fb0bc}
 @media (max-width:1150px){.mk-stage{grid-template-columns:1fr 1fr}.mk-cover{grid-column:1/-1;grid-row:1;border-inline:0;border-bottom:1px solid var(--line);min-height:300px}.mk-3d{height:320px}}
 @media (max-width:720px){.mk-stage{grid-template-columns:1fr}.mk-act{padding:16px}.mk-info{padding:16px}.mk-head{flex-wrap:wrap}.mk-head nav{margin-left:0}.mk-shelf header{flex-direction:column;align-items:stretch}.mk-shelf input{width:100%}.mk-tabs button{flex:1;padding:7px 4px}}
+/* живой график (09.12): пульсирующая точка «сейчас», вспышка стоимости при обновлении */
+.mk-now{fill:currentColor;stroke:none;animation:mkNow 1.6s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes mkNow{0%{opacity:1;transform:scale(1)}70%{opacity:.35;transform:scale(1.9)}100%{opacity:1;transform:scale(1)}}
+.mk-tick{animation:mkTick 1.2s ease-out}@keyframes mkTick{0%{color:var(--sky);text-shadow:0 0 18px var(--sky)}100%{color:inherit;text-shadow:none}}
