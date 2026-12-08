@@ -297,12 +297,11 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       addSticker({image:c.toDataURL('image/jpeg',.82)});
     }
     draw();go(1);calculatePrice();
-    sfx?.music?.();   // фоновая музыка мастерской (09.12)
     S.mountStudio(q('canvas'),a.design,{
       onImpact:()=>sfx?.fall?.(),
       onProgress:(l,t)=>{const bar=q('[data-load-bar]'),p=Math.max(+(bar?.dataset.p||0),Math.round(85*l/Math.max(1,t)));if(bar)bar.dataset.p=p;if(bar){bar.style.width=p+'%';q('[data-load-pct]').textContent=p+'%';q('[data-load-txt]').textContent='Загружаем арену…';}},
       onStage:()=>{const bar=q('[data-load-bar]');if(bar){bar.style.width='93%';q('[data-load-pct]').textContent='93%';q('[data-load-txt]').textContent='Готовим 3D…';}},
-      onReady:()=>{const L=q('[data-load]');if(!L)return;q('[data-load-bar]').style.width='100%';q('[data-load-pct]').textContent='100%';L.classList.add('is-done');setTimeout(()=>L.remove(),600);},   // звук падения как на Мираже — в момент удара о пол
+      onReady:()=>{sfx?.music?.();   /* музыка — только когда сцена загрузилась (владелец 09.12) */const L=q('[data-load]');if(!L)return;q('[data-load-bar]').style.width='100%';q('[data-load-pct]').textContent='100%';L.classList.add('is-done');setTimeout(()=>L.remove(),600);},   // звук падения как на Мираже — в момент удара о пол
       selectedSticker:()=>selected,
       canGrab:()=>tab==='logo',
       onStickerPick:s=>{selected=s;drawTab();},
