@@ -80,7 +80,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     m.className='aw';
     root.replaceChildren(m);
     m.innerHTML='<p class="aw-wait">Готовим мастерскую…</p>';
-    import('./author-studio.js?v=32').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
+    import('./author-studio.js?v=33').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
       .catch(()=>{m.innerHTML='<p class="aw-wait">Мастерская не загрузилась. Обновите страницу.</p>';});
   }
   const SWATCHES=['#f2f6f8','#c9ced4','#8a9098','#4a5058','#1b1f24','#08090b','#84d9fd','#2f8cff','#1a3cff','#6a3cff','#b04cff','#ff4fd8','#ff3b5c','#e81e1e','#8b0f0f','#ff7a1a','#ffb800','#f5e04a','#d8b45a','#9a7a35','#7dff4a','#22c55e','#0f766e','#5b4636'];
@@ -118,7 +118,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     const finName=Object.fromEntries(FINISHES.map(f=>[f.id,f.name]));
     let sort='pop',part='body',all=false,tab='paint',slot=0,selected=null,model=null,busy=false,filter='all',page=0;
     m.dataset.step='1';
-    m.innerHTML=`<canvas class="aw-scene" aria-label="3D-кейс: тяните, чтобы повернуть"></canvas><i class="aw-edge aw-edge-l" aria-hidden="true"></i><i class="aw-edge aw-edge-r" aria-hidden="true"></i><i class="aw-grain" aria-hidden="true"></i>
+    m.innerHTML=`<canvas class="aw-scene" aria-label="3D-кейс: тяните, чтобы повернуть"></canvas><i class="aw-edge aw-edge-l" aria-hidden="true"></i><i class="aw-edge aw-edge-r" aria-hidden="true"></i>
       <header class="aw-head">
         <a href="#/cases" class="aw-back">‹ Кейсы</a><h1>Мастерская кейса</h1>
         <nav class="aw-steps" aria-label="Шаги"><button type="button" data-go="1">1 · Оформление</button><i></i><button type="button" data-go="2">2 · Дроп</button></nav>
@@ -157,9 +157,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         <div class="aw-act" data-s2><button type="button" class="au-btn" data-go="1">‹ Оформление</button>${btn('Сохранить черновик','save')}<div class="aw-total"><span>Размещение</span><strong>500 ₽</strong></div>${btn('Оплатить','submit',true)}</div>
       </footer>`;
     const q=s=>m.querySelector(s);
-    {const c=document.createElement('canvas');c.width=c.height=160;const g=c.getContext('2d'),d=g.createImageData(160,160);
-     for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=255;}
-     g.putImageData(d,0,0);q('.aw-grain').style.backgroundImage=`url(${c.toDataURL()})`;}
+    // зерно плёнки поверх всей сцены убрано (владелец 09.12: рябь только на экране с логотипом)
     const targets=()=>all?PARTS.map(p=>p.id):[part];
     const cur=()=>parts[part];
     function apply(fn){for(const t of targets())fn(parts[t]);model?.applyDesign();draw();}
