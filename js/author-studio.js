@@ -210,8 +210,12 @@ export async function mountStudio(canvas, design, hooks = {}) {
     if (!o.isMesh) return;
     o.castShadow = true;
     meshes.push(o);
-    if (/VELVET/i.test(o.material?.name || '')) { o.material = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: .85 }); return; }
-    const part = PARTS.find(p => p.mat.test(o.material?.name || ''));
+    // подкладка (бархат) видна в щелях на углах — красим её вместе с деталью: на крышке как крышку, на корпусе как корпус
+    let part = PARTS.find(p => p.mat.test(o.material?.name || ''));
+    if (!part && /VELVET/i.test(o.material?.name || '')) {
+      let n = o; while (n && !/Case_(Top|Btm)/.test(n.name)) n = n.parent;
+      part = PARTS.find(p => p.id === (n && /Top/.test(n.name) ? 'lid' : 'body'));
+    }
     if (!part) return;
     partMats[part.id] ||= patternMaterial(o.material, part.id, shared);
     o.material = partMats[part.id];
