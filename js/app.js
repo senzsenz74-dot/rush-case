@@ -4639,9 +4639,9 @@ function ixPlan() {
 }
 let authorTools;
 function authorUI() {
-  return authorTools ||= import('./author-cases.js?v=ws18').then(({authorCases}) => authorCases({
+  return authorTools ||= import('./author-cases.js?v=ws19').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
-    toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low
+    toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low, deposit: () => openDeposit()
   }));
 }
 function pageCases() {

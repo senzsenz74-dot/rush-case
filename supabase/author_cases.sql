@@ -498,6 +498,7 @@ begin
   end loop;
   return jsonb_build_object('rounds',res,'live',public._author_bet_live(p_id),'need',10,'fee',.1,'min',10,'max',5000,
     'author',coalesce(a.owner_id=auth.uid(),false),'open',a.sold_at is null,'now',statement_timestamp(),
+    'dep',coalesce((select coalesce((p.data->'stats'->>'dep')::numeric,0)>0 from public.profiles p where p.id=auth.uid()),false),
     'mine',(select coalesce(jsonb_agg(jsonb_build_object('span',x.span,'at',x.round_at,'side',x.side,'amount',x.amount,'payout',x.payout,'settled',x.settled_at is not null) order by x.round_at desc,x.span),'[]'::jsonb)
             from (select * from public.author_bets b where b.case_id=p_id and b.uid=auth.uid() order by b.round_at desc limit 8) x));
 end $$;
@@ -508,6 +509,8 @@ declare d jsonb; a public.author_cases; nxt timestamptz; amt numeric:=round(coal
 begin
   perform public.author_bets_settle();
   d:=public._me();
+  -- участвовать в бирже могут только игроки, которые хоть раз реально пополняли баланс (stats.dep — пополнения через кассу; владелец 09.12)
+  if coalesce((d->'stats'->>'dep')::numeric,0)<=0 then raise exception 'Прогнозы доступны после пополнения баланса'; end if;
   if p_span is null or p_span not in ('1h','24h') or p_side is null or p_side not in ('up','down') then raise exception 'Неверная ставка'; end if;
   if amt<10 or amt>5000 then raise exception 'Ставка — от 10 до 5000 ₽'; end if;
   select * into a from public.author_cases where id=p_id and status='published' and sold_at is null for share;

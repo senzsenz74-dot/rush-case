@@ -24,7 +24,7 @@ async function start(){
  for(const [name,,p,,c] of data.window.EXTRA)item(name,p,c,1);
  const catalog=[...catalogMap.values()];
  await db.query('insert into catalog select * from jsonb_to_recordset($1::jsonb) as x(n text,p numeric,c text)',[JSON.stringify(catalog)]);
- for(const uid of ids)await db.query("insert into profiles(id,data) values($1,'{\"balance\":15000}')",[uid]);
+ for(const uid of ids)await db.query("insert into profiles(id,data) values($1,'{\"balance\":15000,\"stats\":{\"dep\":1000}}')",[uid]);   // все «пополняли» — для прогнозов (09.12)
  // образцы: оформление из tools/author-demo.json, 8 скинов по ценовым ступеням, своя история открытий
  // (base — открытий в день, burst — во сколько раз больше за последние сутки, stop — сколько дней назад перестали открывать)
  const demo=JSON.parse(read('tools/author-demo.json'));

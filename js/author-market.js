@@ -120,7 +120,7 @@ const leftTxt = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.f
 // сколько получит игрок на рубль ставки, если угадает: 1 + 0.9 × банк другой стороны / (банк своей стороны + его ставка)
 const multOf = (mine, other, add, fee = .1) => other > 0 ? 1 + (1 - fee) * other / (mine + add) : null;
 
-export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img, cover, low, user, auth }) {
+export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img, cover, low, user, auth, deposit }) {
   if (!root.isConnected) return;
   // живой 3D-кейс в центре сцены; «Экономная графика» или нет WebGL — картинка
   let viewer = null;
@@ -211,7 +211,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
     };
   } catch (err) {
     detail.innerHTML = '<p class="mk-empty">' + esc(err.message) + '</p><button class="mk-sell" type="button">Повторить</button>';
-    detail.querySelector('button').onclick = () => mountMarket(root, id, { rpc, esc, preview, prc, skin, img, cover, low, user, auth }); return;
+    detail.querySelector('button').onclick = () => mountMarket(root, id, { rpc, esc, preview, prc, skin, img, cover, low, user, auth, deposit }); return;
   }
 
   // ---- прогноз «вырастет / упадёт» (правая колонка сцены)
@@ -239,6 +239,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
     const R = V.rounds[bet.span], nx = R.next, cu = R.cur, last = R.last;
     const mineNext = nx.my_side, closed = new Date(nx.closes) <= Date.now();
     const why = V.author ? 'Это ваш кейс — прогноз на него делать нельзя.' : !V.open ? 'Кейс выкуплен сайтом — прогнозы закрыты.'
+      : user?.() && !V.dep ? 'Прогнозы — только для игроков, которые пополняли баланс.'
       : V.live < V.need ? `Прогнозы откроются, когда у кейса будет ${V.need}+ открытий за неделю (сейчас ${V.live}).` : '';
     // порядок как в торговых приложениях (владелец 09.12): сумма → две цветные кнопки; первое нажатие просит подтвердить, второе ставит
     const can = !why && !mineNext && !closed && user?.();
@@ -250,7 +251,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
     box.innerHTML = `<div class="mk-bet-h"><h3>Прогноз</h3><div class="mk-seg" role="group" aria-label="Срок">
         <button type="button" data-span="1h" aria-pressed="${bet.span === '1h'}">1 час</button><button type="button" data-span="24h" aria-pressed="${bet.span === '24h'}">24 часа</button></div></div>
       <p class="mk-bet-q">Стоимость кейса через ${bet.span === '1h' ? 'час' : 'сутки'} будет выше или ниже?</p>
-      ${why ? `<p class="mk-bet-msg">${why}</p>` : `
+      ${why ? `<p class="mk-bet-msg">${why}</p>${user?.() && !V.dep && !V.author ? '<button type="button" class="pf2-dep mk-dep" data-deposit>Пополнить баланс</button>' : ''}` : `
       ${can ? `<label class="mk-bet-amt"><span>Сумма</span><span class="mk-amt-in"><input type="number" min="${V.min}" max="${V.max}" step="10" value="${bet.amt}" data-amt aria-label="Сумма прогноза"><i>₽</i></span>
         ${[100, 500, 1000].map(v => `<button type="button" data-chip="${v}">+${num.format(v)}</button>`).join('')}</label>` : ''}
       <div class="mk-bet-sides">${side('up', '▲ Выше')}${side('down', '▼ Ниже')}</div>
@@ -342,6 +343,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
         if (b.dataset.chip) { bet.amt = Math.min(5000, (bet.side ? bet.amt : bet.amt === 100 && !bet.touched ? 0 : bet.amt) + +b.dataset.chip); bet.touched = true; bet.side = null; return drawBets(); }
         if (b.hasAttribute('data-place')) return placeBet();
         if (b.hasAttribute('data-login')) return auth?.();
+        if (b.hasAttribute('data-deposit')) return deposit?.();
         if (b.dataset.period) { period = b.dataset.period; return load(); }
         if (b.dataset.mode) { mode = b.dataset.mode; return load(); }
         if (b.hasAttribute('data-sell')) { b.disabled = true; return load(true); }

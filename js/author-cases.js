@@ -42,7 +42,7 @@ function fitCatalogCover(img){
   if(img.complete)prepare();else img.addEventListener('load',prepare,{once:true});
 }
 
-export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,rar,img,close,ixTile,gfxLow}) {
+export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,rar,img,close,ixTile,gfxLow,deposit}) {
   const stage=(label,note='')=>`<div class="au-stage"><canvas class="au-model" aria-label="${label}"></canvas>${note}</div>`;
   const draft=()=>({id:crypto.randomUUID(),revision:0,title:'',price:0,design:{color:'#446775',stickers:[],preview:''},names:[]});
   async function rpc(fn,args) {
@@ -487,7 +487,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       box.onclick=e=>{const a=rows.find(v=>v.id===e.target.closest('[data-author]')?.dataset.author);if(a)location.hash='#/case/a-'+a.id;};   // обычная сцена открытия
     }catch(err){if(box.isConnected)box.insertAdjacentHTML('beforebegin','<p role="status">Не удалось загрузить авторские кейсы</p>');}
   }
-  const market=(root,id)=>import('./author-market.js?v=14').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview,prc,img,skin:n=>items.find(x=>x.name===n),cover:fitCatalogCover,low:gfxLow,user,auth}));
+  const market=(root,id)=>import('./author-market.js?v=15').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview,prc,img,skin:n=>items.find(x=>x.name===n),cover:fitCatalogCover,low:gfxLow,user,auth,deposit}));
   async function publicCase(id){const [a]=await list('public',id);return a&&a.status==='published'?a:null;}
   return {editor,openDraft,myCases,catalog,queue,market,publicCase};
 }

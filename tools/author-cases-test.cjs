@@ -156,14 +156,17 @@ async function test(){
   {
     await db.exec('reset role');
     const bc=id(),p1=id(),p2=id(),p3=id(),aut=id();
-    await db.query("insert into profiles(id,data) values($1,'{\"balance\":10000}'),($2,'{\"balance\":10000}'),($3,'{\"balance\":10000}'),($4,'{\"balance\":0}')",[p1,p2,p3,aut]);
+    await db.query("insert into profiles(id,data) values($1,'{\"balance\":10000,\"stats\":{\"dep\":500}}'),($2,'{\"balance\":10000,\"stats\":{\"dep\":500}}'),($3,'{\"balance\":10000,\"stats\":{\"dep\":500}}'),($4,'{\"balance\":0}')",[p1,p2,p3,aut]);
     await db.query("insert into author_cases(id,owner_id,title,price,design,names,status,market_since) values($1,$2,'Ставки',66,$3,array['low'],'published',now()-interval '3 days')",[bc,aut,design]);
     const bet=(u,span,side,amt)=>uid(u).then(()=>scalar('select author_bet($1,$2,$3,$4)',[bc,span,side,amt]));
     const cash=u=>bal(u);
     await assert.rejects(bet(p1,'1h','up',100),/открытий за неделю/);
     // 12 открытий другими игроками за неделю — кейс «живой»
     await db.query("insert into author_openings(buyer,request_id,case_id,item,fee,paid,opened_at) select $1,gen_random_uuid(),$2,'low',0,66,now()-interval '2 days' from generate_series(1,12)",[p3,bc]);
-    await assert.rejects(bet(aut,'1h','up',100),/свой кейс/);
+    await db.query("update profiles set data=data||'{\"stats\":{\"dep\":100}}' where id=$1",[aut]);await assert.rejects(bet(aut,'1h','up',100),/свой кейс/);
+    // без реального пополнения — нельзя
+    const nodep=id();await db.query("insert into profiles(id,data) values($1,'{\"balance\":5000}')",[nodep]);
+    await assert.rejects(bet(nodep,'1h','up',100),/пополнения/);assert.equal((await uid(nodep).then(()=>scalar('select author_bets_view($1)',[bc]))).dep,false);
     await assert.rejects(bet(p1,'1h','up',5),/от 10/);await assert.rejects(bet(p1,'1h','sideways',100),/Неверная/);
     const v=await bet(p1,'1h','up',1000);assert.equal(v.rounds['1h'].next.up,1000);assert.equal(await cash(p1),9000);
     await assert.rejects(bet(p1,'1h','down',100),/уже поставили/);

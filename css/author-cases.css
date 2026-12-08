@@ -524,3 +524,4 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 .mk-now{fill:currentColor;stroke:none;animation:mkNow 1.6s ease-out infinite;transform-box:fill-box;transform-origin:center}
 @keyframes mkNow{0%{opacity:1;transform:scale(1)}70%{opacity:.35;transform:scale(1.9)}100%{opacity:1;transform:scale(1)}}
 .mk-tick{animation:mkTick 1.2s ease-out}@keyframes mkTick{0%{color:var(--sky);text-shadow:0 0 18px var(--sky)}100%{color:inherit;text-shadow:none}}
+.mk-dep{height:44px;justify-content:center;font-size:18px}   /* «Пополнить баланс» в блоке прогноза (09.12) */
