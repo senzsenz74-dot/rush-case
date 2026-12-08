@@ -24,6 +24,10 @@ const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
 export async function mountStudio(canvas, design, hooks = {}) {
   ensureParts(design);
+  // экран загрузки (09.12): сколько файлов скачано — через общий менеджер загрузок three.js (арена, карты света, кейс)
+  const LM = THREE.DefaultLoadingManager, lm = { l: 0, t: 0, done: null };
+  LM.onStart = LM.onProgress = (u, l, t) => { lm.l = l; lm.t = t; hooks.onProgress?.(l, t); };
+  LM.onLoad = () => { lm.l = lm.t; lm.done?.(); };
   const [{ scene: gltf }, arena] = await Promise.all([
     new GLTFLoader().loadAsync('assets/cs2case/case.glb'),
     loadArena().catch(err => { console.warn('арена не загрузилась', err); return null; }),
@@ -327,7 +331,14 @@ export async function mountStudio(canvas, design, hooks = {}) {
   }
 
   applyDesign();
-  drop();
+  // дождаться всех текстур (карты света грузятся после арены) и подготовить шейдеры в фоне — иначе страница «висит»
+  if (lm.l < lm.t) await new Promise(r => { lm.done = r; setTimeout(r, 20000); });
+  hooks.onStage?.('compile');
+  try { await renderer.compileAsync(world, camera); } catch { /* старый three или нет параллельной сборки — соберётся при первом кадре */ }
+  LM.onStart = LM.onProgress = LM.onLoad = undefined;
+  renderer.render(world, camera);
+  hooks.onReady?.();
+  drop();   // кейс падает уже на глазах игрока, после экрана загрузки
   renderer.setAnimationLoop(frame);
 
   let disposed = false;

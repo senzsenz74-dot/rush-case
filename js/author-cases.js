@@ -80,7 +80,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     m.className='aw';
     root.replaceChildren(m);
     m.innerHTML='<p class="aw-wait">Готовим мастерскую…</p>';
-    import('./author-studio.js?v=48').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
+    import('./author-studio.js?v=49').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
       .catch(()=>{m.innerHTML='<p class="aw-wait">Мастерская не загрузилась. Обновите страницу.</p>';});
   }
   const SWATCHES=['#f2f6f8','#c9ced4','#8a9098','#4a5058','#1b1f24','#08090b','#84d9fd','#2f8cff','#1a3cff','#6a3cff','#b04cff','#ff4fd8','#ff3b5c','#e81e1e','#8b0f0f','#ff7a1a','#ffb800','#f5e04a','#d8b45a','#9a7a35','#7dff4a','#22c55e','#0f766e','#5b4636'];
@@ -124,7 +124,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     const finName=Object.fromEntries(FINISHES.map(f=>[f.id,f.name]));
     let sort='pop',part='body',all=false,tab='paint',slot=0,selected=null,model=null,busy=false,filter='all',page=0;
     m.dataset.step='1';
-    m.innerHTML=`<canvas class="aw-scene" aria-label="3D-кейс: тяните, чтобы повернуть"></canvas><i class="aw-edge aw-edge-l" aria-hidden="true"></i><i class="aw-edge aw-edge-r" aria-hidden="true"></i>
+    m.innerHTML=`<canvas class="aw-scene" aria-label="3D-кейс: тяните, чтобы повернуть"></canvas><div class="aw-load" data-load role="status" aria-live="polite"><div class="aw-load-in"><img src="assets/logo.webp" alt="RUSH CASE"><b data-load-txt>Загружаем мастерскую…</b><div class="aw-load-bar"><i data-load-bar></i></div><small data-load-pct>0%</small><p>Первый вход дольше — грузится 3D-арена турнира. Дальше быстрее.</p></div></div><i class="aw-edge aw-edge-l" aria-hidden="true"></i><i class="aw-edge aw-edge-r" aria-hidden="true"></i>
       <header class="aw-head">
         <a href="#/cases" class="aw-back">‹ Кейсы</a><h1>Мастерская кейса</h1>
         <nav class="aw-steps" aria-label="Шаги"><button type="button" data-go="1">1 · Оформление</button><i></i><button type="button" data-go="2">2 · Дроп</button></nav>
@@ -299,14 +299,17 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     draw();go(1);calculatePrice();
     sfx?.music?.();   // фоновая музыка мастерской (09.12)
     S.mountStudio(q('canvas'),a.design,{
-      onImpact:()=>sfx?.fall?.(),   // звук падения как на Мираже — в момент удара о пол
+      onImpact:()=>sfx?.fall?.(),
+      onProgress:(l,t)=>{const p=Math.round(85*l/Math.max(1,t)),bar=q('[data-load-bar]');if(bar){bar.style.width=p+'%';q('[data-load-pct]').textContent=p+'%';q('[data-load-txt]').textContent='Загружаем арену…';}},
+      onStage:()=>{const bar=q('[data-load-bar]');if(bar){bar.style.width='93%';q('[data-load-pct]').textContent='93%';q('[data-load-txt]').textContent='Готовим 3D…';}},
+      onReady:()=>{const L=q('[data-load]');if(!L)return;q('[data-load-bar]').style.width='100%';q('[data-load-pct]').textContent='100%';L.classList.add('is-done');setTimeout(()=>L.remove(),600);},   // звук падения как на Мираже — в момент удара о пол
       selectedSticker:()=>selected,
       canGrab:()=>tab==='logo',
       onStickerPick:s=>{selected=s;drawTab();},
       low:gfxLow?.(),
       onPick:id=>{part=id;all=false;if(tab==='logo')tab='paint';draw();},
       onStickerMoved:()=>{},
-    }).then(x=>{model=x;go(+m.dataset.step);}).catch(()=>{q('[data-note]').textContent='3D-модель не загрузилась. Проверьте подключение и откройте мастерскую снова.';});
+    }).then(x=>{model=x;go(+m.dataset.step);}).catch(()=>{q('[data-load]')?.remove();q('[data-note]').textContent='3D-модель не загрузилась. Проверьте подключение и откройте мастерскую снова.';});
     m.oninput=e=>{
       const t=e.target;
       if(t.dataset.own!=null){const v=t.value;apply(d=>{d.c[slot]=v;});return;}

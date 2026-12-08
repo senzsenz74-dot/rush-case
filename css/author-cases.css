@@ -539,3 +539,15 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 .au-inv-pct{position:absolute;left:8px;top:8px;z-index:2;display:inline-flex;align-items:baseline;gap:5px;padding:5px 8px;border-radius:3px;background:rgba(20,26,32,.85);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);color:#c6d6df;font:600 13px/1 var(--ff)}
 .au-inv-pct.up{color:#4be38a;background:rgba(18,54,36,.88)}.au-inv-pct.down{color:#ff5f6d;background:rgba(60,20,26,.88)}
 .au-inv-pct small{color:#8796a2;font-weight:400;font-size:11px}
+/* экран загрузки мастерской (09.12): поверх всего, пока качается арена и готовится 3D */
+.aw-load{position:absolute;inset:0;z-index:50;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 45%,rgb(20 30 38 / 92%),rgb(6 9 12 / 97%));transition:opacity .5s}
+.aw-load.is-done{opacity:0;pointer-events:none}
+.aw-load-in{display:grid;justify-items:center;gap:12px;width:min(420px,86vw);text-align:center}
+.aw-load-in img{width:190px;filter:drop-shadow(0 8px 24px rgb(255 90 60 / 25%));animation:awLoadPulse 2.2s ease-in-out infinite}
+@keyframes awLoadPulse{50%{transform:scale(1.04);filter:drop-shadow(0 8px 30px rgb(255 90 60 / 45%))}}
+.aw-load-in b{font:500 20px 'Oswald',var(--ff);text-transform:uppercase;letter-spacing:.05em;color:#eef4f8}
+.aw-load-bar{width:100%;height:6px;overflow:hidden;border-radius:2px;background:rgb(255 255 255 / 8%);box-shadow:inset 0 0 0 1px rgb(255 255 255 / 6%)}
+.aw-load-bar i{display:block;width:3%;height:100%;background:linear-gradient(90deg,#3aa8d8,#84d9fd);box-shadow:0 0 12px #84d9fd;transition:width .35s ease}
+.aw-load-in small{color:#84d9fd;font:500 14px 'Oswald',var(--ff);letter-spacing:.06em}
+.aw-load-in p{margin:0;color:#7f909c;font-size:12px}
+@media (prefers-reduced-motion:reduce){.aw-load-in img{animation:none}}
