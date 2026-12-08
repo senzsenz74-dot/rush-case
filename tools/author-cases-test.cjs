@@ -36,7 +36,22 @@ async function test(){
   }
   assert.equal((await savePhoto(photo)).scale,undefined);
   assert.equal((await savePhoto({...photo,scale:2.5})).scale,2.5);
-  await assert.rejects(savePhoto({...photo,scale:3.1}),/фотографии/);
+  await assert.rejects(savePhoto({...photo,scale:3.1}),/наклейки/);
+  // наклейки сайта и надписи (09.12): ровно один вид, покрытие, поворот, не больше 8
+  const spot={face:'front',u:.5,v:.5};
+  assert.equal((await savePhoto({...spot,lib:'f-ru',fin:'holo',rot:-45})).lib,'f-ru');
+  assert.equal((await savePhoto({...spot,text:'Ник 123',font:'unb',color:'rush',fin:'glitter'})).text,'Ник 123');
+  await assert.rejects(savePhoto({...spot,lib:'f-ru',text:'x'}),/наклейки/);
+  await assert.rejects(savePhoto({...spot,lib:'../evil'}),/наклейки/);
+  await assert.rejects(savePhoto({...spot,lib:'f-ru',fin:'gold'}),/наклейки/);
+  await assert.rejects(savePhoto({...spot,text:'<b>'}),/наклейки/);
+  await assert.rejects(savePhoto({...spot,text:'x'.repeat(21)}),/наклейки/);
+  await assert.rejects(savePhoto({...spot,text:'ok',font:'comic'}),/наклейки/);
+  await assert.rejects(savePhoto({...spot,lib:'g-skull',rot:200}),/наклейки/);
+  await assert.rejects(savePhoto({...spot,image:'data:image/png;base64,QQ=='}),/наклейки/);
+  const eight=Array.from({length:8},()=>({...spot,lib:'g-star'}));
+  await scalar("select author_save($1,0,'Восемь',66,$2,array['low'])",[id(),{color:'#112233',stickers:eight,preview:''}]);
+  await assert.rejects(scalar("select author_save($1,0,'Девять',66,$2,array['low'])",[id(),{color:'#112233',stickers:[...eight,eight[0]],preview:''}]),/оформление/);
   const design=JSON.stringify({color:'#112233',stickers:[],preview:''});
   const save=(rev,names)=>scalar("select author_save($1,$2,'Тест',author_price($4),$3,$4)",[a,rev,design,names]);
   assert.equal(+await scalar("select author_price(array['low','high'])"),120);

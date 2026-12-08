@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
+import { stickerCanvas } from './author-stickers.js?v=1';
 
 const faces = { front:[0,0,-1], back:[0,0,1], left:[-1,0,0], right:[1,0,0], top:[0,1,0], bottom:[0,-1,0] };
 
@@ -115,7 +116,10 @@ export async function mountCase(canvas, design, selected) {
     orient.lookAt(normal);
     let decal=decals.get(s);
     if(!decal) {
-      const map=new THREE.TextureLoader().load(s.image,draw);
+      // наклейки сайта и надписи (09.12) рисуются тем же рисовальщиком, что в мастерской
+      const blank=document.createElement('canvas');blank.width=blank.height=2;
+      const map=new THREE.CanvasTexture(blank);
+      stickerCanvas(s).then(c=>{map.image=c;map.needsUpdate=true;draw();}).catch(()=>{});
       map.colorSpace=THREE.SRGBColorSpace;
       textures.set(s,map);
       decal=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({map,polygonOffset:true,polygonOffsetFactor:-4,depthWrite:false,transparent:true}));

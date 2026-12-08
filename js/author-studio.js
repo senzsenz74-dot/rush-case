@@ -2,15 +2,16 @@
 // игрок крутит его, красит по частям (раскраски как у скинов CS2), меняет покрытие
 // и клеит фото/логотипы. Оформление хранится в design (jsonb в author_cases.design):
 //   design.parts[partId] = { p: узор, c: [цвет1, цвет2, цвет3], f: покрытие, s: масштаб, a: угол, r: зерно }
-//   design.color — главный цвет (для старых экранов), design.stickers — фото (≤6), design.preview — jpeg.
+//   design.color — главный цвет (для старых экранов), design.stickers — наклейки, надписи и фото (≤8, js/author-stickers.js), design.preview — jpeg.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { loadArena } from './author-arena.js?v=21';
 
 // Оформление (узоры, покрытия, износ, наклейки) — общий модуль: тот же вид в мастерской и в сцене открытия
-import { dressCase, PARTS, ensureParts } from './author-look.js?v=1';
-export { PARTS, PATTERNS, WEARS, FINISHES, blankParts, ensureParts } from './author-look.js?v=1';
+import { dressCase, PARTS, ensureParts } from './author-look.js?v=2';
+export { PARTS, PATTERNS, WEARS, FINISHES, blankParts, ensureParts } from './author-look.js?v=2';
+export { LIB, LIB_BY, STICKER_GROUPS, STICKER_FINS, STICKER_MAX, TEXT_FONTS, TEXT_COLORS, stickerCanvas } from './author-stickers.js?v=1';
 
 function dotTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -183,6 +184,13 @@ export async function mountStudio(canvas, design, hooks = {}) {
     const hit = ray.intersectObjects(meshes, false)[0];
     return hit?.object.material?.userData?.part || null;
   }
+  function stickerAt(e) {
+    if (!hooks.canGrab?.() || !fall.done || fly.on) return null;
+    const pcs = look.allPieces(); if (!pcs.length) return null;
+    pointerRay(e);
+    const ph = ray.intersectObjects(pcs, false)[0], bh = ray.intersectObjects(meshes, false)[0];
+    return ph && (!bh || ph.distance <= bh.distance + .02) ? ph.object.userData.sticker : null;
+  }
   function moveSticker(e, s) {
     pointerRay(e);
     const hit = ray.intersectObjects(meshes, false)[0]; if (!hit) return;
@@ -194,11 +202,15 @@ export async function mountStudio(canvas, design, hooks = {}) {
     if (!e.isPrimary || e.button !== 0) return;
     drag = [e.clientX, e.clientY]; moved = 0; lastInput = performance.now(); vSpin = 0;
     canvas.setPointerCapture(e.pointerId);
-    const s = hooks.selectedSticker?.(), pcs = s ? look.pieces(s) : [];
+    // на вкладке «Наклейки» можно схватить любую наклейку — она сразу выбирается
+    const s = hooks.selectedSticker?.(), pcs = hooks.canGrab?.() ? look.allPieces() : s ? look.pieces(s) : [];
     if (pcs.length && fall.done && !fly.on) {
       pointerRay(e);
       const ph = ray.intersectObjects(pcs, false)[0], bh = ray.intersectObjects(meshes, false)[0];
-      if (ph && (!bh || ph.distance <= bh.distance + .02)) dragSticker = s;
+      if (ph && (!bh || ph.distance <= bh.distance + .02)) {
+        dragSticker = ph.object.userData.sticker || s;
+        if (dragSticker !== s) hooks.onStickerPick?.(dragSticker);
+      }
     }
   };
   canvas.onpointermove = e => {
@@ -206,7 +218,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
     // без параллакса за мышью
     if (!drag) {
       const now = performance.now();
-      if (now - hoverAt > 70 && e.pointerType === 'mouse') { hoverAt = now; canvas.style.cursor = partAt(e) ? 'pointer' : 'grab'; }
+      if (now - hoverAt > 70 && e.pointerType === 'mouse') { hoverAt = now; canvas.style.cursor = stickerAt(e) ? 'move' : partAt(e) ? 'pointer' : 'grab'; }
       return;
     }
     const dx = e.clientX - drag[0], dy = e.clientY - drag[1];

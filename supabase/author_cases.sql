@@ -90,13 +90,22 @@ begin
     or p_design is null or jsonb_typeof(p_design)<>'object' or octet_length(p_design::text)>1050000
     or coalesce(p_design->>'color','') !~ '^#[0-9a-fA-F]{6}$' or jsonb_typeof(p_design->'stickers') is distinct from 'array'
     then raise exception 'Проверьте параметры черновика'; end if;
-  if jsonb_array_length(p_design->'stickers')>6 or coalesce(p_design->>'preview','') !~ '^(|data:image/jpeg;base64,[A-Za-z0-9+/=]+)$' then raise exception 'Проверьте оформление'; end if;
+  if jsonb_array_length(p_design->'stickers')>8 or coalesce(p_design->>'preview','') !~ '^(|data:image/jpeg;base64,[A-Za-z0-9+/=]+)$' then raise exception 'Проверьте оформление'; end if;
   for sticker in select value from jsonb_array_elements(p_design->'stickers') loop
-    if coalesce(sticker->>'image','') !~ '^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'
+    -- наклейка (09.12): ровно одно из трёх — фото jpeg, готовая наклейка сайта (lib = id из js/author-stickers.js) или надпись игрока
+    if jsonb_typeof(sticker) is distinct from 'object'
+      or (sticker ? 'image')::int+(sticker ? 'lib')::int+(sticker ? 'text')::int<>1
+      or (sticker ? 'image' and coalesce(sticker->>'image','') !~ '^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')
+      or (sticker ? 'lib' and coalesce(sticker->>'lib','') !~ '^[a-z]{1,3}-[a-z0-9]{1,16}$')
+      or (sticker ? 'text' and (jsonb_typeof(sticker->'text')<>'string' or char_length(sticker->>'text') not between 1 and 20 or sticker->>'text' ~ '[[:cntrl:]<>]'
+        or coalesce(sticker->>'font','oswald') not in ('oswald','unb','sofia','hand','mono')
+        or coalesce(sticker->>'color','#ffffff') !~ '^(#[0-9a-fA-F]{6}|rush)$'))
+      or coalesce(sticker->>'fin','paper') not in ('paper','holo','foil','glitter')
+      or (sticker ? 'rot' and (jsonb_typeof(sticker->'rot') <> 'number' or (sticker->>'rot')::numeric not between -180 and 180))
       or (sticker ? 'scale' and (jsonb_typeof(sticker->'scale') <> 'number' or (sticker->>'scale')::numeric not between .25 and 3))
       or coalesce(sticker->>'face','') not in ('front','back','left','right','top','bottom')
       or coalesce((sticker->>'u')::numeric,-1) not between 0 and 1 or coalesce((sticker->>'v')::numeric,-1) not between 0 and 1
-      then raise exception 'Проверьте расположение фотографии'; end if;
+      then raise exception 'Проверьте наклейки на кейсе'; end if;
   end loop;
   if p_price is distinct from public.author_price(p_names) then
     raise exception 'Изменилась цена открытия. Обновите расчёт';

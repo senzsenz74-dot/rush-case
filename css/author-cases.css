@@ -390,3 +390,26 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 .aw-wear button{padding:7px 0;color:#c6d6df;font:500 14px 'Oswald',var(--ff);letter-spacing:.04em;background:rgb(255 255 255 / 5%);border:1px solid var(--line);border-radius:2px;cursor:pointer}
 .aw-wear button:hover{border-color:var(--sky);color:var(--sky)}
 .aw-wear button[aria-pressed=true]{border-color:var(--sky);color:var(--sky);background:rgb(132 217 253 / 10%)}
+/* наклейки (этап 2, 09.12): библиотека, надпись, покрытие наклейки */
+.aw-stk canvas{width:100%;height:100%;display:block}
+.aw-sel h3{margin-top:12px}
+.aw-sgrp{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px}
+.aw-sgrp button{padding:6px 9px;color:#c6d6df;font:500 13px 'Oswald',var(--ff);letter-spacing:.04em;text-transform:uppercase;background:rgb(255 255 255 / 5%);border:1px solid var(--line);border-radius:2px;cursor:pointer}
+.aw-sgrp button:hover{border-color:var(--sky);color:var(--sky)}
+.aw-sgrp button[aria-pressed=true]{border-color:var(--sky);color:var(--sky);background:rgb(132 217 253 / 10%)}
+.aw-lib{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.aw-lib button{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;padding:6px 2px 5px;background:rgb(255 255 255 / 4%);border:1px solid transparent;border-radius:3px;color:#b9c7d1;font-size:11px;cursor:pointer;transition:border-color .15s,background .15s}
+.aw-lib button:hover{border-color:var(--sky);background:rgb(132 217 253 / 8%);color:var(--sky)}
+.aw-lib canvas{width:100%;max-width:70px;aspect-ratio:1;transition:transform .15s}
+.aw-lib button:hover canvas{transform:scale(1.08)}
+.aw-lib span{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.aw-text{display:grid;grid-template-columns:76px 1fr;align-items:center;gap:10px;margin:8px 0;color:#c6d6df;font-size:13px}
+.aw-text input{min-width:0;padding:8px 10px;background:rgb(0 0 0 / 35%);border:1px solid var(--line);border-radius:2px;color:#fff;font:inherit;font-size:14px}
+.aw-text input:focus{outline:none;border-color:var(--sky)}
+.aw-fonts{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:8px 0}
+.aw-fonts button{padding:7px 4px;color:#c6d6df;font-size:12px;background:rgb(255 255 255 / 5%);border:1px solid var(--line);border-radius:2px;cursor:pointer;overflow:hidden;white-space:nowrap}
+.aw-fonts button:hover{border-color:var(--sky)}
+.aw-fonts button[aria-pressed=true]{border-color:var(--sky);color:var(--sky);background:rgb(132 217 253 / 10%)}
+.aw-tcol{margin:4px 0 10px}
+.aw-sfin{grid-template-columns:repeat(4,1fr)}
+.aw-sfin button{font-size:13px}

@@ -2,6 +2,7 @@
 // узоры, покрытия, износ (шейдер поверх материалов case.glb) и фото/логотипы (наклейки). design — из author_cases.design.
 import * as THREE from 'three';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
+import { stickerCanvas, stickerKey } from './author-stickers.js?v=1';
 
 export const PARTS = [
   { id: 'lid', name: 'Крышка', mat: /^RUSH2_Top$/ },
@@ -242,6 +243,59 @@ function partMaterial(base, u, rest, part) {
   return mat;
 }
 
+// ---- Материал наклейки (этап 2, 09.12): покрытие как в CS2 (обычная / голо / фольга / блёстки) и износ вместе с кейсом —
+// те же маски, что у краски (сколы, царапины, дыры, грязь в тех же местах), плюс наклейка стирается пятнами по флоату.
+const STK_FIN = { paper: 0, holo: 1, foil: 2, glitter: 3 };
+function stickerMaterial(tex, S, rest, fin, seed) {
+  const f = STK_FIN[fin] ?? 0;
+  const mat = new THREE.MeshPhysicalMaterial({ map: tex, transparent: true, polygonOffset: true, polygonOffsetFactor: -4, depthWrite: false,
+    roughness: [.55, .22, .26, .32][f], metalness: [0, .35, .6, .25][f], clearcoat: [.15, .8, .7, .7][f], clearcoatRoughness: .1, envMapIntensity: 1.6 });
+  const uu = { ...S, uRest: { value: rest }, uFin: { value: f }, uStkSeed: { value: seed } };
+  mat.userData = { sticker: true };
+  mat.customProgramCacheKey = () => 'rc-author-sticker-1';
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, uu);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform mat4 uRest; uniform vec3 uMin; uniform vec3 uSize;\nvarying vec3 vCase; varying vec3 vIso; varying vec3 vCaseN; varying vec2 vStk;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 cw = uRest * vec4(transformed, 1.);
+        vCase = (cw.xyz - uMin) / uSize;
+        vIso = (cw.xyz - uMin) / max(uSize.x, max(uSize.y, uSize.z));
+        vCaseN = normalize(mat3(uRest) * objectNormal);
+        vStk = uv;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + GLSL_COMMON + '\nuniform int uFin; uniform float uStkSeed; varying vec2 vStk; float gSpark;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        wearMasks();
+        // наклейка стирается пятнами, сильнее по краям; даже при BS остаётся ~2/3 (er приведён к 0…1)
+        float sw = smoothstep(.07, 1., uWear);
+        float er = clamp((fbm(vec3(vStk * 5.5, uStkSeed)) * .75 + vn(vec3(vStk * 40., uStkSeed + 3.)) * .25 - .32) / .34, 0., 1.);
+        float edge = 1. - min(min(vStk.x, 1. - vStk.x), min(vStk.y, 1. - vStk.y)) * 2.;
+        float amt = sw * (.35 + .3 * edge * edge);
+        float scrape = (1. - smoothstep(amt - .04, amt + .04, er)) * step(.001, amt);
+        diffuseColor.a *= (1. - scrape) * (1. - max(gW.x * .85, gW.z)) * (1. - gW.w);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.33, .29, .24), gW.y);
+        if (diffuseColor.a < .02) discard;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        gSpark = 0.;
+        if (uFin == 1) {   // голо: радуга зависит от угла взгляда
+          float fr = 1. - abs(dot(normal, normalize(vViewPosition)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * rainbow(fr * 2.2 + vStk.x * .9 + vStk.y * .6) * 1.7, .6);
+        } else if (uFin == 3) {   // блёстки: у каждой крупинки свой наклон, вспыхивает под своим углом
+          vec2 cell = floor(vStk * 150.);
+          vec3 jit = vec3(h31(vec3(cell, 1.)), h31(vec3(cell, 2.)), h31(vec3(cell, 3.))) - .5;
+          vec3 nP = normalize(normal + jit * .7);
+          gSpark = pow(max(dot(nP, normalize(vViewPosition)), 0.), 160.) * step(.5, h31(vec3(cell, 4.)));
+          normal = normalize(mix(normal, nP, .18));
+        }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += gSpark * (diffuseColor.rgb * .5 + .8) * diffuseColor.a;
+        if (uFin == 2) totalEmissiveRadiance += diffuseColor.rgb * .12;   // фольга не тонет в тёмной арене`);
+  };
+  return mat;
+}
+const hashS = str => { let h = 7; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) % 9973; return h / 97; };
+
 const FACES = { front: [0, 0, -1], back: [0, 0, 1], left: [-1, 0, 0], right: [1, 0, 0], top: [0, 1, 0], bottom: [0, -1, 0] };
 const under = (o, name, stop) => { for (let p = o; p && p !== stop; p = p.parent) if (p.name === name) return true; return false; };
 
@@ -269,13 +323,15 @@ export function dressCase(root, design, { hide = ['LOGO_BLAST'] } = {}) {
       uScale: { value: 1 }, uAngle: { value: 0 }, uSeed: { value: 0 }, uGlow: { value: 0 }, uHolo: { value: 0 }, uSel: { value: 0 }, ...S };
     mats[p.id] = [];
   }
+  const rests = new Map();   // деталь → её положение «в покое» относительно CASE_ROOT (для узора, износа и наклеек)
   for (const o of meshes) {
     o.castShadow = true;
+    rests.set(o, rootInv.clone().multiply(o.matrixWorld));
     let part = PARTS.find(p => p.mat.test(o.material?.name || ''));
     // подкладка (бархат) видна в щелях на углах — красим её вместе с деталью
     if (!part && /VELVET/i.test(o.material?.name || '')) part = PARTS.find(p => p.id === (under(o, 'Case_Top', root.parent) ? 'lid' : 'body'));
     if (!part) continue;
-    const m = partMaterial(o.material, partU[part.id], rootInv.clone().multiply(o.matrixWorld), part.id);
+    const m = partMaterial(o.material, partU[part.id], rests.get(o), part.id);
     mats[part.id].push(m); o.material = m;
   }
   function apply() {
@@ -299,17 +355,24 @@ export function dressCase(root, design, { hide = ['LOGO_BLAST'] } = {}) {
     design.color = parts.body.c[0];
   }
   // ---- фото и логотипы: кусочки наклейки крепятся к своим деталям (крышка открывается вместе с наклейкой)
-  const decals = new Map(), ray = new THREE.Raycaster(), tl = new THREE.TextureLoader();
+  const decals = new Map(), ray = new THREE.Raycaster();
+  function clearPieces(d) { d.pieces.forEach(p => { p.parent?.remove(p); p.geometry.dispose(); p.material.dispose(); }); d.pieces = []; }
   function unstick(s) {
     const d = decals.get(s); if (!d) return;
-    d.pieces.forEach(p => { p.parent?.remove(p); p.geometry.dispose(); }); d.mat.dispose(); d.tex.dispose(); decals.delete(s);
+    clearPieces(d); d.tex.dispose(); decals.delete(s);
+  }
+  function texFor(s) {   // пока картинка рисуется — прозрачная заглушка (не чёрный квадрат)
+    const blank = document.createElement('canvas'); blank.width = blank.height = 2;
+    const tex = new THREE.CanvasTexture(blank); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    stickerCanvas(s).then(c => { tex.image = c; tex.needsUpdate = true; }).catch(() => {});
+    return tex;
   }
   function place(s) {
+    const key = stickerKey(s);
     let d = decals.get(s);
-    if (!d) { const tex = tl.load(s.image); tex.colorSpace = THREE.SRGBColorSpace;
-      d = { tex, mat: new THREE.MeshStandardMaterial({ map: tex, transparent: true, polygonOffset: true, polygonOffsetFactor: -4, depthWrite: false, roughness: .55 }), pieces: [] };
-      decals.set(s, d); }
-    d.pieces.forEach(p => { p.parent?.remove(p); p.geometry.dispose(); }); d.pieces = [];
+    if (d && d.key !== key) { unstick(s); d = null; }
+    if (!d) { d = { key, tex: texFor(s), pieces: [] }; decals.set(s, d); }
+    clearPieces(d);
     root.updateMatrixWorld(true);
     const n = new THREE.Vector3(...(FACES[s.face] || FACES.front));
     const axis = n.x ? 'x' : n.y ? 'y' : 'z', uA = axis === 'x' ? 'z' : 'x', vA = axis === 'y' ? 'z' : 'y';
@@ -319,12 +382,13 @@ export function dressCase(root, design, { hide = ['LOGO_BLAST'] } = {}) {
     ray.set(pL.applyMatrix4(root.matrixWorld), nW.clone().negate());
     const hit = ray.intersectObjects(meshes, false)[0]; if (!hit) return;
     const orient = new THREE.Object3D(); orient.lookAt(nW); orient.rotateZ(THREE.MathUtils.degToRad(+s.rot || 0));
-    const side = .58 * THREE.MathUtils.clamp(+s.scale || 1, .25, 3) * worldK;
+    const side = .58 * THREE.MathUtils.clamp(+s.scale || 1, .25, 3) * worldK, seed = hashS(key);
     for (const m of meshes) {
       const g = new DecalGeometry(m, hit.point, orient.rotation, new THREE.Vector3(side, side, .3 * worldK));
       if (!g.attributes.position.count) { g.dispose(); continue; }
       g.applyMatrix4(m.matrixWorld.clone().invert());
-      const piece = new THREE.Mesh(g, d.mat); piece.renderOrder = 1; m.add(piece); d.pieces.push(piece);
+      const piece = new THREE.Mesh(g, stickerMaterial(d.tex, S, rests.get(m), s.fin, seed));
+      piece.renderOrder = 1; piece.userData.sticker = s; m.add(piece); d.pieces.push(piece);
     }
   }
   function stickers() {
@@ -346,6 +410,7 @@ export function dressCase(root, design, { hide = ['LOGO_BLAST'] } = {}) {
   return {
     meshes, apply, stickers, place, fromHit,
     pieces: s => decals.get(s)?.pieces || [],
+    allPieces: () => [...decals.values()].flatMap(d => d.pieces),
     highlight(id, k) { for (const p of PARTS) partU[p.id].uSel.value = p.id === id ? k : 0; },
     dispose() { for (const s of [...decals.keys()]) unstick(s); Object.values(mats).flat().forEach(m => m.dispose()); },
   };

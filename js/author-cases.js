@@ -80,7 +80,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     m.className='aw';
     root.replaceChildren(m);
     m.innerHTML='<p class="aw-wait">Готовим мастерскую…</p>';
-    import('./author-studio.js?v=44').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
+    import('./author-studio.js?v=45').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
       .catch(()=>{m.innerHTML='<p class="aw-wait">Мастерская не загрузилась. Обновите страницу.</p>';});
   }
   const SWATCHES=['#f2f6f8','#c9ced4','#8a9098','#4a5058','#1b1f24','#08090b','#84d9fd','#2f8cff','#1a3cff','#6a3cff','#b04cff','#ff4fd8','#ff3b5c','#e81e1e','#8b0f0f','#ff7a1a','#ffb800','#f5e04a','#d8b45a','#9a7a35','#7dff4a','#22c55e','#0f766e','#5b4636'];
@@ -111,7 +111,12 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     }
   }
   function workshop(root,m,a,S){
-    const {PARTS,PATTERNS,FINISHES,WEARS,ensureParts,blankParts}=S;
+    const {PARTS,PATTERNS,FINISHES,WEARS,ensureParts,blankParts,LIB,LIB_BY,STICKER_GROUPS,STICKER_FINS,STICKER_MAX,TEXT_FONTS,TEXT_COLORS,stickerCanvas}=S;
+    // наклейки (этап 2, 09.12): что это за наклейка и миниатюры (рисуются на canvas тем же рисовальщиком, что и на кейсе)
+    const stkName=s=>s.lib?(LIB_BY[s.lib]?.name||'Наклейка'):s.text!=null?'Надпись «'+s.text+'»':'Фото';
+    const thumb=(cv,s)=>stickerCanvas(s,192).then(c=>{const g=cv.getContext('2d');g.clearRect(0,0,cv.width,cv.height);g.drawImage(c,0,0,cv.width,cv.height);}).catch(()=>{});
+    const SPOTS=[[.5,.55],[.27,.55],[.73,.55],[.5,.28],[.27,.28],[.73,.28],[.5,.8],[.27,.8]];
+    let stkGroup='rush';
     const wearOf=v=>WEARS.find(x=>v>=x.a&&v<x.b)||WEARS[0];
     const parts=ensureParts(a.design);
     const partName=Object.fromEntries(PARTS.map(p=>[p.id,p.name]));
@@ -138,7 +143,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         <div class="aw-tools"><button type="button" data-act="drop">Уронить ещё раз</button><button type="button" data-act="reset">Серый кейс</button></div>
       </aside>
       <aside class="aw-panel aw-paint" data-s1>
-        <div class="aw-tabs" role="tablist"><button type="button" data-tab="paint">Раскраска</button><button type="button" data-tab="finish">Покрытие</button><button type="button" data-tab="logo">Логотип</button></div>
+        <div class="aw-tabs" role="tablist"><button type="button" data-tab="paint">Раскраска</button><button type="button" data-tab="finish">Покрытие</button><button type="button" data-tab="logo">Наклейки</button></div>
         <div class="aw-body" data-tabbody></div>
       </aside>
       <p class="aw-hint" data-s1 data-note>Тяните — крутить · колесо — ближе · клик по детали — выбрать её</p>
@@ -186,14 +191,43 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
           <label class="aw-range"><span>Флоат</span><input type="range" data-wr min="0" max="1000" step="1" value="${Math.round((+a.design.wear||0)*1000)}"><output>${(+a.design.wear||0).toFixed(3)}</output></label>
           ${btn('Другие повреждения','wseed')}</section>`;
       }else{
-        h=`<section><h3>Логотип и фото</h3><p class="aw-tip">До шести картинок. Выберите картинку и тяните её прямо по кейсу.</p>
-          <label class="aw-upload"><input type="file" accept="image/*" data-file>＋ Загрузить картинку</label>
-          <div class="aw-stk">${a.design.stickers.map((s,i)=>`<button type="button" data-sticker="${i}" aria-pressed="${s===selected}"><img src="${s.image}" alt=""></button>`).join('')}</div>
-          ${selected?`<label class="aw-range"><span>Размер</span><input type="range" data-sk="scale" min="25" max="300" step="5" value="${Math.round((selected.scale||1)*100)}"><output>${Math.round((selected.scale||1)*100)}%</output></label>
-          <label class="aw-range"><span>Поворот</span><input type="range" data-sk="rot" min="-180" max="180" step="5" value="${selected.rot||0}"><output>${selected.rot||0}°</output></label>
-          ${btn('Убрать картинку','unstick')}`:''}</section>`;
+        h=stickerTab();
       }
       q('[data-tabbody]').innerHTML=h;
+      if(tab==='logo')fillThumbs();
+    }
+    function stickerTab(){
+      const st=a.design.stickers,n=st.length,sel=selected;
+      let h=`<section><h3>На кейсе · <b>${n} / ${STICKER_MAX}</b></h3>`+(n?`<div class="aw-stk">${st.map((s,i)=>`<button type="button" data-sticker="${i}" aria-pressed="${s===sel}" title="${esc(stkName(s))}"><canvas data-thumb="${i}" width="96" height="96"></canvas></button>`).join('')}</div>`
+        :'<p class="aw-tip">Пока пусто. Выберите наклейку ниже — она появится спереди. Потом тяните её прямо по кейсу.</p>');
+      if(sel){
+        h+=`<div class="aw-sel"><p class="aw-tip">${esc(stkName(sel))} · тяните по кейсу, чтобы передвинуть</p>`;
+        if(sel.text!=null)h+=`<label class="aw-text"><span>Текст</span><input data-stext maxlength="20" value="${esc(sel.text)}" placeholder="Ваш ник"></label>
+          <div class="aw-fonts">${TEXT_FONTS.map(f=>`<button type="button" data-sfont="${f.id}" aria-pressed="${(sel.font||'oswald')===f.id}" style="font-family:${f.f};font-weight:${f.w}">${f.name}</button>`).join('')}</div>
+          <div class="aw-sw aw-tcol">${TEXT_COLORS.map(c=>`<button type="button" data-scol="${c}" style="--c:${c==='rush'?'linear-gradient(135deg,#ffe082,#ff9a3c,#ff3d6e)':c}" aria-label="${c==='rush'?'Цвета RUSH CASE':c}" aria-pressed="${(sel.color||'#ffffff')===c}"></button>`).join('')}</div>`;
+        h+=`<label class="aw-range"><span>Размер</span><input type="range" data-sk="scale" min="25" max="300" step="5" value="${Math.round((sel.scale||1)*100)}"><output>${Math.round((sel.scale||1)*100)}%</output></label>
+          <label class="aw-range"><span>Поворот</span><input type="range" data-sk="rot" min="-180" max="180" step="5" value="${sel.rot||0}"><output>${sel.rot||0}°</output></label>
+          <h3>Покрытие наклейки</h3><div class="aw-wear aw-sfin">${STICKER_FINS.map(f=>`<button type="button" data-sfin="${f.id}" aria-pressed="${(sel.fin||'paper')===f.id}">${f.name}</button>`).join('')}</div>
+          <p class="aw-tip">Наклейки стираются вместе с кейсом — флоат на вкладке «Покрытие».</p>
+          ${btn('Убрать наклейку','unstick')}</div>`;
+      }
+      const tabs=[...STICKER_GROUPS,{id:'text',name:'Надпись'},{id:'photo',name:'Фото'}];
+      h+=`</section><section><h3>Добавить</h3><div class="aw-sgrp">${tabs.map(g=>`<button type="button" data-sgrp="${g.id}" aria-pressed="${g.id===stkGroup}">${g.name}</button>`).join('')}</div>`;
+      if(stkGroup==='text')h+=`<p class="aw-tip">Свой ник или надпись до 20 знаков. Шрифт и цвет — после добавления.</p><label class="aw-text"><span>Текст</span><input data-newtext maxlength="20" placeholder="Ваш ник"></label>${btn('Добавить надпись','addtext')}`;
+      else if(stkGroup==='photo')h+=`<p class="aw-tip">Своя картинка или логотип (будет квадратной).</p><label class="aw-upload"><input type="file" accept="image/*" data-file>＋ Загрузить картинку</label>`;
+      else h+=`<div class="aw-lib aw-lib-${stkGroup}">${LIB.filter(x=>x.g===stkGroup).map(x=>`<button type="button" data-lib="${x.id}" title="${esc(x.name)}"><canvas data-lthumb="${x.id}" width="96" height="96"></canvas><span>${esc(x.name)}</span></button>`).join('')}</div>`;
+      return h+'</section>';
+    }
+    function fillThumbs(){
+      m.querySelectorAll('[data-thumb]').forEach(cv=>{const s=a.design.stickers[+cv.dataset.thumb];if(s)thumb(cv,s);});
+      m.querySelectorAll('[data-lthumb]').forEach(cv=>thumb(cv,{lib:cv.dataset.lthumb}));
+    }
+    function addSticker(o){
+      const st=a.design.stickers;
+      if(st.length>=STICKER_MAX)throw Error(`На кейсе уже ${STICKER_MAX} наклеек — уберите одну`);
+      const [u,v]=SPOTS.find(([u,v])=>!st.some(s=>s.face==='front'&&Math.abs(s.u-u)<.1&&Math.abs(s.v-v)<.1))||SPOTS[0];
+      selected={face:'front',u,v,scale:1,rot:0,fin:'paper',...o};
+      st.push(selected);model?.refresh();drawTab();
     }
     function draw(){drawParts();drawTab();}
     function go(step){
@@ -256,17 +290,18 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       q('[data-pages]').innerHTML=pages>1?`<button type="button" aria-label="Предыдущая страница" data-action="prev" ${page?'':'disabled'}>‹</button><span>${page+1} / ${pages}</span><button type="button" aria-label="Следующая страница" data-action="next" ${page+1<pages?'':'disabled'}>›</button>`:'';
     }
     async function addPicture(file){
-      if(a.design.stickers.length>=6)throw Error('На кейсе уже шесть картинок');
+      if(a.design.stickers.length>=STICKER_MAX)throw Error(`На кейсе уже ${STICKER_MAX} наклеек — уберите одну`);
       const bitmap=await createImageBitmap(file);
       const c=document.createElement('canvas');c.width=c.height=256;
       const ctx=c.getContext('2d'),side=Math.min(bitmap.width,bitmap.height);
       ctx.drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,256,256);bitmap.close();
-      selected={face:'front',u:.5,v:.55,scale:1,rot:0,image:c.toDataURL('image/jpeg',.82)};
-      a.design.stickers.push(selected);model?.refresh();drawTab();
+      addSticker({image:c.toDataURL('image/jpeg',.82)});
     }
     draw();go(1);calculatePrice();
     S.mountStudio(q('canvas'),a.design,{
       selectedSticker:()=>selected,
+      canGrab:()=>tab==='logo',
+      onStickerPick:s=>{selected=s;drawTab();},
       low:gfxLow?.(),
       onPick:id=>{part=id;all=false;if(tab==='logo')tab='paint';draw();},
       onStickerMoved:()=>{},
@@ -276,6 +311,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       if(t.dataset.own!=null){const v=t.value;apply(d=>{d.c[slot]=v;});return;}
       if(t.dataset.k){const v=+t.value;t.nextElementSibling.value=t.dataset.k==='s'?v+'%':v+'°';for(const id of targets())parts[id][t.dataset.k]=t.dataset.k==='s'?v/100:v;model?.applyDesign();drawParts();return;}
       if(t.dataset.wr!=null){const v=+t.value/1000;a.design.wear=v;t.nextElementSibling.value=v.toFixed(3);const w=wearOf(v);q('[data-wname]').textContent=w.name;m.querySelectorAll('[data-wear]').forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===w.id)));model?.applyDesign();return;}
+      if(t.dataset.stext!=null&&selected){const v=t.value.replace(/[\u0000-\u001f<>]/g,'');if(v.trim()){selected.text=v;model?.resizeSticker(selected);const i=a.design.stickers.indexOf(selected),cv=q(`[data-thumb="${i}"]`);if(cv)thumb(cv,selected);}return;}
       if(t.dataset.sk&&selected){const v=+t.value;t.nextElementSibling.value=t.dataset.sk==='scale'?v+'%':v+'°';selected[t.dataset.sk]=t.dataset.sk==='scale'?v/100:v;model?.resizeSticker(selected);return;}
       if(t.matches('[data-search],[data-min],[data-max]')){page=0;render();}
     };
@@ -297,6 +333,11 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
         if(b.dataset.wear){a.design.wear=+b.dataset.wear;model?.applyDesign();return drawTab();}
         if(b.dataset.fin){const id=b.dataset.fin;return apply(d=>{d.f=id;});}
         if(b.dataset.preset){Object.assign(parts,PRESETS[b.dataset.preset]());model?.applyDesign();return draw();}
+        if(b.dataset.sgrp){stkGroup=b.dataset.sgrp;return drawTab();}
+        if(b.dataset.lib)return addSticker({lib:b.dataset.lib});
+        if(b.dataset.sfin&&selected){selected.fin=b.dataset.sfin;model?.resizeSticker(selected);return drawTab();}
+        if(b.dataset.sfont&&selected){selected.font=b.dataset.sfont;model?.resizeSticker(selected);return drawTab();}
+        if(b.dataset.scol&&selected){selected.color=b.dataset.scol;model?.resizeSticker(selected);return drawTab();}
         if(b.dataset.sticker!=null){const s=a.design.stickers[+b.dataset.sticker];selected=selected===s?null:s;return drawTab();}
         if(b.dataset.filter){filter=b.dataset.filter==='selected'&&filter==='selected'?'all':b.dataset.filter;page=0;return render();}
         if(b.dataset.item){const n=b.dataset.item;if(a.names.includes(n))a.names=a.names.filter(v=>v!==n);else if(a.names.length<100)a.names.push(n);else throw Error('Можно выбрать до 100 предметов');calculatePrice();return filter==='selected'?render():syncPicked();}
@@ -305,6 +346,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
           case 'reset':Object.assign(parts,blankParts());model?.applyDesign();return draw();
           case 'wseed':a.design.ws=Math.round(Math.random()*997)/10;return model?.applyDesign();
           case 'seed':return apply(d=>{d.r=Math.round(Math.random()*1000)/10;});
+          case 'addtext':{const v=(q('[data-newtext]')?.value||'').replace(/[\u0000-\u001f<>]/g,'').trim();if(!v)throw Error('Напишите текст надписи');return addSticker({text:v.slice(0,20),font:'unb',color:'#ffffff'});}
           case 'unstick':a.design.stickers=a.design.stickers.filter(s=>s!==selected);selected=null;model?.refresh();return drawTab();
           case 'reprice':return calculatePrice();
           case 'prev':page--;return render();
@@ -387,7 +429,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       cover.insertAdjacentHTML('afterend',stage('Осмотр корпуса на модерации'));
       const canvas=m.querySelector('.au-stage canvas');
       const approve=m.querySelector('[data-action=approve]');approve.disabled=true;
-      import('./author-model.js').then(x=>x.mountCase(canvas,a.design,()=>null)).then(model=>{
+      import('./author-model.js?v=2').then(x=>x.mountCase(canvas,a.design,()=>null)).then(model=>{
         if(model)approve.disabled=false;
       }).catch(()=>{canvas.replaceWith('Модель не загрузилась. Откройте заявку ещё раз.');});
     }
