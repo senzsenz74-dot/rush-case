@@ -355,7 +355,8 @@ begin
     from ticks t left join buckets b using(i) window w as (order by t.i)
   )
   select jsonb_agg(jsonb_build_object('at',at,'value',value,'volume',volume) order by i) into points from series;
-  return jsonb_build_object('id',a.id,'title',a.title,'price',public._author_live_price(a.names),'design',jsonb_build_object('preview',a.design->'preview'),
+  -- design целиком (09.12): карточка биржи показывает живой 3D-кейс (узор, покрытие, износ, наклейки)
+  return jsonb_build_object('id',a.id,'title',a.title,'price',public._author_live_price(a.names),'design',a.design,
     'mine',coalesce(auth.uid()=a.owner_id,false),'sold_at',a.sold_at,'sale_price',a.sale_price,'points',points,
     'names',to_jsonb(a.names),'since',a.market_since,'author',(select coalesce(p.name,'Игрок') from public.profiles p where p.id=a.owner_id));
 end $$;

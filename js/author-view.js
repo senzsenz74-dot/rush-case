@@ -1,0 +1,103 @@
+// Живой 3D-кейс для карточки биржи (09.12, владелец: «давай тут всё-таки 3D»): case.glb, одетый общим модулем вида
+// js/author-look.js (тот же вид, что в мастерской и в сцене открытия), медленно крутится, мышью/пальцем можно повернуть.
+// Один WebGL на страницу: canvas переезжает между карточками, show() меняет кейс. Рисует только когда canvas виден.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { dressCase } from './author-look.js?v=3';
+
+let glb;
+const loadCase = () => glb ||= new GLTFLoader().loadAsync('assets/cs2case/case.glb');
+
+function shadowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(0,0,0,.65)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+
+export async function mountView() {
+  const { scene: src } = await loadCase();
+  const canvas = document.createElement('canvas'); canvas.className = 'mk-3d';
+  canvas.setAttribute('aria-label', '3D-кейс: потяните, чтобы повернуть');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
+  const world = new THREE.Scene();
+  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(new RoomEnvironment(), .04); pm.dispose();
+  world.environment = env.texture; world.environmentIntensity = .5;
+  world.add(new THREE.HemisphereLight(0xc8d8ea, 0x1a2229, .6));
+  const key = new THREE.SpotLight(0xfff1e2, 90, 16, .5, .55, 1.4); key.position.set(0, 8.5, -1.5); world.add(key, key.target);
+  const front = new THREE.DirectionalLight(0xdfe9ff, 1.4); front.position.set(1.5, 3, -6); world.add(front);
+  const rim = new THREE.DirectionalLight(0x4ea4ff, 1.8); rim.position.set(-5, 3, 3); world.add(rim);
+  const rim2 = new THREE.DirectionalLight(0xff8a3a, 1.8); rim2.position.set(5, 3, 3); world.add(rim2);
+  const shTex = shadowTexture();
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.6), new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2; shadow.position.y = .002; world.add(shadow);
+  const spinner = new THREE.Group(); world.add(spinner);
+  const cam = new THREE.PerspectiveCamera(30, 1, .05, 60);
+
+  let holder = null, look = null, shown = null, height = 1.3;
+  let spin = .5, vSpin = 0, tilt = 0, drag = null, lastInput = -1e9, visible = true, alive = true, detached = 0, raf = 0, prev = performance.now();
+  const aim = () => { // кейс по центру кадра, чуть сверху; расстояние — чтобы кейс влезал и в узкую карточку
+    const t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)), d = Math.max(1.4 / (t * cam.aspect), 1.2 / t);
+    cam.position.set(0, height * .55 + Math.sin(.32 + tilt) * d, -Math.cos(.32 + tilt) * d);
+    cam.lookAt(0, height * .42, 0);
+  };
+  function show(design, id) {
+    if (shown === id) return Promise.resolve();
+    shown = id;
+    if (holder) { spinner.remove(holder); look?.dispose(); }
+    holder = src.clone(true);
+    const root = holder.getObjectByName('CASE_ROOT') || holder; if (root !== holder) root.quaternion.identity();
+    const fit = new THREE.Group(); fit.add(holder); spinner.add(fit); holder = fit;
+    world.updateMatrixWorld(true);
+    let box = new THREE.Box3().setFromObject(root, true);
+    const raw = box.getSize(new THREE.Vector3()), k = 2.3 / Math.max(raw.x, raw.y, raw.z), c0 = box.getCenter(new THREE.Vector3());
+    fit.scale.setScalar(k); fit.position.set(-c0.x * k, -box.min.y * k, -c0.z * k); world.updateMatrixWorld(true);
+    box = new THREE.Box3().setFromObject(root, true); height = box.getSize(new THREE.Vector3()).y;
+    look = dressCase(root, structuredClone(design || {}), { hide: ['LOGO_BLAST', 'KEY'] });
+    look.stickers();
+    spin = .5; vSpin = 0;
+    return new Promise(r => requestAnimationFrame(() => { frame(); r(); }));
+  }
+  function resize() {
+    const w = canvas.clientWidth || 300, h = canvas.clientHeight || 220;
+    if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) {
+      renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+    }
+  }
+  function frame() {
+    const now = performance.now(), dt = Math.min(.05, (now - prev) / 1000); prev = now;
+    if (!drag) {
+      spin += vSpin; vSpin *= .92;
+      if (now - lastInput > 1500) spin += dt * .35;          // медленно крутится сам
+      tilt *= .96;
+    }
+    spinner.rotation.y = spin; aim(); resize();
+    renderer.render(world, cam);
+  }
+  function loop() {
+    raf = 0; if (!alive) return;
+    if (!canvas.isConnected) { if ((detached += 1) > 300) return dispose(); }   // ~5 с вне страницы — освобождаем
+    else detached = 0;
+    if (visible && canvas.isConnected && !document.hidden) frame(); else prev = performance.now();
+    raf = requestAnimationFrame(loop);
+  }
+  const io = new IntersectionObserver(e => { visible = e[e.length - 1].isIntersecting; });   // последнее событие (canvas переезжает между карточками)
+  io.observe(canvas);
+  canvas.onpointerdown = e => { if (e.button) return; drag = [e.clientX, e.clientY]; vSpin = 0; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; };
+  canvas.onpointermove = e => {
+    if (!drag) return;
+    const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY];
+    spin += dx * .012; vSpin = dx * .012; tilt = THREE.MathUtils.clamp(tilt + dy * .004, -.25, .5); lastInput = performance.now();
+  };
+  canvas.onpointerup = canvas.onpointercancel = () => { drag = null; lastInput = performance.now(); canvas.style.cursor = ''; };
+  function dispose() {
+    alive = false; cancelAnimationFrame(raf); io.disconnect(); look?.dispose();
+    env.dispose(); shTex.dispose(); shadow.geometry.dispose(); shadow.material.dispose(); renderer.dispose();
+  }
+  loop();
+  return { canvas, show, dispose };
+}

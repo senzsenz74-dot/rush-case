@@ -1,7 +1,7 @@
-// Биржа авторских кейсов «как биржа акций» (переделка 09.12, новый стиль CS2):
-// сверху бегущая строка (тикер) и три блока — топ роста / топ падения / новые; слева таблица кейсов
-// (цена выкупа, % за сутки, открытия за сутки, мини-график за неделю); справа выбранный кейс — картинка,
-// цена, график «линия / свечи» со столбиками открытий, состав, «Открыть» и «Продать сайту».
+// Биржа авторских кейсов «как биржа акций» (переделка 09.12, новый стиль CS2), раскладка «Терминал» (владелец 09.12):
+// сверху бегущая строка (тикер); слева таблица на всю высоту с вкладками «Все / Рост / Падение / Новые»
+// (цена выкупа, % за сутки, открытия за сутки, мини-график за неделю); справа одна панель — живой 3D-кейс с ценой
+// и сразу под ним график «линия / свечи» со столбиками открытий (всё на первом экране), ниже состав.
 // Сервер: author_market_list / author_market_tops / author_market_chart / author_sell (supabase/author_cases.sql).
 const periods = { '7d': '7 дн', '30d': '1 мес', '90d': '3 мес', '180d': '6 мес', '1y': 'Год', all: 'Всё' };
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
@@ -36,7 +36,7 @@ function drawChart(container, points, mode, fmt) {
   const vMax = Math.max(1, ...slots.map(s => s.volume));
   const up = slots.at(-1).c >= slots[0].o;
   let active = null, width = 0, right = 0;
-  const left = 8, yMin = 14, yMax = 196, base = 262;
+  const left = 8, yMin = 12, yMax = 158, base = 212;
   const x = i => left + (right - left) * (slots.length === 1 ? .5 : mode === 'candle' ? (i + .5) / slots.length : i / (slots.length - 1));
   const y = v => yMax - (v - bottom) / (top - bottom) * (yMax - yMin);
   function highlight(i) {
@@ -54,13 +54,13 @@ function drawChart(container, points, mode, fmt) {
   }
   function paint() {
     width = Math.max(280, container.clientWidth); right = width - (width < 520 ? 58 : 76);
-    svg.setAttribute('viewBox', `0 0 ${width} 282`);
+    svg.setAttribute('viewBox', `0 0 ${width} 232`);
     const grid = Array.from({ length: 5 }, (_, i) => {
       const v = bottom + (top - bottom) * i / 4, py = y(v);
       return `<path class="mk-grid" d="M${left} ${py.toFixed(1)}H${right}"/><text x="${right + 8}" y="${(py + 4).toFixed(1)}">${num.format(Math.round(v * 100) / 100)}</text>`;
     }).join('');
     const step = (right - left) / slots.length, bw = Math.max(1.5, Math.min(14, step * .62));
-    const vols = slots.map((s, i) => s.volume ? `<rect class="${mode === 'candle' ? (s.c >= s.o ? 'is-up' : 'is-down') : ''}" x="${(x(i) - bw / 2).toFixed(1)}" width="${bw.toFixed(1)}" y="${(base - 44 * s.volume / vMax).toFixed(1)}" height="${(44 * s.volume / vMax).toFixed(1)}"/>` : '').join('');
+    const vols = slots.map((s, i) => s.volume ? `<rect class="${mode === 'candle' ? (s.c >= s.o ? 'is-up' : 'is-down') : ''}" x="${(x(i) - bw / 2).toFixed(1)}" width="${bw.toFixed(1)}" y="${(base - 36 * s.volume / vMax).toFixed(1)}" height="${(36 * s.volume / vMax).toFixed(1)}"/>` : '').join('');
     let body;
     if (mode === 'candle') {
       body = '<g class="mk-candles">' + slots.map((s, i) => {
@@ -76,7 +76,7 @@ function drawChart(container, points, mode, fmt) {
     const span = new Date(slots.at(-1).at) - new Date(slots[0].at);   // короткий период — с часами, иначе даты повторяются
     const tf = span < 86400000 ? new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' })
       : span < 4 * 86400000 ? new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit' }) : shortDate;
-    const labels = idx.map((i, j) => `<text x="${x(i).toFixed(1)}" y="279" text-anchor="${j === 0 ? 'start' : j === idx.length - 1 ? 'end' : 'middle'}">${tf.format(new Date(slots[i].at))}</text>`).join('');
+    const labels = idx.map((i, j) => `<text x="${x(i).toFixed(1)}" y="229" text-anchor="${j === 0 ? 'start' : j === idx.length - 1 ? 'end' : 'middle'}">${tf.format(new Date(slots[i].at))}</text>`).join('');
     const last = slots.at(-1).c;
     svg.innerHTML = grid + body + `<path class="mk-grid" d="M${left} ${base}H${right}"/><g class="mk-vol">${vols}</g>` + labels +
       `<g class="mk-last ${up ? 'is-up' : 'is-down'}"><path d="M${left} ${y(last).toFixed(1)}H${right}"/><rect x="${right + 2}" y="${(y(last) - 9).toFixed(1)}" width="${width - right - 2}" height="18" rx="2"/><text x="${right + 8}" y="${(y(last) + 4).toFixed(1)}">${num.format(last)}</text></g>` +
@@ -111,17 +111,20 @@ function cropAll(box, cover) {
   });
 }
 
-export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img, cover }) {
+export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img, cover, low }) {
   if (!root.isConnected) return;
+  // живой 3D-кейс в карточке (владелец 09.12); «Экономная графика» или нет WebGL — остаётся картинка
+  let viewer = null;
+  const view3d = () => low?.() ? Promise.resolve(null) : (viewer ||= import('./author-view.js?v=1').then(m => m.mountView()).catch(() => null));
   const fmt = v => prc(v);
   root.innerHTML = `<div class="mk">
     <header class="mk-head"><a class="mk-back" href="#/cases">‹ Кейсы</a><h1>Биржа кейсов</h1><span class="mk-live"><i></i>Торги идут</span>
       <nav><a href="#/my-cases">Мои кейсы</a><a class="mk-create" href="#/author-editor">Создать свой кейс</a></nav></header>
     <div class="mk-tape" aria-label="Цены авторских кейсов"><div class="mk-tape-run" data-tape></div></div>
-    <div class="mk-tops" data-tops></div>
     <div class="mk-main">
       <section class="mk-board" aria-label="Все кейсы на бирже">
-        <header><h2>Все кейсы</h2><input type="search" maxlength="60" placeholder="Найти кейс" aria-label="Найти кейс на бирже"></header>
+        <header><h2>Кейсы</h2><input type="search" maxlength="60" placeholder="Найти кейс" aria-label="Найти кейс на бирже"></header>
+        <nav class="mk-tabs" aria-label="Показать"><button type="button" data-tab="all" aria-pressed="true">Все</button><button type="button" data-tab="up" aria-pressed="false">▲ Рост</button><button type="button" data-tab="down" aria-pressed="false">▼ Падение</button><button type="button" data-tab="fresh" aria-pressed="false">Новые</button></nav>
         <div class="mk-thead" role="row"><button type="button" data-sort="title">Кейс</button><button type="button" data-sort="value">Цена выкупа</button><button type="button" data-sort="pct">24 ч</button><button type="button" data-sort="opens">Открытия</button><span>7 дней</span></div>
         <div class="mk-rows" data-rows><p class="mk-empty">Загружаем биржу…</p></div>
         <button type="button" class="mk-more" data-more hidden>Показать ещё</button>
@@ -130,7 +133,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
     </div></div>`;
   const q = s => root.querySelector(s);
   const detail = q('[data-detail]'), list = q('[data-rows]'), search = q('input[type=search]'), more = q('[data-more]');
-  let rows = [], currentId = id, period = '30d', mode = 'line', sort = null, dir = -1, version = 0, listVersion = 0, searchTimer, disconnect, selling = false;
+  let rows = [], currentId = id, period = '30d', mode = 'line', sort = null, dir = -1, tab = 'all', version = 0, listVersion = 0, searchTimer, disconnect, selling = false;
   const pageSize = 24;
   const go = cid => { // выбор без перезагрузки страницы (адрес меняется без перехода роутера)
     if (!cid || cid === currentId && detail.dataset.ready) return;
@@ -138,19 +141,24 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
     if (innerWidth < 1100) detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   function markRows() { list.querySelectorAll('[data-id]').forEach(r => r.toggleAttribute('aria-current', r.dataset.id === currentId)); }
+  const pc = r => pctOf(r.value, r.prev) ?? 0;
+  const TABS = { all: () => true, up: r => pc(r) > 0, down: r => pc(r) < 0, fresh: r => Date.now() - new Date(r.since) < 7 * 86400000 };
   function sorted() {
-    if (!sort) return rows;
+    const L = rows.filter(TABS[tab]);
+    if (!sort) return tab === 'up' ? L.sort((a, b) => pc(b) - pc(a)) : tab === 'down' ? L.sort((a, b) => pc(a) - pc(b))
+      : tab === 'fresh' ? L.sort((a, b) => new Date(b.since) - new Date(a.since)) : L;
     const val = r => sort === 'pct' ? pctOf(r.value, r.prev) ?? -1e9 : sort === 'title' ? r.title.toLowerCase() : +r[sort];
-    return [...rows].sort((a, b) => (val(a) > val(b) ? 1 : val(a) < val(b) ? -1 : 0) * dir);
+    return L.sort((a, b) => (val(a) > val(b) ? 1 : val(a) < val(b) ? -1 : 0) * dir);
   }
   function showList() {
     root.querySelectorAll('[data-sort]').forEach(b => b.setAttribute('aria-sort', b.dataset.sort === sort ? (dir > 0 ? 'ascending' : 'descending') : 'none'));
+    root.querySelectorAll('[data-tab]').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.tab === tab)); b.dataset.n = rows.filter(TABS[b.dataset.tab]).length; });
     list.innerHTML = sorted().map(c => {
       const p = pctOf(c.value, c.prev), fresh = Date.now() - new Date(c.since) < 3 * 86400000;
       return `<a class="mk-row" href="#/case-market/${esc(c.id)}" data-id="${esc(c.id)}" ${c.id === currentId ? 'aria-current="true"' : ''}>
         <img src="${preview(c)}" data-crop alt=""><span class="mk-name"><b>${esc(c.title)}</b><small>${esc(c.author || 'Игрок')}${fresh ? ' · <em>новый</em>' : ''}${c.sold_at ? ' · выкуплен' : ''}</small></span>
         <span class="mk-val">${fmt(c.value)}</span><span class="mk-pct ${trend(p)}">${pctTxt(p)}</span><span class="mk-op">${c.opens || 0}</span>${sparkSvg(c.spark)}</a>`;
-    }).join('') || '<p class="mk-empty">Кейсов не найдено</p>';
+    }).join('') || '<p class="mk-empty">' + (tab === 'up' ? 'Сегодня никто не вырос' : tab === 'down' ? 'Сегодня никто не упал' : tab === 'fresh' ? 'За неделю новых кейсов нет' : 'Кейсов не найдено') + '</p>';
     cropAll(list, cover);
   }
   async function fetchPage(append = false) {
@@ -169,14 +177,12 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
     const run = q('[data-tape]');
     if (tape) { const reps = Math.max(2, Math.ceil(12 / Math.max(1, t.ticker.length)) * 2); run.innerHTML = tape.repeat(reps); run.style.setProperty('--dur', Math.max(25, t.ticker.length * reps * 3.2) + 's'); }
     else q('.mk-tape').hidden = true;
-    const block = (k, title, list, empty) => `<section class="mk-top mk-top-${k}"><h3>${title}</h3>${list.length ? list.map((c, i) => `<button type="button" data-id="${esc(c.id)}"><i>${i + 1}</i><img src="${preview({ design: { preview: c.preview } })}" data-crop alt=""><b>${esc(c.title)}</b><span>${fmt(c.value)}</span><em class="${trend(c.pct)}">${pctTxt(c.pct)}</em></button>`).join('') : `<p>${empty}</p>`}</section>`;
-    q('[data-tops]').innerHTML = block('up', 'Топ роста · 24 ч', t.up || [], 'Сегодня никто не вырос') + block('down', 'Топ падения · 24 ч', t.down || [], 'Сегодня никто не упал') + block('new', 'Новые на бирже', t.fresh || [], 'Новых кейсов пока нет');
-    cropAll(q('[data-tops]'), cover);
   }
   root.onclick = e => {
     const r = e.target.closest('.mk-row');
     if (r && !e.ctrlKey && !e.metaKey) { e.preventDefault(); return go(r.dataset.id); }
-    const t = e.target.closest('.mk-tape [data-id], .mk-tops [data-id]'); if (t) return go(t.dataset.id);
+    const t = e.target.closest('.mk-tape [data-id]'); if (t) return go(t.dataset.id);
+    const tb = e.target.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; return showList(); }
     const s = e.target.closest('[data-sort]');
     if (s) { if (sort === s.dataset.sort) dir = -dir; else { sort = s.dataset.sort; dir = sort === 'title' ? 1 : -1; } showList(); }
   };
@@ -196,7 +202,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
     };
   } catch (err) {
     detail.innerHTML = '<p>' + esc(err.message) + '</p><button class="au-btn" type="button">Повторить</button>';
-    detail.querySelector('button').onclick = () => mountMarket(root, id, { rpc, esc, preview, prc, skin, img, cover }); return;
+    detail.querySelector('button').onclick = () => mountMarket(root, id, { rpc, esc, preview, prc, skin, img, cover, low }); return;
   }
   async function load(confirm = false, notice = '') {
     const request = ++version;
@@ -215,13 +221,13 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
       const items = names.map(n => skin?.(n) || { name: n }).sort((a, b) => (b.p || 0) - (a.p || 0));
       const canSell = data.mine && !data.sold_at && value > 0;
       detail.dataset.ready = '1';
-      detail.innerHTML = `<div class="mk-hero">
+      detail.innerHTML = `<div class="mk-term"><div class="mk-hero">
           <div class="mk-cover"><img src="${preview(data)}" data-crop alt="Кейс ${esc(data.title)}"></div>
           <div class="mk-sum"><small class="mk-tag">Авторский кейс · ${esc(data.author || 'Игрок')}</small><h2>${esc(data.title)}</h2>
             <div class="mk-quote"><strong>${fmt(value)}</strong><span class="mk-pct ${trend(p24)}">${pctTxt(p24)} <small>за 24 ч</small></span></div>
             <small class="mk-note">Цена выкупа сайтом</small>
             <dl class="mk-stats"><div><dt>Цена открытия</dt><dd>${data.price == null ? '—' : fmt(data.price)}</dd></div><div><dt>Открытий за период</dt><dd>${volume.toLocaleString('ru-RU')}</dd></div>
-              <div><dt>Мин · макс за период</dt><dd>${fmt(Math.min(...vals))} · ${fmt(Math.max(...vals))}</dd></div><div><dt>На бирже с</dt><dd>${data.since ? longDate.format(new Date(data.since)) : '—'}</dd></div></dl>
+              <div><dt>Мин · макс</dt><dd class="mk-mm"><span>${fmt(Math.min(...vals))}</span><span>${fmt(Math.max(...vals))}</span></dd></div><div><dt>На бирже с</dt><dd>${data.since ? longDate.format(new Date(data.since)) : '—'}</dd></div></dl>
             <div class="mk-act">${data.sold_at ? '' : `<a class="pf2-dep mk-open" href="#/case/a-${esc(data.id)}">Открыть${data.price == null ? '' : ' · ' + fmt(data.price)}</a>`}
               ${data.sold_at ? '<span class="mk-sold">Выкуплен сайтом' + (data.mine ? ' за ' + fmt(data.sale_price) : '') + '</span>' : canSell && !confirm ? '<button type="button" class="mk-sell" data-sell>Продать сайту</button>' : ''}</div>
           </div></div>
@@ -230,10 +236,16 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
         <section class="mk-chartbox"><header><div class="mk-seg" role="group" aria-label="Вид графика"><button type="button" data-mode="line" aria-pressed="${mode === 'line'}">Линия</button><button type="button" data-mode="candle" aria-pressed="${mode === 'candle'}">Свечи</button></div>
           <div class="mk-seg" role="group" aria-label="Период">${Object.entries(periods).map(([k, v]) => `<button type="button" data-period="${k}" aria-pressed="${period === k}">${v}</button>`).join('')}</div></header>
           <div class="mk-chart"><svg role="img" tabindex="0" aria-label="Цена выкупа и открытия кейса. Стрелками можно выбрать точку."></svg><output hidden></output></div>
-          <footer><span class="mk-lg-price">Цена выкупа</span><span class="mk-lg-vol">Открытия другими игроками</span><b>${shortDate.format(at(pts[0]))} — ${shortDate.format(at(end))}</b></footer></section>
+          <footer><span class="mk-lg-price">Цена выкупа</span><span class="mk-lg-vol">Открытия другими игроками</span><b>${shortDate.format(at(pts[0]))} — ${shortDate.format(at(end))}</b></footer></section></div>
         <section class="mk-content"><h3>Состав кейса · ${items.length}</h3><div class="mk-items">${items.map(s => `<div class="mk-item r-${esc(s.r || 'common')}" title="${esc(s.name)}"><img loading="lazy" src="${s.r ? esc(img(s)) : 'assets/case-build-s.webp'}" alt=""><span>${esc(s.name.replace(/\s*\([^()]*\)$/, ''))}</span>${s.p ? `<b>${fmt(s.p)}</b>` : ''}</div>`).join('')}</div></section>
         <details class="mk-info"><summary>Как меняется цена выкупа</summary><p>При публикации стартовая оценка — 500 ₽. За 30 дней она плавно снижается до нуля. К ней прибавляется 5% оборота кейса за последние 30 дней, умноженные на его долю среди оплаченных открытий авторских кейсов. Собственные открытия авторов в расчёт не входят.</p></details>`;
       cropAll(detail, cover);
+      const cov = detail.querySelector('.mk-cover');
+      view3d().then(v => {
+        if (!v || request !== version || !cov.isConnected) return;
+        cov.prepend(v.canvas);
+        v.show(data.design, data.id).then(() => { if (cov.isConnected) cov.classList.add('is-3d'); });
+      });
       disconnect = drawChart(detail.querySelector('.mk-chart'), pts, mode, fmt);
       detail.onclick = async e => {
         const b = e.target.closest('button'); if (!b || selling) return;
