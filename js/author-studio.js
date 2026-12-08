@@ -151,7 +151,6 @@ export async function mountStudio(canvas, design, hooks = {}) {
   function drop(from = 4.6) {
     Object.assign(fall, { y: from, v: 0, bounces: 0, tilt: (Math.random() - .5) * .5, done: false });
     caseGroup.position.y = BASE_Y + fall.y;
-    hooks.onDrop?.();   // звук падения кейса (как в сцене Миража, 09.12)
   }
   function takeoff(on) {
     if (on === fly.on) return;
@@ -281,7 +280,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
         if (fall.y <= 0) {
           fall.y = 0;
           const impact = -fall.v;
-          if (fall.bounces === 0) { burst(puff, 1); shake = .3; arena?.flash(); }
+          if (fall.bounces === 0) { burst(puff, 1); shake = .3; arena?.flash(); hooks.onImpact?.(); }   // звук удара — ровно в момент касания (09.12)
           else if (impact > 1.2) burst(puff, .35);
           fall.v = impact * .3; fall.bounces++;
           if (fall.bounces > 3 || fall.v < .25) { fall.done = true; fall.v = 0; decalBox.visible = true; refreshStickers(); hooks.onLanded?.(); }
