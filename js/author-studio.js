@@ -139,37 +139,58 @@ vec3 casePattern(){
   return uA;
 }
 vec3 rainbow(float t){ return .55 + .45 * cos(6.2832 * (t + vec3(0., .33, .67))); }
-// ---- Износ как в CS2: x — потёртость до металла, y — грязь, z — пулевое отверстие, w — блестящая кромка/трещины
+// ---- Износ как в CS2 (реализм, 09.12): сколы краски до металла с рельефом, царапины-штрихи, грязь подтёками,
+// ржавчина на голом металле, пулевые отверстия-кратеры. Рельеф — через производные высоты gH (как bump map).
 uniform float uWear; uniform float uWearSeed;
-vec4 gW;
+vec4 gW;                 // x голый металл (скол/царапина), y грязь, z дыра, w вывернутая блестящая кромка
+float gRust, gRim, gH;   // ржавчина; тень краски у края скола; высота рельефа
 float edgeK(vec3 p){ vec3 d = min(p, 1. - p); float a = min(d.x, min(d.y, d.z)), c = max(d.x, max(d.y, d.z)), b = d.x + d.y + d.z - a - c; return 1. - smoothstep(0., .09, b); }
-vec4 wearMasks(){
-  if (uWear <= .001) return vec4(0.);
+float segD(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0., 1.); return length(pa - ba * h); }
+void wearMasks(){
+  gW = vec4(0.); gRust = 0.; gRim = 0.; gH = 0.;
+  if (uWear <= .001) return;
   float w = uWear; vec3 q = vIso + uWearSeed * .37; vec3 p = clamp(vCase, 0., 1.);
-  // потёртости: сначала рёбра и углы, с ростом износа — пятнами по всему корпусу
-  float n = fbm(q * 9.) * .75 + vn(q * 40.) * .25;
-  float worn = smoothstep(0., .05, n + edgeK(p) * .55 * smoothstep(0., .3, w) - (1.08 - w * .62));
-  // царапины: тонкие отрезки под разными углами
-  vec2 uv = faceUV() * 3.;
-  float ang = vn(vec3(floor(uv * 2.), uWearSeed)) * 6.28;
-  vec2 r = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * uv;
-  float line = 1. - smoothstep(.006, .02, abs(fract(r.y * 7. + vn(vec3(r * 2., 1.)) * .6) - .5));
-  float seg = step(1. - w * .85, vn(vec3(r.x * 1.5, floor(r.y * 7.), uWearSeed)));
-  worn = max(worn, line * seg * step(.04, w) * .95);
-  // пулевые отверстия — с «поношенного» и сильнее
+  float px = max(fwidth(vIso.x) + fwidth(vIso.y) + fwidth(vIso.z), 1e-4);
+  // сколы: рваные края (шум с искажением), сначала по рёбрам и углам
+  float warp = fbm(q * 5. + 3.);
+  float n = fbm(q * 11. + warp * .9) * .8 + vn(q * 55.) * .2;
+  float chipV = n + edgeK(p) * .6 * smoothstep(0., .3, w) - (1.1 - w * .66);
+  float chip = smoothstep(-px * 3., px * 3., chipV);
+  gRim = smoothstep(-.035, 0., chipV) * (1. - chip);
+  // царапины: отдельные штрихи разной длины, направления и толщины
+  vec2 uv = faceUV() * 2.2, cid = floor(uv); float scr = 0.;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 c = cid + vec2(float(i), float(j));
+    for (int k = 0; k < 4; k++) {
+      if (h31(vec3(c, float(k) + uWearSeed * 3.1)) > w * 1.3) continue;
+      vec2 o = c + vec2(h31(vec3(c, float(k) + 11.)), h31(vec3(c, float(k) + 23.)));
+      float ang = h31(vec3(c, float(k) + 37.)) * 3.1416;
+      vec2 dir = vec2(cos(ang), sin(ang)) * (.03 + .16 * pow(h31(vec3(c, float(k) + 51.)), 2.));
+      float th = .0006 + .0016 * h31(vec3(c, float(k) + 67.));
+      scr = max(scr, (1. - smoothstep(th, th + px * 2.2, segD(uv, o - dir, o + dir))) * (.35 + .4 * h31(vec3(c, float(k) + 79.))));
+    }
+  }
+  float micro = smoothstep(.94, 1., vn(vec3(uv.x * 160., uv.y * 9., 3.))) * smoothstep(.1, .6, w) * .45;
+  // пулевые отверстия: кратер, вывернутая кромка, трещины, сбитая вокруг краска
   vec2 hu = faceUV() * 3.2 + uWearSeed * 1.7, cell = floor(hu), f = fract(hu);
-  float hole = 0., rim = 0.;
+  float hole = 0., lip = 0., crater = 0.;
   if (h31(vec3(cell, uWearSeed + 3.)) < (w - .38) * .55) {
     vec2 c = .25 + .5 * vec2(h31(vec3(cell, 7.)), h31(vec3(cell, 9.)));
-    float d = length(f - c), rr = .05 + .025 * h31(vec3(cell, 11.));
-    hole = 1. - smoothstep(rr * .78, rr, d);
-    rim = (1. - smoothstep(rr, rr * 1.8, d)) * (1. - hole);
-    float a = atan(f.y - c.y, f.x - c.x);
-    rim = max(rim, (1. - smoothstep(rr * 1.6, rr * 3.4, d)) * step(.8, vn(vec3(a * 3., cell))) * (1. - hole));
+    vec2 dv = (f - c) / 3.2;
+    float d = length(dv) * 2.3, rr = .022 + .012 * h31(vec3(cell, 11.));
+    hole = 1. - smoothstep(rr * .88, rr, d);
+    lip = exp(-pow((d - rr * 1.15) / (rr * .32), 2.)) * (1. - hole);
+    float crack = step(.78, vn(vec3(atan(dv.y, dv.x) * 4., cell))) * (1. - smoothstep(rr, rr * 3.6, d)) * (1. - hole);
+    crater = smoothstep(rr * 2.8, rr, d);
+    chip = max(chip, (1. - smoothstep(rr * 1.2, rr * 2.5, d)) * (1. - hole));
+    lip = max(lip, crack * .8);
   }
-  // грязь: тёмные разводы, гуще книзу
-  float dirt = smoothstep(.38, .78, fbm(q * 3.2 + 7.) + (1. - p.y) * .35) * smoothstep(0., .6, w) * .9;
-  return vec4(worn, dirt, hole, rim);
+  // грязь: подтёки сверху вниз, гуще у дна и в углах
+  float streak = fbm(vec3(q.x * 16., q.y * 1.6, q.z * 16.) + 7.);
+  float dirt = smoothstep(.45, .82, streak * .7 + fbm(q * 4. + 9.) * .5 + (1. - p.y) * .3 + edgeK(p) * .15) * smoothstep(0., .55, w) * (1. - chip * .5);
+  gRust = chip * smoothstep(.45, .95, w) * smoothstep(.42, .75, fbm(q * 18. + 5.));
+  gW = vec4(max(chip, max(scr, micro)), dirt * .85, hole, lip);
+  gH = -chip * .004 - scr * .0012 - crater * .012 + lip * .004 - hole * .03;
 }
 `;
 
@@ -197,16 +218,25 @@ function patternMaterial(base, part, shared) {
       .replace('#include <common>', '#include <common>\n' + GLSL_COMMON)
       .replace('#include <color_fragment>', `#include <color_fragment>
         diffuseColor.rgb = casePattern();
-        gW = wearMasks();
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .63, .65), gW.x);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.4, .34, .28), gW.y);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.78, .77, .75), gW.w * .85);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.008), gW.z);`)
+        wearMasks();
+        vec3 steel = vec3(.56, .57, .6) * (.85 + .3 * vn(vIso * 300.));
+        diffuseColor.rgb *= 1. - gRim * .35;
+        diffuseColor.rgb = mix(diffuseColor.rgb, steel, gW.x);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.33, .15, .06) * (.7 + .5 * vn(vIso * 90.)), gRust);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8, .79, .77), gW.w * .7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.33, .29, .24), gW.y);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.004), gW.z);`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-        metalnessFactor = mix(metalnessFactor, 1., max(gW.x, gW.w)); roughnessFactor = mix(roughnessFactor, .3, max(gW.x, gW.w));
-        roughnessFactor = mix(roughnessFactor, 1., gW.y * .75);
+        metalnessFactor = mix(metalnessFactor, 1., max(gW.x, gW.w) * (1. - gRust)); roughnessFactor = mix(roughnessFactor, .26 + .2 * vn(vIso * 120.), max(gW.x, gW.w));
+        roughnessFactor = mix(roughnessFactor, .95, max(gRust, gW.y * .8)); metalnessFactor *= 1. - gW.y * .6;
         metalnessFactor = mix(metalnessFactor, 0., gW.z); roughnessFactor = mix(roughnessFactor, 1., gW.z);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (uWear > .001) {   // рельеф износа: сколы, бороздки, кратеры
+          vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+          float hx = dFdx(gH), hy = dFdy(gH);
+          vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
+          normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2));
+        }
         if (uHolo > 0.) { float fr = 1. - abs(dot(normal, normalize(vViewPosition)));
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * rainbow(fr * 1.6 + vCase.y * .8 + vCase.x * .5) * 1.5, uHolo * .6); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
