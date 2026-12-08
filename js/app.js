@@ -4652,10 +4652,29 @@ function ixPlan() {
   return { fresh, auth, spec };
 }
 let authorTools;
+/* Мастерская «Свой кейс» (09.12, владелец): фоновая музыка (assets/author/music.mp3 — файл владельца, WAV → MP3 128k, 1:35, по кругу)
+   на громкости 1 из 100 (владелец 09.12: сначала 3, потом «давай 1»); плавно входит, затихает при уходе со страницы или выключенном звуке сайта. Браузер даёт звук только после нажатия. */
+const AU_MUSIC = { el: null, t: 0 };
+function auMusic() {
+  Snd.preloadSet({ e: C2S.fall });   // звук падения кейса (как на Мираже) — подгрузить заранее, иначе первый раз молчит
+  if (!AU_MUSIC.el) { const a = AU_MUSIC.el = new Audio('assets/author/music.mp3?v=1'); a.loop = true; a.volume = 0; a.preload = 'auto'; }
+  const a = AU_MUSIC.el, here = () => location.hash.startsWith('#/author-editor');
+  const want = () => st.sound && here() && !document.hidden;
+  const tryPlay = () => { if (want() && a.paused) a.play().catch(() => addEventListener('pointerdown', tryPlay, { once: true })); };
+  tryPlay();
+  clearInterval(AU_MUSIC.t);
+  AU_MUSIC.t = setInterval(() => {
+    const tgt = want() ? .01 : 0, d = tgt - a.volume;
+    a.volume = Math.max(0, Math.min(1, a.volume + Math.sign(d) * Math.min(.002, Math.abs(d))));
+    if (tgt && a.paused) tryPlay();
+    if (!tgt && a.volume === 0 && !a.paused) a.pause();
+    if (!here() && a.paused) clearInterval(AU_MUSIC.t);
+  }, 100);
+}
 function authorUI() {
-  return authorTools ||= import('./author-cases.js?v=ws21').then(({authorCases}) => authorCases({
+  return authorTools ||= import('./author-cases.js?v=ws23').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
-    toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low, deposit: () => openDeposit()
+    toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low, deposit: () => openDeposit(), sfx: { fall: () => c2FallSnd(), music: auMusic }
   }));
 }
 function pageCases() {

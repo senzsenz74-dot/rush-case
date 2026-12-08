@@ -151,6 +151,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
   function drop(from = 4.6) {
     Object.assign(fall, { y: from, v: 0, bounces: 0, tilt: (Math.random() - .5) * .5, done: false });
     caseGroup.position.y = BASE_Y + fall.y;
+    hooks.onDrop?.();   // звук падения кейса (как в сцене Миража, 09.12)
   }
   function takeoff(on) {
     if (on === fly.on) return;
