@@ -525,3 +525,12 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 @keyframes mkNow{0%{opacity:1;transform:scale(1)}70%{opacity:.35;transform:scale(1.9)}100%{opacity:1;transform:scale(1)}}
 .mk-tick{animation:mkTick 1.2s ease-out}@keyframes mkTick{0%{color:var(--sky);text-shadow:0 0 18px var(--sky)}100%{color:inherit;text-shadow:none}}
 .mk-dep{height:44px;justify-content:center;font-size:18px}   /* «Пополнить баланс» в блоке прогноза (09.12) */
+/* шапка биржи заметная (владелец 09.12): сплошная панель как вся страница, чёткие кнопки */
+.mk .mk-head{margin-top:12px;padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-radius:3px}
+.mk .mk-head h1{font-size:clamp(26px,2.4vw,34px)}
+.mk .mk-back{padding:8px 12px;border:1px solid var(--line);border-radius:2px;color:#c6d6df}
+.mk .mk-head nav .mk-mine{display:inline-flex;align-items:center;height:40px;padding:0 16px;border:1px solid rgb(132 217 253 / 45%);border-radius:2px;color:var(--sky)}
+.mk .mk-head nav .mk-mine:hover{background:rgb(132 217 253 / 10%)}
+.mk .mk-head nav .mk-create{height:40px;padding:0 16px;font-size:17px;color:#8af5b0;border:0;background:linear-gradient(180deg,rgba(46,178,98,.42),rgba(20,116,60,.42))}
+.mk .mk-head nav .mk-create:hover{filter:brightness(1.15)}
+@media (max-width:720px){.mk .mk-head nav{width:100%}.mk .mk-head nav a{flex:1;justify-content:center}}

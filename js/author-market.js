@@ -132,7 +132,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
   const fmt = v => prc(v);
   root.innerHTML = `<div class="mk">
     <header class="mk-head"><a class="mk-back" href="#/cases">‹ Кейсы</a><h1>Биржа кейсов</h1><span class="mk-live"><i></i>Торги идут</span>
-      <nav><a href="#/my-cases">Мои кейсы</a><a class="mk-create" href="#/author-editor">Создать свой кейс</a></nav></header>
+      <nav><a class="mk-mine" href="#/my-cases">Мои кейсы</a><a class="pf2-dep mk-create" href="#/author-editor">＋ Создать свой кейс</a></nav></header>
     <div class="mk-tape" aria-label="Стоимость авторских кейсов"><div class="mk-tape-run" data-tape></div></div>
     <section class="mk-stage" data-detail aria-live="polite"><p class="mk-empty">Загружаем биржу…</p></section>
     <section class="mk-shelf" aria-label="Все кейсы на бирже">
