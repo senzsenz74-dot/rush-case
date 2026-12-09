@@ -3271,14 +3271,16 @@ function skRules(days, own) {
 const NICKS = ['бабушкин_awp', '0_киллов', 'где_тиммейты', 'rush_b', 'economy', 'eco_master', 'бот_серверный', 'не_попал', 'defuse_pls', 'flashbang_me', '300iq', 'uninstall', 'lagging', 'mom_called', 'buy_kevlar', 'overdose', 'saint', 'monarch', 'reaper', 'outlaw', 'vendetta', 'phantom', 'renegade', 'havoc', 'untouchable', 'Пули от Бабули', 'Дед с Негевом', 'тапок_на_дасте', 'silver_навсегда', 'кемпер_с_балкона', 'один_против_пяти', 'Мама, я на мейджоре', 'nade_в_ногу', 'ping_999', 'forgot_bomb', 'бомба_у_меня', 'ушёл_за_чаем', 'AFK_на_спавне', 'пистолетка_проиграна', 'full_eco', 'force_buy', 'save_awp', 'я_прикрою', 'no_utility', 'молотов_в_себя', 'teamkill_случайно', 'кнопка_F', 'кто_взял_бомбу', 'Шашлык на Mirage', 'Кот на Инферно', 'Тётя с AWP', 'Папин Deagle', 'Голубь мира', 'Валера Флешка', 'Гена Дымовуха', 'Толик Тейзер', 'Борщ и Калаш', 'Пельмень_про', 'Сырок_глазированный', 'Батон в банане', 'Кефир Инфернович', 'Ваня Слепой', 'one_tap_wonder', 'spray_and_pray', 'wallbang_lord', 'jiggle_peek', 'ctrl_walk', 'shift_master', 'ninja_defuse', 'clutch_or_kick', 'entry_frag', 'last_alive', 'lurk_king', 'bait_master', 'smoke_criminal', 'boost_me', 'ladder_god', 'bhop_cat', 'knife_only', 'zeus_moment', 'deagle_dad', 'scout_kid', 'negev_enjoyer', 'p90_rusher', 'awp_or_nothing', 'deranker', 'smurf_alert', 'vac_free', 'no_scope_pls', 't_side_only', 'ct_gang', 'b_site_tourist', 'shadow', 'blizzard', 'nomad', 'specter', 'warden', 'ronin', 'eclipse', 'onyx', 'raven', 'viper_x', 'jackal', 'cobalt', 'inferno', 'glacier', 'tempest', 'nightfall', 'wraith', 'sentinel', 'maverick', 'bandit', 'Мистер Хэдшот', 'Капитан Раш', 'Лорд Эко', 'Барон Смоук', 'Граф Флешка', 'Доктор Дефуз', 'Профессор Кемп', 'Сержант Кевлар', 'Генерал Ножик', 'Шериф Спавна', 'везёт_новичкам', 'x100_или_домой', 'краш_на_1.01', 'ещё_разок', 'последний_кейс', 'мне_бы_нож', 'зелёная_полоса', 'drop_from_heaven', 'lucky_case', 'jackpot_hunter', 'skin_collector', 'knife_dreamer', 'gloves_please', 'fade_or_die', 'dragon_lore_мечта', 'contract_king', 'upgrade_x10', 'кейс_за_кейсом', 'ставлю_всё', 'вывел_на_x2', 'тихий_ассасин', 'громкий_тиммейт', 'микро_не_работает', 'крик_на_раунд', 'сосед_за_стеной', 'школа_завтра', 'после_пар', 'ночная_смена', 'утро_с_кейсами', 'кофе_и_краш']; // ники ботов в лайв-ленте — те же, что в supabase/bot_nicks.sql (краш); без настоящих игроков (владелец 30.11)
 const liveBuf = [];
 let liveFilter = 'all';
-const LD_DOC = sv('<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>');
+// метки игр в ленте (вариант B, владелец 09.12): значок + множитель на цветной плашке
+const LD_UP = sv('<path d="M6 12l6-6 6 6M6 19l6-6 6 6"/>'), LD_DOC = sv('<path d="M6 3h8l4 4v14H6z"/><path d="M9 9h6M9 12.5h4"/><circle cx="14.5" cy="17" r="2"/>'), LD_C4 = sv('<rect x="3" y="9" width="18" height="10" rx="1"/><path d="M6.5 12.5h6v3h-6zM16 12.5h2M16 15.5h2M9 9V6h6"/>');
 // запись ленты: t — 'case' (по умолчанию), 'upg' — апгрейд, 'con' — контракт; x — во сколько раз дороже ставки
 const liveHtml = d => {
   const s = SK[d.n], c = d.t ? null : caseById(d.c);
   const fFull = s.q ? s.f.replace(/\(\w+\)$/, `(${WEAR[s.q][1]})`) : s.f; // на компьютере износ словами, как в CS2
   const href = d.uid ? `#/u/${d.uid}` : d.t === 'crash' ? '#/crash' : d.t === 'tower' ? '#/tower' : d.t === 'upg' ? '#/upgrade' : d.t === 'con' ? '#/contracts' : `#/case/${d.c}`;
   const src = d.t === 'crash' ? `Краш x${(+d.x).toFixed(2)}` : d.t === 'tower' ? `Башня ×${(+d.x).toFixed(2)}` : d.t === 'upg' ? `Апгрейд ×${d.x.toFixed(d.x < 10 ? 1 : 0)}` : d.t === 'con' ? `Контракт ×${d.x.toFixed(1)}` : c ? 'Кейс «' + c.name + '»' : d.c;
-  const tag = d.t === 'crash' ? `<span class="ld-t crash">${ic.bomb}</span>` : d.t === 'tower' ? `<span class="ld-t tower">${ic.tower}</span>` : d.t === 'upg' ? `<span class="ld-t upg">${ic.up}</span>` : d.t === 'con' ? `<span class="ld-t con">${LD_DOC}</span>` : '';
+  const tx = d.t === 'crash' ? (+d.x).toFixed(2) : d.t === 'upg' ? (+d.x).toFixed(d.x < 10 ? 1 : 0) : d.t === 'con' ? (+d.x).toFixed(1) : '';
+  const tag = d.t === 'crash' ? `<span class="ld-t crash">${LD_C4}<b>×${tx}</b></span>` : d.t === 'tower' ? `<span class="ld-t tower">${ic.tower}</span>` : d.t === 'upg' ? `<span class="ld-t upg">${LD_UP}<b>×${tx}</b></span>` : d.t === 'con' ? `<span class="ld-t con">${LD_DOC}<b>×${tx}</b></span>` : '';
   return `<a class="ld r-${s.r}${d.mine ? ' mine' : ''}${c && c.liveGold ? ' ld-gold' : ''}${d.t ? ' ld-' + d.t : ''}${skLvl(d.sk) ? ' ld-strk' : ''}" href="${esc(href)}" title="${esc(s.name)}"${d.uid && !d.mine ? ` data-uid="${esc(d.uid)}"` : ''}>${tag}<img src="${imgUrl(s, 'xs')}" alt="" loading="lazy" decoding="async"><span class="ld-f"><span class="ld-fs">${esc(s.f)}</span><span class="ld-fl">${esc(fFull)}</span></span><span class="ld-w">${esc(s.w)}</span><span class="ld-u">${ava({ name: d.u || '?', ava: d.mine && st.user ? st.user.ava : null }, 'xs')}<small>${esc(src)}</small><b>${esc(d.u)}</b></span>${skLvl(d.sk) ? skBadge(d.sk, { own: d.mine }) : ''}</a>`;
 };
 const liveOk = d => liveFilter === 'all' || SK[d.n].p >= 1000;
@@ -3296,12 +3298,20 @@ function pushLive(d) {
 }
 /* Лента одинаковая у всех: «фоновые» дропы не случайны, а вычисляются из номера секунды (общий генератор с зерном) —
    каждый браузер получает ту же последовательность; часы сверяются с сервером. Дропы реальных игроков — из базы (live_drops) в реальном времени. */
-const LIVE_P = .42; // доля секунд, в которые падает дроп (в среднем раз в ~2,4 с)
+const LIVE_P = .83; // доля секунд, в которые падает дроп (в среднем раз в ~1,2 с; владелец 09.12)
 let liveOff = 0;    // поправка часов браузера к серверу
 const liveNow = () => Date.now() + liveOff;
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const LIVE_SKINS = UPG_CAT.filter(s => s.c === 'skin' || s.c === 'knife' || s.c === 'gloves'), LIVE_CON = UPG_CAT.filter(z => z.c === 'skin' && z.p > 20 && z.p < 20000);
-function fakeDropAt(sec) {
+/* стрик ботов (владелец 09.12): примерно у каждого пятого — у ника свой круг дней (растёт по дню МСК, потом сброс),
+   значок виден с 10 дней; одинаково во всех браузерах */
+function botStreak(u, ts) {
+  let h = 0; for (const ch of u) h = Math.imul(h ^ ch.charCodeAt(0), 2654435761);
+  const R = mulberry(h ^ 0x2f6b), on = R() < .32, len = 14 + Math.floor(62 * R() ** 1.8), sh = Math.floor(R() * 400);
+  return on ? (Math.floor((ts / 1000 + 10800) / 86400) + sh) % len : 0;
+}
+function fakeDropAt(sec) { const d = fakeDropRaw(sec); if (d) d.sk = botStreak(d.u, d.ts); return d; }
+function fakeDropRaw(sec) {
   const R = mulberry(Math.imul(sec, 2654435761) ^ 0x5bd1e995);
   if (R() > LIVE_P) return null;
   const pk = arr => arr[Math.floor(R() * arr.length)], u = pk(NICKS), k = R(), ts = sec * 1000;
@@ -3309,6 +3319,8 @@ function fakeDropAt(sec) {
   if (k < .18) { const x = 1.5 + 8.5 * R() ** 2.2, sk = LIVE_SKINS[Math.floor(LIVE_SKINS.length * R() ** 1.6)]; return { n: sk.name, t: 'upg', x, u, ts }; }
   // контракт: результат от ×0,25 до ×4 к сумме дела (чаще около ×1)
   if (k < .26) { const sk = pk(LIVE_CON); return { n: sk.name, t: 'con', x: .25 + 3.75 * R() ** 2.5, u, ts }; }
+  // краш: забрал на ×1,2–20 (чаще небольшие иксы)
+  if (k < .40) { const x = 1.2 + 18.8 * R() ** 3.2, sk = LIVE_SKINS[Math.floor(LIVE_SKINS.length * R() ** 1.6)]; return { n: sk.name, t: 'crash', x, u, ts }; }
   // кейс: только встроенные кейсы и их базовые шансы (без настроек админки) — чтобы у всех совпадало
   const base = CASES.filter(c => !c.custom && !c.adm).slice().sort((x, y) => x.id < y.id ? -1 : 1), ws = base.map(x => 1 / Math.sqrt(x.price)), tw = ws.reduce((x, y) => x + y, 0);
   let r = R() * tw, c = base[0];
