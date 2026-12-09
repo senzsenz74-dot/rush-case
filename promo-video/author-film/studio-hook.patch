@@ -1,0 +1,26 @@
+diff --git a/js/author-studio.js b/js/author-studio.js
+index 50d7c98..b37c481 100644
+--- a/js/author-studio.js
++++ b/js/author-studio.js
+@@ -300,11 +300,12 @@ export async function mountStudio(canvas, design, hooks = {}) {
+     // вращение кейса с инерцией; в покое — медленно сам
+     if (!drag) { spin += vSpin; vSpin *= fly.on ? .95 : .92; if (!fly.on && now - lastInput > 6000) spin += dt * .15; }
+     caseGroup.rotation.y = spin;
++    if (window.__awFilm?.spin) caseGroup.rotation.y = spin = window.__awFilm.spin();   // FILM-TEMP
+     selPulse = Math.max(0, selPulse - dt * 1.4);
+     look.highlight(selPart, selPulse * selPulse);
+     arena?.update(t, dt);
+     if (t - envAt > ENV_EVERY[tier]) captureEnv(t);
+-    watchFps(now);
++    if (!window.__awFilm) watchFps(now);   // FILM-TEMP
+     // камера
+     for (const k2 of ['elev', 'dist', 'shiftX', 'lift']) view[k2] += (want[k2] - view[k2]) * (1 - Math.exp(-dt * 4));
+     shake = Math.max(0, shake - dt);
+@@ -326,6 +327,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
+     camera.lookAt(aim); camera.rotateZ(Math.sin(t * .37) * .0025);
+     if (Math.abs(view.shiftX) > .001) camera.setViewOffset(w, h, view.shiftX * w, 0, w, h); else camera.clearViewOffset();
+     camera.updateProjectionMatrix();
++    if (window.__awFilm?.cam) { camera.clearViewOffset(); window.__awFilm.cam(camera, { caseGroup, size, BASE_Y, THREE }); camera.updateProjectionMatrix(); }   // FILM-TEMP
+     caseGroup.updateMatrixWorld(true);
+     renderer.render(world, camera);   // напрямую: чётко, со сглаживанием (свечение-постобработку владелец забраковал: «всё светится, размыто»)
+   }
