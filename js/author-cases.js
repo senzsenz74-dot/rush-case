@@ -464,20 +464,68 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       }finally{busy=false;b.disabled=available&&a.price==null;}
     };
   }
+  // ---- модерация (09.12, новый стиль): список заявок карточками и окно заявки с живым 3D, проверкой надписей/фото и составом
+  const ago=t=>{const m=Math.max(0,Math.round((Date.now()-new Date(t))/60000));return m<1?'только что':m<60?m+' мин назад':m<1440?Math.round(m/60)+' ч назад':Math.round(m/1440)+' дн назад';};
+  const avaBox=(name,ava)=>`<i class="amod-ava">${ava?`<img src="${esc(ava)}" alt="">`:esc(String(name||'?').trim()[0]||'?').toUpperCase()}</i>`;
   async function queue(box) {
-    try {
+    try{
       const rows=await list('review');
-      box.innerHTML='<h3>Авторские кейсы на модерации</h3>'+(rows.map(a=>btn(esc(a.title)+' · '+prc(a.price),a.id)).join('')||'<p>Новых заявок нет</p>');
+      box.innerHTML=`<div class="amq-h"><h3>Авторские кейсы на модерации</h3><b class="amq-n${rows.length?' on':''}">${rows.length}</b></div>`+(rows.length?`<div class="amq-list">${rows.map(a=>`<button type="button" class="amq-card" data-review="${esc(a.id)}">
+          <img src="${preview(a)}" alt="" data-crop><span class="amq-t"><b>${esc(a.title||'Без названия')}</b><small>${avaBox(a.author,a.ava)}${esc(a.author||'Игрок')} · ${a.submitted?ago(a.submitted):''}</small></span>
+          <span class="amq-p">${a.price==null?'—':prc(a.price)}<small>${(a.names||[]).length} скинов</small></span><span class="amq-go">Проверить ›</span></button>`).join('')}</div>`:'<p class="amq-empty">Новых заявок нет — когда игрок оплатит размещение, заявка появится здесь.</p>');
+      box.querySelectorAll('img[data-crop]').forEach(fitCatalogCover);
       box.onclick=async e=>{
-        const id=e.target.closest('button')?.dataset.action;
-        if(!id)return;
-        try{
-          const [a]=await list('review',id);
-          if(a)detail(a,'review',()=>queue(box));else await queue(box);
-        }catch(err){report(err);}
+        const id=e.target.closest('[data-review]')?.dataset.review;if(!id)return;
+        try{const [a]=await list('review',id);if(a)review(a,()=>queue(box));else await queue(box);}catch(err){report(err);}
       };
     }catch(err){box.textContent=err.message;}
   }
+  function review(a,done){
+    const odds=(a.odds||[]).map(x=>({...x,w:+x.w,price:+x.price})),total=odds.reduce((s,x)=>s+x.w,0)||1;
+    const avg=odds.reduce((s,x)=>s+x.price*x.w/total,0),payback=odds.filter(x=>x.price>=+a.price).reduce((s,x)=>s+x.w,0)/total;
+    const st=(a.design?.stickers)||[],texts=st.filter(s=>s.text!=null),photos=st.filter(s=>s.image);
+    const pct=v=>(Math.round(v*1000)/10).toLocaleString('ru-RU')+'%';
+    const rows=[...odds].sort((x,y)=>y.w-x.w).map(x=>{const s=items.find(i=>i.name===x.name)||{name:x.name};
+      return `<tr class="r-${esc(s.r||'common')}"><td><img loading="lazy" src="${s.r?esc(img(s)):'assets/case-build-s.webp'}" alt=""></td><td>${esc(x.name)}</td><td>${prc(x.price)}</td><td>${pct(x.w/total)}</td></tr>`;}).join('');
+    const ov=document.createElement('div');ov.className='amod';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label','Модерация кейса '+(a.title||''));
+    ov.innerHTML=`<div class="amod-box">
+      <header class="amod-head"><div><small>Модерация · заявка</small><h2>${esc(a.title||'Без названия')}</h2>
+        <span class="amod-by">${avaBox(a.author,a.ava)}${esc(a.author||'Игрок')}${a.submitted?' · подана '+ago(a.submitted):''}</span></div><button type="button" class="amod-x" data-close aria-label="Закрыть">×</button></header>
+      <div class="amod-grid">
+        <div class="amod-stage"><div class="mk-cover"><img src="${preview(a)}" alt="Кейс ${esc(a.title||'')}" data-crop></div><small>3D — как увидят игроки. Потяните, чтобы повернуть</small></div>
+        <div class="amod-info">
+          <dl class="amod-kpi"><div><dt>Цена открытия</dt><dd>${a.price==null?'—':prc(a.price)}</dd></div><div><dt>Средний дроп</dt><dd>${prc(avg)}</dd></div>
+            <div><dt>Шанс окупить</dt><dd class="${payback<.15?'bad':payback>.6?'bad':''}">${pct(payback)}</dd></div><div><dt>Скинов</dt><dd>${odds.length}</dd></div></dl>
+          <h3>Проверьте глазами</h3>
+          <ul class="amod-check"><li><span>Название</span><b>«${esc(a.title||'')}»</b></li>
+            <li><span>Надписи игрока</span>${texts.length?texts.map(s=>`<b class="amod-txt">${esc(s.text)}</b>`).join(''):'<em>нет</em>'}</li>
+            <li><span>Фото игрока</span>${photos.length?`<span class="amod-photos">${photos.map(s=>`<img src="${esc(s.image)}" alt="">`).join('')}</span>`:'<em>нет</em>'}</li></ul>
+          <h3>Состав и шансы</h3>
+          <div class="amod-odds"><table><thead><tr><th></th><th>Скин</th><th>Цена</th><th>Шанс</th></tr></thead><tbody>${rows}</tbody></table></div>
+        </div>
+      </div>
+      <footer class="amod-foot"><input data-reason maxlength="300" placeholder="Причина отказа — её увидит автор"><button type="button" class="amod-no" data-act="reject">Отклонить · вернуть 500 ₽</button><button type="button" class="pf2-dep amod-ok" data-act="approve">Одобрить и опубликовать</button></footer>
+    </div>`;
+    document.body.append(ov);ov.querySelectorAll('img[data-crop]').forEach(fitCatalogCover);
+    let viewer=null,busy=false;
+    const shut=()=>{viewer?.dispose();ov.remove();removeEventListener('keydown',esc_);};
+    const esc_=e=>{if(e.key==='Escape')shut();};addEventListener('keydown',esc_);
+    import('./author-view.js?v=5').then(m=>m.mountView()).then(v=>{
+      if(!ov.isConnected)return v.dispose();viewer=v;const cov=ov.querySelector('.mk-cover');cov.prepend(v.canvas);
+      v.show(a.design,a.id).then(()=>cov.classList.add('is-3d'));
+    }).catch(()=>{});
+    ov.onclick=async e=>{
+      if(e.target===ov||e.target.closest('[data-close]'))return shut();
+      const b=e.target.closest('[data-act]');if(!b||busy)return;
+      const approve=b.dataset.act==='approve',reason=ov.querySelector('[data-reason]').value.trim();
+      if(!approve&&!reason){ov.querySelector('[data-reason]').focus();return toast('Напишите причину отказа — её увидит автор','err');}
+      busy=true;ov.querySelectorAll('[data-act]').forEach(x=>x.disabled=true);
+      try{await rpc('author_review',{p_id:a.id,p_revision:a.revision,p_approve:approve,p_reason:reason});
+        toast(approve?'Кейс опубликован — он уже на витрине и на бирже':'Заявка отклонена, автору вернули 500 ₽');shut();done?.();}
+      catch(err){report(err);busy=false;ov.querySelectorAll('[data-act]').forEach(x=>x.disabled=false);}
+    };
+  }
+  const reviewList=()=>list('review');
   async function catalog(box) {
     try{
       const rows=await list('public');
@@ -497,5 +545,5 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     return (await list('mine')).filter(a=>!a.sold_at).map(a=>({id:a.id,title:a.title,status:a.status,img:preview(a),value:a.value,prev:a.prev,price:a.price}));
   }
   const invSell=(id,expected)=>rpc('author_sell',{p_id:id,p_expected:expected});
-  return {editor,openDraft,myCases,catalog,queue,market,publicCase,invList,invSell,cover:fitCatalogCover};
+  return {editor,openDraft,myCases,catalog,queue,reviewList,market,publicCase,invList,invSell,cover:fitCatalogCover};
 }

@@ -4685,7 +4685,7 @@ function auMusic() {
   }, 100);
 }
 function authorUI() {
-  return authorTools ||= import('./author-cases.js?v=ws29').then(({authorCases}) => authorCases({
+  return authorTools ||= import('./author-cases.js?v=ws30').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
     toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low, deposit: () => openDeposit(), sfx: { fall: () => Snd.playCtl(C2S.fall, C2S.vol, .26), music: auMusic }   // .26 с — в fall.wav удар на 0,27 с: играем сразу с удара
   }));
@@ -9228,8 +9228,9 @@ async function mountAdmin() {
   if (sb && !admOwner()) { const b = $('#axShift'); if (b) { b.hidden = false; b.onclick = admShift; } staffPing(); }
   if (!tabs.some(([k]) => k === admTab)) admTab = tabs.length ? tabs[0][0] : '';
   // боковое меню: все вкладки видны сразу, по разделам (Деньги, Игры, Игроки, Сайт); на телефоне — строка с прокруткой
-  const btn = ([k, t]) => `<button type="button" data-t="${k}" class="${k === admTab ? 'on' : ''}"><span>${t}</span>${k === 'support' ? '<i class="ax-badge" id="admSupBadge" hidden></i>' : ''}</button>`;
+  const btn = ([k, t]) => `<button type="button" data-t="${k}" class="${k === admTab ? 'on' : ''}"><span>${t}</span>${k === 'support' ? '<i class="ax-badge" id="admSupBadge" hidden></i>' : ''}${k === 'shop' ? '<i class="ax-badge" id="admAuBadge" hidden></i>' : ''}</button>`;
   const inG = new Set(ADM_GROUPS.flatMap(g => g[1]));
+  setTimeout(admAuPoll, 300);   // число заявок на авторские кейсы — сразу при входе в админку
   const grp = (g, icn, list) => list.length ? `<div class="ax-ng"><b class="ax-ngh">${ic[icn] || ''}<span>${g}</span></b>${list.map(btn).join('')}</div>` : '';
   $('#admTabs').innerHTML = ADM_GROUPS.map(([g, ks, icn]) => grp(g, icn, tabs.filter(([k]) => ks.includes(k)))).join('') + grp('Другое', 'star', tabs.filter(([k]) => !inG.has(k)));
   if (!tabs.length) return ($('#admBody').innerHTML = `<div class="empty">${ic.shield}Владелец ещё не открыл вам разделы админки.</div>`);
@@ -10351,7 +10352,23 @@ async function admSoft() {
     back();
   } catch (e) { /* связь моргнула — повторим через 15 с */ } finally { admLive.busy = false; }
 }
-setInterval(() => { if ($('#admBody')) { admSoft(); admFraudFeed(); } }, 15000);
+/* заявки на авторские кейсы (09.12): число на вкладке «Управление витриной», о новой — всплывающее сообщение, звук и строка в ленте */
+const admAu = { seen: null };
+function admAuPoll() {
+  if (!sb || !$('#admTabs') || !admCan('shop')) return;
+  authorUI().then(ui => ui.reviewList()).then(rows => {
+    const b = $('#admAuBadge'); if (b) { b.textContent = rows.length; b.hidden = !rows.length; }
+    const fresh = admAu.seen ? rows.filter(r => !admAu.seen.has(r.id + ':' + r.revision)) : [];
+    admAu.seen = new Set(rows.map(r => r.id + ':' + r.revision));
+    if (!fresh.length) return;
+    toast(fresh.length === 1 ? `Новая заявка на авторский кейс: <b>«${esc(fresh[0].title || 'Без названия')}»</b>` : `Новых заявок на авторские кейсы: <b>${fresh.length}</b>`, 'info');
+    if (admLive.snd) Snd.wkClaim();
+    admFeedAdd(fresh.map(r => ({ k: 'sup', id: 'au' + r.id + ':' + r.revision, ts: r.submitted || new Date().toISOString(), uid: null, html: `<b>заявка на кейс</b> «${esc(r.title || 'Без названия')}» · ${esc(r.author || 'игрок')}` })), true);
+    admFeedDraw();
+    if (admTab === 'shop') { const q = $('.au-queue'); if (q) authorUI().then(ui => ui.queue(q)); }
+  }).catch(() => {});
+}
+setInterval(() => { if ($('#admBody')) { admSoft(); admFraudFeed(); admAuPoll(); } }, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#admBody')) admSoft(); });
 document.addEventListener('input', e => { const b = $('#admBody'); if (b && b.contains(e.target)) b.dataset.dirty = '1'; });
 /* ---------- выгрузка статистики в Excel (.xlsx, библиотека SheetJS грузится по кнопке) ---------- */

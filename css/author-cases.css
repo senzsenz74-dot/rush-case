@@ -551,3 +551,57 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 .aw-load-in small{color:#84d9fd;font:500 14px 'Oswald',var(--ff);letter-spacing:.06em}
 .aw-load-in p{margin:0;color:#7f909c;font-size:12px}
 @media (prefers-reduced-motion:reduce){.aw-load-in img{animation:none}}
+/* ===== модерация авторских кейсов (09.12, новый стиль CS2) — список заявок в админке и окно заявки ===== */
+.au-queue{--line:rgba(207,227,241,.14);--sky:#84d9fd;padding:14px 16px;background:#10161c;border:1px solid var(--line);border-radius:3px}
+.amq-h{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.amq-h h3{margin:0;font:500 17px 'Oswald',var(--ff);text-transform:uppercase;letter-spacing:.04em;color:#eef4f8}
+.amq-n{min-width:24px;padding:2px 8px;border-radius:2px;background:rgb(255 255 255 / 8%);color:#8796a2;font:600 13px var(--ff);text-align:center}
+.amq-n.on{background:#ff5f6d;color:#fff;box-shadow:0 0 12px rgb(255 95 109 / 45%)}
+.amq-list{display:grid;gap:6px}
+.amq-card{display:grid;grid-template-columns:72px minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:8px 12px;background:rgb(255 255 255 / 4%);border:1px solid var(--line);border-radius:3px;color:#e6eef3;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.amq-card:hover{border-color:var(--sky);background:rgb(132 217 253 / 8%)}
+.amq-card img{width:72px;height:46px;object-fit:contain}
+.amq-t{min-width:0}.amq-t b{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:500 16px 'Oswald',var(--ff);text-transform:uppercase}
+.amq-t small{display:flex;align-items:center;gap:6px;margin-top:3px;color:#8796a2;font-size:12px}
+.amq-p{text-align:right;font-size:14px}.amq-p small{display:block;color:#8796a2;font-size:11px}
+.amq-go{color:var(--sky);font:500 14px 'Oswald',var(--ff);text-transform:uppercase}
+.amq-empty{margin:0;color:#8796a2;font-size:13px}
+.amod-ava{flex:none;display:inline-grid;place-items:center;width:18px;height:18px;overflow:hidden;border:1px solid rgb(207 227 241 / 28%);border-radius:2px;background:rgb(132 217 253 / 14%);color:#84d9fd;font:500 11px/1 'Oswald',var(--ff);font-style:normal}
+.amod-ava img{width:100%;height:100%;object-fit:cover}
+.amod{--line:rgba(207,227,241,.14);--sky:#84d9fd;position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:16px;background:rgb(4 7 10 / 72%);backdrop-filter:blur(6px)}
+.amod-box{display:flex;flex-direction:column;width:min(1100px,100%);max-height:calc(100dvh - 32px);background:#10161c;border:1px solid var(--line);border-radius:3px;box-shadow:0 30px 80px rgb(0 0 0 / 60%);color:#eef4f8;font-family:var(--ff);overflow:hidden}
+.amod-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 20px 12px;border-bottom:1px solid var(--line)}
+.amod-head small{color:var(--sky);font:500 12px 'Oswald',var(--ff);text-transform:uppercase;letter-spacing:.06em}
+.amod-head h2{margin:2px 0 6px;font:500 28px/1.05 'Oswald',var(--ff);text-transform:uppercase}
+.amod-by{display:flex;align-items:center;gap:6px;color:#9fb0bc;font-size:13px}
+.amod-x{width:36px;height:36px;background:rgb(255 255 255 / 5%);border:1px solid var(--line);border-radius:2px;color:#c6d6df;font-size:22px;line-height:1;cursor:pointer}
+.amod-x:hover{border-color:var(--sky);color:var(--sky)}
+.amod-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);min-height:0;overflow:auto}
+.amod-stage{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:10px;background:#10161c;border-right:1px solid var(--line)}
+.amod-stage .mk-cover{width:100%;min-height:300px;border:0}
+.amod-stage .mk-3d{height:340px}
+.amod-stage small{color:#6f8090;font-size:12px}
+.amod-info{display:flex;flex-direction:column;gap:10px;min-width:0;padding:14px 18px}
+.amod-info h3{margin:6px 0 0;font:500 15px 'Oswald',var(--ff);text-transform:uppercase;letter-spacing:.05em;color:#c9d6de}
+.amod-kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0}
+.amod-kpi div{padding:8px 10px;background:rgb(255 255 255 / 4%);border:1px solid var(--line);border-radius:2px}
+.amod-kpi dt{color:#8796a2;font-size:11px}.amod-kpi dd{margin:3px 0 0;font:500 17px 'Oswald',var(--ff)}.amod-kpi dd.bad{color:#ffb84d}
+.amod-check{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.amod-check li{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:8px 10px;background:rgb(255 184 77 / 6%);border:1px solid rgb(255 184 77 / 22%);border-radius:2px;font-size:13px}
+.amod-check li>span:first-child{min-width:110px;color:#c9b080;font:500 12px 'Oswald',var(--ff);text-transform:uppercase;letter-spacing:.04em}
+.amod-check em{color:#6f8090;font-style:normal}
+.amod-txt{padding:2px 8px;border-radius:2px;background:rgb(0 0 0 / 35%);font-weight:600}
+.amod-photos{display:flex;gap:6px;flex-wrap:wrap}.amod-photos img{width:54px;height:54px;object-fit:cover;border-radius:2px;border:1px solid var(--line)}
+.amod-odds{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:2px;scrollbar-width:thin}
+.amod-odds table{width:100%;border-collapse:collapse;font-size:13px}
+.amod-odds th{position:sticky;top:0;padding:6px 8px;background:#151d24;color:#8796a2;font:500 11px 'Oswald',var(--ff);text-transform:uppercase;text-align:left}
+.amod-odds td{padding:4px 8px;border-top:1px solid rgb(255 255 255 / 5%)}
+.amod-odds td:first-child{width:52px;border-left:3px solid var(--rc,#9bb6cb)}.amod-odds img{width:46px;height:30px;object-fit:contain}
+.amod-odds td:nth-child(3),.amod-odds td:nth-child(4){white-space:nowrap;text-align:right}
+.amod-foot{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;padding:12px 20px;border-top:1px solid var(--line)}
+.amod-foot input{min-width:0;padding:10px 12px;background:rgb(0 0 0 / 35%);border:1px solid var(--line);border-radius:2px;color:#fff;font:inherit;font-size:14px}
+.amod-foot input:focus{outline:none;border-color:var(--sky)}
+.amod-no{height:46px;padding:0 16px;background:rgb(255 95 109 / 12%);border:1px solid rgb(255 95 109 / 55%);border-radius:2px;color:#ff8a94;font:500 16px 'Oswald',var(--ff);text-transform:uppercase;cursor:pointer}
+.amod-no:hover:not(:disabled){background:rgb(255 95 109 / 22%)}
+.amod-ok{height:46px;font-size:18px}.amod-foot button:disabled{opacity:.5;cursor:default}
+@media (max-width:860px){.amod-grid{grid-template-columns:1fr}.amod-stage{border-right:0;border-bottom:1px solid var(--line)}.amod-kpi{grid-template-columns:1fr 1fr}.amod-foot{grid-template-columns:1fr}.amq-card{grid-template-columns:56px minmax(0,1fr) auto}.amq-go{display:none}}

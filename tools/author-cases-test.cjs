@@ -63,7 +63,9 @@ async function test(){
   const review=(rev,yes)=>scalar("select author_review($1,$2,$3,'Правка')",[a,rev,yes]);
   await assert.rejects(review(3,true),/прав/);
   await db.exec("set test.mod='on'"); await review(3,false);await assert.rejects(review(3,false));assert.equal(await bal(owner),1500);
-  await submit(4);await review(5,true);
+  await submit(4);
+  { const q=(await db.query("select v from author_list('review') v")).rows.map(r=>r.v).find(c=>c.id===a); assert.ok(q&&q.author==='Игрок'&&'ava' in q&&q.submitted&&Array.isArray(q.odds)); }   // модерация: автор и время заявки (09.12)
+  await review(5,true);
   await db.exec("set test.mod='off'"); await uid(buyer);
   const row=await scalar("select author_list('public')");assert.equal(row.title,'Тест');assert.equal(row.odds,undefined);
   assert.equal(row.risk,'High');

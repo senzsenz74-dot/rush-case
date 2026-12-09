@@ -192,6 +192,8 @@ begin
     || case when p_scope='review' then jsonb_build_object('odds',a.reviewed_odds) else '{}'::jsonb end
     || case when p_scope='public' then jsonb_build_object('author',coalesce(pr.name,'Игрок'),'ava',pr.ava,'opens30',coalesce(p.n,0),
       'pop',case when coalesce(p.n,0)=0 then 'Low' when p.pr<1/3.0 then 'High' when p.pr<2/3.0 then 'Medium' else 'Low' end) else '{}'::jsonb end
+    -- модерация (09.12): автор заявки и когда подана
+    || case when p_scope='review' then jsonb_build_object('author',coalesce(pr.name,'Игрок'),'ava',pr.ava,'submitted',a.updated_at) else '{}'::jsonb end
     -- инвентарь (09.12): у моих опубликованных — стоимость сейчас и сутки назад, продан ли сайту
     || case when p_scope='mine' and a.status='published' then jsonb_build_object('sold_at',a.sold_at,'sale_price',a.sale_price,
       'value',(select q.value from public._author_market_quotes(statement_timestamp()) q where q.case_id=a.id),
