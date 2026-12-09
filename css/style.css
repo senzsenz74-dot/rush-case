@@ -2936,6 +2936,7 @@ html{overflow-x:clip}
 .ld-t.lt-upg{--ltc:#5fe38a}
 .ld-t.lt-con{--ltc:#ffb547}
 .ld-t.lt-crash{--ltc:#ff5a48}
+.ld-t.lt-case{width:26px;height:20px;padding:0;background:rgba(8,10,14,.6) center/contain no-repeat;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 1px 4px rgba(0,0,0,.45)}
 .ld-crash .ld-u small{color:#ff9d92}
 .ld-upg .ld-u small{color:#86efac}
 .ld-con .ld-u small{color:#fcd38a}
@@ -4865,6 +4866,7 @@ body.pg-home::after{content:"";display:block;position:fixed;inset:0;z-index:-1;p
   .ld-fs{display:none}.ld-fl{display:inline}
   .ld-t{left:calc(var(--u)*12);top:calc(var(--u)*13);height:calc(var(--u)*18);padding:0 calc(var(--u)*5) 0 calc(var(--u)*3);gap:calc(var(--u)*3);font-size:calc(var(--u)*14)}
   .ld-t svg{width:calc(var(--u)*12);height:calc(var(--u)*12)}
+  .ld-t.lt-case{width:calc(var(--u)*28);height:calc(var(--u)*21);padding:0}
   .ld.mine{box-shadow:none}.ld.mine::before{outline:calc(var(--u)*2) solid var(--gold);outline-offset:calc(var(--u)*-2)}
   .ld.ld-gold{background:none;box-shadow:none}.ld.ld-gold::after{display:none}.ld.ld-gold .ld-w{color:#fff;text-shadow:none}.ld.ld-gold .ld-f{color:#a3a4a3;text-shadow:none}.ld.ld-gold img{filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}
   .ld.enter{animation-name:ldInR}
