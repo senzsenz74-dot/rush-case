@@ -417,3 +417,47 @@ export function dressCase(root, design, { hide = ['LOGO_BLAST'] } = {}) {
     dispose() { for (const s of [...decals.keys()]) unstick(s); Object.values(mats).flat().forEach(m => m.dispose()); },
   };
 }
+
+/* Картинка кейса для окна «Открыть» и страницы кейса — как рендеры обычных кейсов (900×691, прозрачный фон, вид в три четверти).
+   Рисуется в браузере один раз из той же модели и того же оформления, что в мастерской. */
+export async function renderCaseImage(design, { w = 900, h = 691 } = {}) {
+  const [{ GLTFLoader }, { RoomEnvironment }] = await Promise.all([
+    import('three/addons/loaders/GLTFLoader.js'), import('three/addons/environments/RoomEnvironment.js'),
+  ]);
+  const { scene: g } = await new GLTFLoader().loadAsync('assets/cs2case/case.glb');
+  const root = g.getObjectByName('CASE_ROOT') || g;
+  if (root !== g) root.quaternion.identity();
+  const scene = new THREE.Scene(); scene.add(g); g.updateMatrixWorld(true);
+  const look = dressCase(root, design, { hide: ['LOGO_BLAST', 'KEY'] }); look.stickers();
+  const canvas = document.createElement('canvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
+  try {
+    renderer.setPixelRatio(1); renderer.setSize(w, h, false); renderer.setClearColor(0x000000, 0);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+    const pm = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
+    const env = pm.fromScene(room, .04); scene.environment = env.texture; room.dispose(); pm.dispose();
+    scene.add(new THREE.HemisphereLight(0xe6eef8, 0x2a2f36, .7));
+    const key = new THREE.DirectionalLight(0xfff4e8, 2.6); key.position.set(2.5, 4, -4); scene.add(key);
+    const rim = new THREE.DirectionalLight(0xcfe6ff, 1.2); rim.position.set(-4, 2.5, 3); scene.add(rim);
+    // рамка — по видимым деталям (без ключа и эмблемы)
+    const box = new THREE.Box3(); look.meshes.forEach(m => box.expandByObject(m));
+    const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2;
+    const cam = new THREE.PerspectiveCamera(26, w / h, r * .05, r * 40);
+    const dir = new THREE.Vector3(.62, .42, -1).normalize();   // спереди-справа и чуть сверху, как у рендеров обычных кейсов
+    // приблизить так, чтобы углы рамки заняли ~90% кадра (как у рендеров обычных кейсов)
+    const corners = []; for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
+    let d = r / Math.sin(THREE.MathUtils.degToRad(13)), p = new THREE.Vector3();
+    for (let i = 0; i < 6; i++) {
+      cam.position.copy(c).addScaledVector(dir, d); cam.lookAt(c); cam.updateMatrixWorld(true);
+      let m = 0; for (const k of corners) { p.copy(k).project(cam); m = Math.max(m, Math.abs(p.x), Math.abs(p.y)); }
+      d *= .25 + .75 * (m / .9);
+    }
+    cam.position.copy(c).addScaledVector(dir, d); cam.lookAt(c);
+    renderer.render(scene, cam);
+    const url = canvas.toDataURL('image/webp', .92);
+    env.dispose();
+    return url;
+  } finally {
+    look.dispose(); g.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); renderer.dispose();
+  }
+}

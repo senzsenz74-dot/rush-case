@@ -9,8 +9,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { loadArena } from './author-arena.js?v=21';
 
 // Оформление (узоры, покрытия, износ, наклейки) — общий модуль: тот же вид в мастерской и в сцене открытия
-import { dressCase, PARTS, ensureParts } from './author-look.js?v=4';
-export { PARTS, PATTERNS, WEARS, FINISHES, blankParts, ensureParts } from './author-look.js?v=4';
+import { dressCase, PARTS, ensureParts } from './author-look.js?v=5';
+export { PARTS, PATTERNS, WEARS, FINISHES, blankParts, ensureParts } from './author-look.js?v=5';
 export { LIB, LIB_BY, STICKER_GROUPS, STICKER_FINS, STICKER_MAX, TEXT_FONTS, TEXT_COLORS, stickerCanvas } from './author-stickers.js?v=1';
 
 function dotTexture() {

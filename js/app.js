@@ -2166,7 +2166,7 @@ function authorCaseLoad(id) {
   authorCaseLoad.busy ||= {}; if (authorCaseLoad.busy[id]) return; authorCaseLoad.busy[id] = 1;
   authorUI().then(ui => ui.publicCase(id)).then(a => {
     const c = AUTH_CASES['a-' + id] = a ? authorCaseObj(a) : null;
-    if (c) authorCaseCut(c);
+    if (c) { authorCaseCut(c); authorCaseRender(c); }
     if (location.hash === '#/case/a-' + id) route();
   }).catch(() => { toast('Не удалось загрузить кейс', 'err'); }).finally(() => { delete authorCaseLoad.busy[id]; });
 }
@@ -2177,12 +2177,22 @@ function authorCaseCut(c) {
   const drop = () => { if (im.parentNode) im.parentNode.removeChild(im); };
   im.onload = () => {
     if (!/^data:image\/webp;/.test(im.src)) return;
-    c.img = im.src; drop();
+    drop(); if (c.rendered) return;   // крупный рендер уже готов — он лучше
+    c.img = im.src;
     $$('img').forEach(x => { if (x.src === old) x.src = c.img; });   // уже нарисованные картинки
   };
   document.body.append(im); im.src = old;
   authorUI().then(ui => ui.cover(im)).catch(drop);
   setTimeout(drop, 15000);
+}
+// крупная картинка как у обычных кейсов (рендер 900×691 без фона, вид в три четверти) — для окна «Открыть» и страницы кейса
+function authorCaseRender(c) {
+  if (c.rendering || c.rendered) return; c.rendering = true;
+  import('./author-look.js?v=5').then(m => m.renderCaseImage(c.design)).then(url => {
+    const was = [c.img, c.design && c.design.preview];
+    c.img = url; c.ar = 900 / 691; c.rendered = true;
+    $$('img').forEach(x => { if (was.includes(x.src)) x.src = url; });
+  }).catch(e => console.warn('картинка авторского кейса', e)).finally(() => { c.rendering = false; });
 }
 async function authorOpenSrv(c) {
   const before = new Set(st.inv.map(x => x.id));
@@ -4700,7 +4710,7 @@ function auMusic() {
   }, 100);
 }
 function authorUI() {
-  return authorTools ||= import('./author-cases.js?v=ws34').then(({authorCases}) => authorCases({
+  return authorTools ||= import('./author-cases.js?v=ws35').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
     toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low, deposit: () => openDeposit(), sfx: { fall: () => Snd.playCtl(C2S.fall, C2S.vol, .26), music: auMusic }   // .26 с — в fall.wav удар на 0,27 с: играем сразу с удара
   }));
@@ -5614,7 +5624,7 @@ function c2Mount(c) {
     const gl = await load((c && c.c2glb) || 'case.glb');
     if (!S.alive) return renderer.dispose();
     if (c && c.design) { // авторский кейс: тот же вид, что в мастерской (узор, покрытие, износ, фото) — js/author-look.js
-      try { const { dressCase } = await import('./author-look.js?v=4'); dressCase(gl.scene.getObjectByName('CASE_ROOT') || gl.scene, c.design).stickers(); }
+      try { const { dressCase } = await import('./author-look.js?v=5'); dressCase(gl.scene.getObjectByName('CASE_ROOT') || gl.scene, c.design).stickers(); }
       catch (e) { console.warn('оформление авторского кейса', e); }
       if (!S.alive) return renderer.dispose();
     }
