@@ -2165,9 +2165,24 @@ function authorCaseObj(a) {
 function authorCaseLoad(id) {
   authorCaseLoad.busy ||= {}; if (authorCaseLoad.busy[id]) return; authorCaseLoad.busy[id] = 1;
   authorUI().then(ui => ui.publicCase(id)).then(a => {
-    AUTH_CASES['a-' + id] = a ? authorCaseObj(a) : null;
+    const c = AUTH_CASES['a-' + id] = a ? authorCaseObj(a) : null;
+    if (c) authorCaseCut(c);
     if (location.hash === '#/case/a-' + id) route();
   }).catch(() => { toast('Не удалось загрузить кейс', 'err'); }).finally(() => { delete authorCaseLoad.busy[id]; });
+}
+// превью из мастерской — JPEG на сером фоне: вырезаем фон (как в витрине), чтобы в окне «Открыть» и на странице кейс был без серой подложки
+function authorCaseCut(c) {
+  const old = c.img; if (!/^data:image\/jpeg;/.test(old)) return;
+  const im = new Image(); im.alt = ''; im.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';
+  const drop = () => { if (im.parentNode) im.parentNode.removeChild(im); };
+  im.onload = () => {
+    if (!/^data:image\/webp;/.test(im.src)) return;
+    c.img = im.src; drop();
+    $$('img').forEach(x => { if (x.src === old) x.src = c.img; });   // уже нарисованные картинки
+  };
+  document.body.append(im); im.src = old;
+  authorUI().then(ui => ui.cover(im)).catch(drop);
+  setTimeout(drop, 15000);
 }
 async function authorOpenSrv(c) {
   const before = new Set(st.inv.map(x => x.id));
