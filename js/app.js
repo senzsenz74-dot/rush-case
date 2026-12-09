@@ -3331,6 +3331,16 @@ function fakeDropsAt(sec) {
   }
   return out;
 }
+/* кейсы для ботов ленты (владелец 09.12): всё, что открыто обычному игроку — не закрыто в админке, раздел витрины не скрыт,
+   есть цена и предметы; кейсы из админки тоже. Список меняется, когда с сервера пришли настройки (liveRebase) */
+let liveCasesC = null;
+function liveCases() {
+  if (liveCasesC) return liveCasesC;
+  const offBlk = id => !!(CASE_BLOCKS.find(b => b.id === id) || {}).off;
+  const L = CASES.filter(c => !c.adm && !c.disabled && !c.author && !c.build && !c.bcid && c.price > 0 && c.items && c.items.length
+    && c.items.every(x => x && SK[x.name]) && !offBlk(caseBlockId(c))).sort((x, y) => x.id < y.id ? -1 : 1);
+  return (liveCasesC = L.length ? L : CASES.filter(c => !c.custom && !c.adm && c.items && c.items.length));
+}
 function fakeDropRaw(sec, i, ts) {
   const R = mulberry(Math.imul(sec, 2654435761) ^ 0x5bd1e995 ^ Math.imul(i + 1, 0x9e3779b9));
   const pk = arr => arr[Math.floor(R() * arr.length)], u = pk(NICKS), k = R();
@@ -3340,8 +3350,8 @@ function fakeDropRaw(sec, i, ts) {
   if (k < .26) { const sk = pk(LIVE_CON); return { n: sk.name, t: 'con', x: .25 + 3.75 * R() ** 2.5, u, ts }; }
   // краш: забрал на ×1,2–20 (чаще небольшие иксы)
   if (k < .40) { const x = 1.2 + 18.8 * R() ** 3.2, sk = LIVE_SKINS[Math.floor(LIVE_SKINS.length * R() ** 1.6)]; return { n: sk.name, t: 'crash', x, u, ts }; }
-  // кейс: только встроенные кейсы и их базовые шансы (без настроек админки) — чтобы у всех совпадало
-  const base = CASES.filter(c => !c.custom && !c.adm).slice().sort((x, y) => x.id < y.id ? -1 : 1), ws = base.map(x => 1 / Math.sqrt(x.price)), tw = ws.reduce((x, y) => x + y, 0);
+  // кейс: только те, что сейчас открыты на сайте (владелец 09.12), с базовыми шансами — одинаково у всех
+  const base = liveCases(), ws = base.map(x => 1 / Math.sqrt(x.price)), tw = ws.reduce((x, y) => x + y, 0);
   let r = R() * tw, c = base[0];
   for (let i = 0; i < base.length; i++) { r -= ws[i]; if (r <= 0) { c = base[i]; break; } }
   const key = R() < .08 ? 'fw' : 'ch'; // иногда показываем дроп пожирнее
@@ -3359,6 +3369,14 @@ function liveFill() {
 }
 const liveSeen = new Set(); // id реальных дропов, уже показанных
 function liveRealRow(r) { return { uid: r.uid, n: r.n, t: r.t === 'case' ? undefined : r.t, c: r.c, x: +r.x || 0, u: r.name, ts: Date.parse(r.ts) - liveOff, mine: !!(st.user && r.uid === st.user.id), id: r.id, sk: +r.sk || 0 }; }
+// настройки кейсов пришли с сервера — пересчитать фоновые дропы под открытые кейсы (дропы реальных игроков остаются)
+function liveRebase() {
+  liveCasesC = null;
+  if (!$('#liveTrack')) return;
+  const real = liveBuf.filter(d => d.id != null); liveBuf.length = 0; liveFill();
+  liveBuf.push(...real); liveBuf.sort((x, y) => (y.ts || 0) - (x.ts || 0)); liveBuf.length = Math.min(liveBuf.length, 120);
+  renderLive();
+}
 function initLive() {
   liveFill();
   renderLive();
@@ -8577,7 +8595,7 @@ function sbInit() {
   if (payRet) setTimeout(() => { if (payRet === 'ok') { toast('Проверяем оплату — баланс зачислится, как только деньги поступят в кассу (обычно пара минут)' + (SK_HOLD ? `; пополнение скинами — через ${SK_HOLD} ${plural(SK_HOLD, 'день', 'дня', 'дней')} (защита от отката обмена Steam)` : '')); [3e3, 1e4, 3e4].forEach(ms => setTimeout(sbRefresh, ms)); } else toast('Оплата не завершена', 'err'); }, 800);
   if (stErr) setTimeout(() => toast(stErr === 'cancel' ? 'Вход через Steam отменён' : 'Не удалось войти через Steam — попробуйте ещё раз', 'err'), 600);
   if (stTok) { sb.auth.verifyOtp({ token_hash: stTok, type: 'magiclink' }).then(({ data, error }) => { if (error || !data.session) return toast('Не удалось войти через Steam: ' + (error ? error.message : 'нет сессии'), 'err'); sbLoadProfile(data.session).then(ok => ok && afterLogin(false)); }); }
-  loadCaseCfg().then(loadCustomCases).then(loadCaseSettings);
+  loadCaseCfg().then(loadCustomCases).then(loadCaseSettings).then(liveRebase, liveRebase);
   sb.auth.getSession().then(({ data }) => {
     if (data.session) sbLoadProfile(data.session).then(ok => { if (!ok) authDone(); });
     else { if (st.user) { Object.assign(st, freshProfile(), { user: null }); save(); renderUser(); route(); } if (!stTok) refWelcome(); authDone(); } // гость по реферальной ссылке — «Вас пригласил…»
