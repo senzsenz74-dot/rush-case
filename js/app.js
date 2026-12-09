@@ -4903,7 +4903,10 @@ function mountCases() {
   // пришли со страницы кейса кнопкой «Все кейсы» — прокручиваем к его плитке (в обычном разделе, не в «Новых») и подсвечиваем
   let back = null; try { back = sessionStorage.getItem('rc.backTo'); sessionStorage.removeItem('rc.backTo'); } catch (e) { /* */ }
   const sel = back && `[href="#/case/${CSS.escape(back)}"]`, all = sel ? $$(`.ix${sel}, .ixs${sel}`, root) : [];
-  const card = all.find(a => !a.closest('#ix-new')) || all[0];
+  // владелец 09.12: возвращаем именно в тот раздел, откуда открыли кейс (кейс может лежать в нескольких разделах)
+  let from = null; try { from = JSON.parse(sessionStorage.getItem('rc.fromSec') || 'null'); } catch (e) { /* */ }
+  const card = (from && from.id === back && all.find(a => { const s = a.closest('.ix-sec'); return s && s.id === from.sec; })) || all.find(a => !a.closest('#ix-new')) || all[0];
+  root.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href^="#/case/"]'), s = a && a.closest('.ix-sec'); if (s) try { sessionStorage.setItem('rc.fromSec', JSON.stringify({ id: a.getAttribute('href').slice(7), sec: s.id })); } catch (er) { /* */ } });
   if (card) { const s = card.closest('.ix-sec'); if (s) s.classList.add('ix-in'); setTimeout(() => { card.scrollIntoView({ block: 'center', behavior: 'instant' }); card.classList.add('ix-flash'); }, 60); }
   requestAnimationFrame(() => { spy(); setInd(); edges(); });
 }
