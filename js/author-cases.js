@@ -6,7 +6,7 @@ function fitCatalogCover(img){
   if(!img.src.startsWith('data:image/jpeg;'))return;
   const prepare=()=>{
     if(!img.isConnected||!img.naturalWidth)return;
-    const canvas=document.createElement('canvas'), scale=Math.min(1,512/Math.max(img.naturalWidth,img.naturalHeight));
+    const canvas=document.createElement('canvas'), scale=Math.min(1,1024/Math.max(img.naturalWidth,img.naturalHeight));   // 1024 (было 512): чёткая плитка на витрине, 09.12
     const w=canvas.width=Math.max(1,Math.round(img.naturalWidth*scale)), h=canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     ctx.drawImage(img,0,0,w,h);
@@ -80,7 +80,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     m.className='aw';
     root.replaceChildren(m);
     m.innerHTML='<p class="aw-wait">Готовим мастерскую…</p>';
-    import('./author-studio.js?v=49').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
+    import('./author-studio.js?v=50').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
       .catch(()=>{m.innerHTML='<p class="aw-wait">Мастерская не загрузилась. Обновите страницу.</p>';});
   }
   const SWATCHES=['#f2f6f8','#c9ced4','#8a9098','#4a5058','#1b1f24','#08090b','#84d9fd','#2f8cff','#1a3cff','#6a3cff','#b04cff','#ff4fd8','#ff3b5c','#e81e1e','#8b0f0f','#ff7a1a','#ffb800','#f5e04a','#d8b45a','#9a7a35','#7dff4a','#22c55e','#0f766e','#5b4636'];

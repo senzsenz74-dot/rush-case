@@ -367,16 +367,20 @@ export async function mountStudio(canvas, design, hooks = {}) {
       const keep = { p: caseGroup.position.clone(), r: caseGroup.rotation.clone(), s: caseGroup.scale.clone() };
       hide.forEach(o => o.visible = false); world.background = new THREE.Color(0x242931); world.fog = null;
       caseGroup.position.set(0, 0, 0); caseGroup.rotation.set(0, 0, 0); caseGroup.scale.set(1, 1, 1); decalBox.visible = true;
-      const w = canvas.clientWidth || 300, h = canvas.clientHeight || 300;
-      camera.aspect = w / h; camera.clearViewOffset();
-      camera.position.set(Math.sin(Math.PI + .5) * Math.sin(1.2) * 6.2, size.y * .3 + Math.cos(1.2) * 6.2, Math.cos(Math.PI + .5) * Math.sin(1.2) * 6.2); camera.lookAt(0, size.y * .3, 0); camera.updateProjectionMatrix();
+      // снимок крупный и чёткий (владелец 09.12: «каким качеством выставляются картинки»): 1200×800, камера ближе к кейсу
+      const keepSize = renderer.getSize(new THREE.Vector2()), keepPR = renderer.getPixelRatio(), W = 1200, H = 800;
+      renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+      camera.aspect = W / H; camera.clearViewOffset();
+      const D = 4.3;
+      camera.position.set(Math.sin(Math.PI + .5) * Math.sin(1.2) * D, size.y * .42 + Math.cos(1.2) * D, Math.cos(Math.PI + .5) * Math.sin(1.2) * D); camera.lookAt(0, size.y * .42, 0); camera.updateProjectionMatrix();
       caseGroup.updateMatrixWorld(true);
       renderer.render(world, camera);
-      const out = document.createElement('canvas'); out.width = 320; out.height = Math.round(320 * canvas.height / canvas.width);
-      out.getContext('2d').drawImage(canvas, 0, 0, out.width, out.height);
+      const out = document.createElement('canvas'); out.width = W; out.height = H;
+      out.getContext('2d').drawImage(canvas, 0, 0, W, H);
+      renderer.setPixelRatio(keepPR); renderer.setSize(keepSize.x, keepSize.y, false);
       hide.forEach(o => o.visible = true); world.background = bg; world.fog = fog;
       caseGroup.position.copy(keep.p); caseGroup.rotation.copy(keep.r); caseGroup.scale.copy(keep.s);
-      return out.toDataURL('image/jpeg', .82);
+      return out.toDataURL('image/jpeg', .9);
     },
   };
 }
