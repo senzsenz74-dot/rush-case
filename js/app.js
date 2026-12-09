@@ -4700,9 +4700,10 @@ function pageCases() {
     if (off) return;
     if (id === 'new') { if (P.fresh.length) { tabs.push(['new', 'Новые']); secs.push(ixSec('new', SEC_SYS.new, `<div class="ix-grid">${P.fresh.map((c, i) => ixTile(c, i)).join('')}</div>`)); } return; }
     if (id === 'spec') { if (P.spec.length) { tabs.push(['spec', 'Особые']); secs.push(ixSec('spec', SEC_SYS.spec, `<div class="ixs-grid">${ixSpecGrid(P.spec)}</div>`, { cls: 'ix-spec', pre: spBg })); } return; } // плашку SPECIAL убрали (владелец 29.11)
-    if (id === IX_AUTH_BLOCK) { // раздел «Про игроки» на странице — «Авторские кейсы»
+    if (id === IX_AUTH_BLOCK) { // раздел «Про игроки»: кейсы про-игроков — «ПРОФИ», ниже «Авторские кейсы» (только созданные игроками; владелец 09.12)
+      if (P.auth.length) { tabs.push(['pro', 'ПРОФИ']); secs.push(ixSec('pro', 'ПРОФИ', `<div class="ix-grid">${P.auth.map((c, i) => ixTile(c, i, { risk: true })).join('')}</div>`)); }
       tabs.push(['auth', 'Авторские']);
-      secs.push(ixSec('auth', 'Авторские кейсы', `<div id="authorCatalog" class="ix-grid">${P.auth.map((c, i) => ixTile(c, i, { risk: true })).join('')}</div>`,
+      secs.push(ixSec('auth', 'Авторские кейсы', '<div id="authorCatalog" class="ix-grid"></div>',
         { side: '<div class="au-shop-actions"><button class="ix-create" id="ixCreate" type="button">Создать свой кейс</button><a class="au-mine-link" href="#/case-market">Биржа кейсов</a></div>' }));
       return;
     }
