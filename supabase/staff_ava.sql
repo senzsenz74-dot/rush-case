@@ -17,6 +17,15 @@ drop trigger if exists profiles_keep_own_ava on public.profiles;
 create trigger profiles_keep_own_ava before update of ava, ava_own on public.profiles
   for each row execute function public.profiles_keep_own_ava();
 
+-- владелец или сотрудник (любая строка в staff). security definer: обычных пользователей к таблице staff не пускают,
+-- а правило загрузки в Storage проверяется от имени пользователя (09.12: «permission denied for table staff»)
+create or replace function public.ava_can() returns boolean
+language sql stable security definer set search_path = public as $$
+  select auth.uid() is not null and (public.is_admin() or exists (select 1 from public.staff where uid = auth.uid()))
+$$;
+revoke all on function public.ava_can() from public, anon;
+grant execute on function public.ava_can() to authenticated;
+
 -- поставить свою (p_url — ссылка на файл в case-img/ava/<свой id>-...) или вернуть Steam (p_url пустой)
 create or replace function public.staff_ava_set(p_url text) returns text
 language plpgsql security definer set search_path = public as $$
@@ -24,7 +33,7 @@ declare
   v text;
   pref text := '/storage/v1/object/public/case-img/ava/' || auth.uid()::text || '-';
 begin
-  if auth.uid() is null or not (public.is_admin() or exists (select 1 from public.staff where uid = auth.uid())) then
+  if not public.ava_can() then
     raise exception 'Нет прав';
   end if;
   if coalesce(p_url, '') = '' then
@@ -49,5 +58,5 @@ create policy "case-img: staff ava upload" on storage.objects for insert to auth
   with check (
     bucket_id = 'case-img'
     and name like 'ava/' || auth.uid()::text || '-%'
-    and (public.is_admin() or exists (select 1 from public.staff where uid = auth.uid()))
+    and public.ava_can()
   );
