@@ -15,9 +15,10 @@ const DEMO_OK = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 const $ = (s, r = document) => r.querySelector(s);
 let esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let sb = null, openAuth = null, getUser = () => null, soundOn = () => true, siteToast = null;   // из app.js (KROT.mount / KROT.mmInit)
+let tutDoneF = null, tutMarkF = null;   // обучение рулетки пройдено / отметить (app.js: rc.tut + profiles.tut 'rr')
 let prcF = null, applyProf = null, refreshProf = null;   // цена (prc), применить профиль с сервера (баланс), перечитать профиль
 const money = v => prcF ? prcF(Math.round(+v || 0)) : Math.round(+v || 0) + ' ₽';
-function setDeps(dep) { if (!dep) return; if (dep.prc) prcF = dep.prc; if (dep.apply) applyProf = dep.apply; if (dep.refresh) refreshProf = dep.refresh; if (dep.sb) sb = dep.sb; if (dep.openAuth) openAuth = dep.openAuth; if (dep.toast) siteToast = dep.toast; if (dep.esc) esc = dep.esc; if (dep.user) getUser = dep.user; if (dep.sound) soundOn = dep.sound; }
+function setDeps(dep) { if (!dep) return; if (dep.prc) prcF = dep.prc; if (dep.apply) applyProf = dep.apply; if (dep.refresh) refreshProf = dep.refresh; if (dep.sb) sb = dep.sb; if (dep.openAuth) openAuth = dep.openAuth; if (dep.toast) siteToast = dep.toast; if (dep.esc) esc = dep.esc; if (dep.user) getUser = dep.user; if (dep.sound) soundOn = dep.sound; if (dep.tutDone) tutDoneF = dep.tutDone; if (dep.tutMark) tutMarkF = dep.tutMark; }
 
 /* ---------- константы ---------- */
 const EYE = 1.28, TOP = .765;                                                  // высота глаз, высота сукна (м)
@@ -144,8 +145,8 @@ K.mount = (el, arg, dep) => {
   K.stop();
   setDeps(dep);
   root = el; const g = ++gen;
-  const demo = arg === 'demo' && DEMO_OK;
-  api = demo ? Demo : SRV;
+  const learn = arg === 'learn', demo = (arg === 'demo' && DEMO_OK) || learn;   // learn — обучение (владелец 23.11): матч с ботами без сервера, доступен всем
+  api = demo ? Demo : SRV; Demo.tut = learn; ttReset(learn);
   ldN = +el.dataset.ld >= 1 && +el.dataset.ld <= LOAD_N ? +el.dataset.ld - 1 : rnd(LOAD_N);   // кадр экрана загрузки уже выбран заставкой страницы (app.js pageKrot)
   root.innerHTML = `<canvas class="kr-cv" id="krCv" tabindex="-1" aria-label="Игровой стол"></canvas><div class="kr-shade"></div><div class="kr-ui" id="krUi"></div><div class="kr-ov" id="krOv"></div>`;
   ui = $('#krUi', root);
@@ -153,7 +154,7 @@ K.mount = (el, arg, dep) => {
   raf = requestAnimationFrame(loop);
   start3D(g);
   const code = /^[A-Za-z0-9]{6}$/.test(arg || '') ? arg.toUpperCase() : '';
-  if (demo) { drawMenu(true); return act('quick'); }   // демо (только localhost): сразу экран загрузки и игра с ботами
+  if (demo) { if (learn) Demo.quick = true; drawMenu(true); return act('quick'); }   // обучение — сразу экран загрузки «ОБУЧЕНИЕ»   // демо (только localhost): сразу экран загрузки и игра с ботами
   if (!authed()) { drawMenu(); if (code) note('Войдите, чтобы вступить в группу ' + code); return; }
   if (code) { drawMenu(); K.mmJoin(code); return; }
   const saved = LS.get('room', 0);
@@ -177,6 +178,7 @@ K.stop = () => {
   unlisten();
   if (document.pointerLockElement) try { document.exitPointerLock(); } catch (e) { /* нет захвата */ }
   if (api === Demo) Demo.stop();
+  ttReset(false); Demo.tut = false;
   root = ui = null; S = null; room = 0; view = ''; lastPhase = ''; pend = null; draft = 0; busy = false; ov = '';
   chat = []; seen = new Set(); lastChat = 0; proof = null; openRound = 0; briefSeen = 0;
   lastEv = 0; lastGame = 0; actBusy = false; actLock = 0; actShown = ''; keyDown = ''; spinNote = null; keysGame = 0; keysTurn = 0; capHoldUntil = 0;
@@ -226,6 +228,7 @@ function onKey(e, down) {
   if (!down) return;
   if (e.key === 'Escape') { if (gWheel) { gestClose(false); return; } if (inp) { e.target.blur(); return; } if (ov) { closeOv(); return; } return; }
   if (inp || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Enter' && ttEnter()) { e.preventDefault(); return; }   // обучение: Enter — «Далее»
   if (e.key === 'Enter') { const i = $('#krIn', root); if (i) { e.preventDefault(); if (document.pointerLockElement) document.exitPointerLock(); openChat(true); i.focus({ preventScroll: true }); } return; }
   if (e.code === 'KeyR') { e.preventDefault(); if (!e.repeat) spinDown(); return; }
   if (e.code === 'KeyH') { e.preventDefault(); if (!e.repeat) gestOpen(); return; }   // зажать H — круг жестов (владелец 22.11)
@@ -251,7 +254,7 @@ function bindCanvas(cv) {
     root.classList.toggle('tvh', !!G.tvPick(mx, my) || !!(G.aimPad && G.aimPad() >= 0));   // курсор-рука над кнопкой на экране итога
     if (!drag || drag.id !== e.pointerId || (e.pointerType === 'mouse' && !(e.buttons & 1))) return;
     if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) drag.moved = true;
-    if (drag.moved) G.look((e.clientX - drag.x) * 1.5, (e.clientY - drag.y) * 1.5);   // голова крутится, пока зажата ЛКМ
+    if (drag.moved) { G.look((e.clientX - drag.x) * 1.5, (e.clientY - drag.y) * 1.5); if (TT.on) ttLook(e.clientX - drag.x, e.clientY - drag.y); }   // голова крутится, пока зажата ЛКМ
     drag.x = e.clientX; drag.y = e.clientY;
   });
   cv.addEventListener('pointerleave', () => { if (G && !drag) { G.mouse(null); G.tvPick(null); root.classList.remove('tvh'); } });
@@ -265,6 +268,7 @@ function onClick(e) {
   if (b.dataset.box) { vote(+b.dataset.box); return; }
   if (b.dataset.join) { joinCode(b.dataset.join); return; }
   const a = b.dataset.a;
+  if (a.startsWith('tt-') || (TT.on && a === 'again')) { ttClick(a); return; }   // обучение (владелец 23.11)
   if (a === 'quick') act('quick');
   else if (a === 'play') K.mmPlay();
   else if (a === 'invite') K.mmInvite();
@@ -421,6 +425,7 @@ async function ready() {
   try { await api.rpc('krot_ready', { p_room: room, p_ready: !S.me.ready }); await refresh(); } catch (e) { note(errText(e), 'err'); } finally { busy = false; }
 }
 function leaveAsk() {
+  if (TT.on && S && S.room.phase !== 'lobby' && S.room.phase !== 'done') { openOv('ttskip'); return; }   // обучение: выйти = пропустить
   if (S && ['play', 'next'].includes(S.room.phase) && S.me && S.me.alive !== false) openOv('leave'); else leave();
 }
 async function leave() {
@@ -544,6 +549,7 @@ async function sendChat(t) {
 }
 const myPlayer = () => S && S.players.find(p => p.me);
 function openChat(on) {
+  if (on) ttAct('chat');
   chatOpen = on; if (on) unread = 0;
   if (root) root.classList.toggle('chat-on', on);
   drawChatBtn();
@@ -555,7 +561,7 @@ function openChat(on) {
    ============================================================ */
 function enterRoom(d) {
   stopSync();
-  room = d.room.id; LS.set('room', room);
+  room = d.room.id; if (api !== Demo) LS.set('room', room);   // демо и обучение — без сервера: после перезагрузки возвращаться некуда
   chat = []; seen = new Set(); lastChat = 0; pend = null; draft = 0; briefSeen = 0; openRound = 0; openDone = false; proof = null; lastPhase = ''; unread = 0;
   if (G) G.resetRound();
   drawRoom();
@@ -569,7 +575,7 @@ function startSync() {
     worker = new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(0)},3000)'], { type: 'text/javascript' })));
     worker.onmessage = () => pulse();
   } catch (e) { timers.push(setInterval(pulse, 3000)); }
-  if (api === Demo) { Demo.onSpeak = st3 => { VC.spkFake[st3] = Date.now() + 1700; }; Demo.onPush = () => refresh(); Demo.onHead = (s, y, p) => { if (G) G.head(s, y, p); }; Demo.onPad = (s, b) => padRecv(s, b); return; }
+  if (api === Demo) { Demo.onSpeak = st3 => { VC.spkFake[st3] = Date.now() + 1700; }; Demo.onPush = () => refresh(); Demo.onHead = (s, y, p) => { if (G) G.head(s, y, p); }; return; }
   realtime(id, g);
 }
 function stopSync() {
@@ -745,7 +751,7 @@ function drawTop() {
 function drawRm() {
   const el = $('#krRm', root); if (!el) return;
   const r = S.room, priv = r.kind === 'private';
-  el.innerHTML = `<div class="kr-rmk kr-glass"><b>${priv ? 'Комната друзей' : 'Быстрая игра'}</b><small>${r.points ? 'Очки недели' : 'Без очков'}</small></div>
+  el.innerHTML = `<div class="kr-rmk kr-glass"><b>${r.kind === 'tut' ? 'Обучение' : priv ? 'Комната друзей' : 'Быстрая игра'}</b><small>${r.kind === 'tut' ? 'Боты · деньги ненастоящие' : r.points ? 'Очки недели' : 'Без очков'}</small></div>
     ${priv ? `<button class="kr-code kr-glass" data-a="copy" title="Скопировать код"><small>Код</small><b>${esc(r.code)}</b></button>` : ''}
     <button class="kr-ib kr-glass" data-a="players" title="Игроки (Tab)">${ICO.users}</button>
     <button class="kr-ib kr-glass" data-a="how" title="Как играть">${ICO.help}</button>
@@ -762,7 +768,7 @@ function drawAct() {
   root.classList.toggle('my-turn', mine);
   if ((!mine && !other) || Date.now() < capHoldUntil || rrPre()) { el.hidden = true; el.innerHTML = ''; actShown = ''; return; }   // пока звучит выстрел — без подписи
   if (mine && keysGame !== g.id) { keysGame = g.id; keysTurn = g.n; }   // первый свой ход в этой игре
-  const touch = window.matchMedia && matchMedia('(pointer: coarse)').matches, keys = mine && (touch || keysTurn === g.n);
+  const touch = window.matchMedia && matchMedia('(pointer: coarse)').matches, keys = mine && (touch || keysTurn === g.n || TT.on);
   const lock = actBusy || Date.now() < actLock, down = Date.now() - keyDownAt < 400 ? keyDown : '', spin = !!(spinNote && spinNote.seat === g.turn && Date.now() < spinNote.until);
   const who = (mine ? 'me' : 'o' + tp.seat) + '|' + g.n, key = who + '|' + down + '|' + spin + '|' + lock + '|' + keys;
   if (key === actShown) return;                                 // без лишних перерисовок (иначе мигает появление)
@@ -783,7 +789,8 @@ function keyWave(kind) {   // от нажатия клавиши на экран
   }
 }
 async function rrAct(kind) {
-  if (kind === 'spin') { spinDown(); spinUp(); return; }   // кнопка на экране — одно деление
+  if (kind === 'spin') { spinDown(); spinUp(); return; }
+  if (TT.on && myTurn() && !ttAllow('shoot')) return;   // обучение: выстрел — когда подсказка просит   // кнопка на экране — одно деление
   if (myTurn() && S.game.vote) { voteWarn(); return; }   // идёт голосование — стрелять нельзя (владелец 21.11)
   if (!myTurn() || actBusy || Date.now() < actLock) return;
   if (spinHeld) spinUp();
@@ -832,7 +839,7 @@ function gestClose(go) {
 }
 function gestDo(k) {
   const me = myPlayer(); if (!me || !canGest() || Date.now() - gestAt < 700) return; gestAt = Date.now();
-  G.gest(me.seat, k);
+  G.gest(me.seat, k); ttAct('gest');
   try { if (chRt) chRt.send({ type: 'broadcast', event: 'gs', payload: { s: me.seat, k } }); } catch (e) { /* канал не готов */ }
 }
 /* ---------- звуковая панель на столе (владелец 22.11): 6 кнопок слева от каждого игрока; клавиши 1–6 или ЛКМ по кнопке.
@@ -845,7 +852,7 @@ const padLast = {};
 const canPad = () => canGest();
 function padDo(b) {
   const me = myPlayer(); if (!me || !canPad() || Date.now() - padAt < PAD_GAP) return false; padAt = Date.now();
-  padPlay(me.seat, b);
+  padPlay(me.seat, b); ttAct('pad');
   try { if (chRt) chRt.send({ type: 'broadcast', event: 'pd', payload: { s: me.seat, b } }); } catch (e) { /* канал не готов */ }
   return true;
 }
@@ -857,6 +864,7 @@ function padPlay(s, b) {   // рука тянется к кнопке → уто
 }
 function padRecv(s, b) {   // чужое нажатие: только живой, не в свой ход, не чаще паузы
   b = +b; if (!(b >= 0 && b < PADS.length) || !S || !S.game) return;
+  { const q = S.players.find(x => x.seat === +s); if (q && q.bot) return; }   // владелец 23.11: боты звуковую панель не нажимают
   const p = S.players.find(x => x.seat === s); if (!p || p.me || p.alive === false || (S.room.phase === 'play' && S.game.turn === s)) return;
   if (Date.now() - (padLast[s] || 0) < PAD_GAP - 500) return;
   padPlay(s, b);
@@ -868,6 +876,7 @@ function padTone(n, at) {   // заглушка, пока нет звука вл
 }
 const spinCast = k => { try { const me = myPlayer(); if (chRt && me) chRt.send({ type: 'broadcast', event: 'sp', payload: { s: me.seat, k } }); } catch (e) { /* канал не готов */ } };
 function spinDown() {
+  if (TT.on && myTurn() && !ttAllow('spin')) return;   // обучение: барабан — когда подсказка просит
   if (myTurn() && S.game.vote) { voteWarn(); return; }
   if (!myTurn() || actBusy || rrPre()) return;
   if (!spinBlur) { spinBlur = true; addEventListener('blur', spinUp); }
@@ -930,7 +939,7 @@ async function betSend(v) {
     const d = await api.rpc('rr_bet', { p_room: room, p_amount: v });
     if (d && d.data) { if (applyProf) applyProf(d.data); S.me.bal = +d.data.balance || 0; }
     const me = myPlayer(); if (me) me.bet = v;
-    if (S.game) betDone = S.game.id;   // ставка сделана — окно плавно уходит
+    if (S.game) betDone = S.game.id; ttAct('bet');   // ставка сделана — окно плавно уходит
   } catch (e) { note(errText(e), 'err'); }
   finally { betBusy = false; drawBet(); soon(); }
 }
@@ -985,20 +994,22 @@ function voteWarn() {   // нажал выстрел / R во время гол�
   el.classList.remove('out', 'nudge'); void el.offsetWidth; el.classList.add('nudge');
   clearTimeout(vwT); vwT = setTimeout(() => { el.classList.add('out'); vwT = setTimeout(() => el.remove(), 360); }, 2200);
 }
-function bankSpend(c) {   // патрон куплен: под банком «−50 ₽» — появляется и гаснет (владелец 21.11)
+function bankSpend(c, ms = 2700) {   // патрон куплен: под банком «−50 ₽» — появляется и гаснет (владелец 21.11); ms — сколько держать (обучение — дольше)
   const bk = root && $('#rrBank', root); if (!bk) return;
-  const m = document.createElement('small'); m.className = 'rr-bank-m'; m.innerHTML = '−' + money(c); bk.appendChild(m);
+  bk.querySelectorAll('.rr-bank-m').forEach(x => x.remove());
+  const m = document.createElement('small'); m.className = 'rr-bank-m'; m.innerHTML = '−' + money(c); m.style.animationDuration = (ms - 100) + 'ms'; bk.appendChild(m);
   bk.classList.remove('hit'); void bk.offsetWidth; bk.classList.add('hit');
-  setTimeout(() => { m.remove(); bk.classList.remove('hit'); }, 2700);
+  setTimeout(() => { m.remove(); if (!bk.querySelector('.rr-bank-m')) bk.classList.remove('hit'); }, ms);
 }
 async function voteAct(kind) {   // 'start' | 'yes' | 'no'
   if (voteBusy || !S || !S.game) return;
+  if (TT.on && !ttAllow('vote')) return;   // обучение: голосовать — когда подсказка просит
   if (kind !== 'start') { const v = S.game.vote; if (!v) return; voteMine = { at: v.at, yes: kind === 'yes' }; }
   const me = myPlayer();
   if (kind === 'start' && me) { voteLocal = { seat: me.seat, until: Date.now() + 3000 }; if (G && G.vote) G.vote(me.seat); }   // рука вверх сразу, не ждём сервер
   if (me) voteCast(kind, me.seat);
   voteBusy = true; drawVoteBtn(); drawVote();
-  try { await api.rpc(kind === 'start' ? 'rr_vote_start' : 'rr_vote', kind === 'start' ? { p_room: room } : { p_room: room, p_yes: kind === 'yes' }); }
+  try { await api.rpc(kind === 'start' ? 'rr_vote_start' : 'rr_vote', kind === 'start' ? { p_room: room } : { p_room: room, p_yes: kind === 'yes' }); if (kind !== 'start') ttAct('vote'); }
   catch (e) { note(errText(e), 'err'); if (kind !== 'start') voteMine = null; else { voteLocal = null; if (G && G.vote) G.vote(0); } }
   finally { voteBusy = false; soon(); drawVoteBtn(); drawVote(); }
 }
@@ -1033,6 +1044,7 @@ function rrShot(ev) {   // щелчок и выстрел — после взв�
 function rrEvent(ev) {
   const p = S && S.players.find(x => x.seat === ev.seat), me = !!(p && p.me), nm = p ? (me ? 'вы' : p.name) : '';
   if (G && G.event) G.event(ev);
+  if (TT.on) setTimeout(() => ttEv(ev));   // обучение: шаги ждут щелчка, выстрела, голосования
   if (!(ev.kind === 'spin' && (me || (G && G.drum)))) rrSound(ev.kind, 0, 0, null, ev.seat);   // прокрутку озвучивает сам барабан: щелчок на деление (без 3D — старый звук)
   if (me && (ev.kind === 'click' || ev.kind === 'bang')) rrFear(false); if (me && ev.kind === 'bang' && G && G.specGo) G.specGo(1.5);
   const auto = ev.auto ? 'время вышло · ' : '';
@@ -1165,6 +1177,7 @@ function drawMid() {
   if (ph === 'done' && r.money && refreshProf && betGame !== -(g ? g.id : 0)) { betGame = -(g ? g.id : 0); refreshProf(); setTimeout(() => refreshProf && refreshProf(), 2500); }   // игра кончилась — выигрыш / возврат на баланс сайта (раньше стояло после return и не срабатывало)
   if (ph === 'done') { el.className = 'kr-mid res'; root.classList.add('show-res'); el.innerHTML = ''; return; }
   drawBet();
+  if (ph === 'next' && g && !g.round && TT.on && !r.deadline) { el.innerHTML = ''; return; }   // обучение: пока идут подсказки — без отсчёта
   if (ph === 'next' && g && !g.round) {   // знакомство до раунда 1 (владелец 20.11): «Подготовка к раунду» и отсчёт — только текст, без подложек
     el.className = 'kr-mid rr-iw';
     if (!$('#rrInN', el)) el.innerHTML = '<div class="rr-in"><span class="rr-in-t">Подготовка к раунду</span><b class="rr-in-n" id="rrInN"></b></div>';
@@ -1185,7 +1198,9 @@ function introTick() {   // отсчёт «Подготовка к раунду�
   n.textContent = t; n.classList.toggle('end', sec <= 3); n.classList.remove('tk'); void n.offsetWidth; n.classList.add('tk');
 }
 // ---------- экран загрузки: все приняли → ~10 с, все успевают открыть игру, проверить микрофон и звук ----------
-const TIPS = ['Крутить барабан можно сколько угодно раз — но выстрелить всё равно придётся.', 'Не крутили барабан — выстрел будет из следующего гнезда.', 'На ход — 20 секунд. Не успели — револьвер решит за вас.', 'Кто стреляет первым в раунде, решает случай.', 'С каждым раундом патронов больше: один, два, три.', 'В финале один на один в барабане пять патронов из шести.', 'После пустых щелчков шанс растёт. Может, стоит крутануть?', 'Выбывшие смотрят молча — живые их не слышат.', 'Здесь не бывает ничьих. Остаётся один.', 'Удача любит тех, у кого не дрожат руки.', 'Зажмите ЛКМ и ведите мышью — осмотритесь за столом.', 'Tab — таблица игроков: щелчки, прокрутки, места.', 'Победитель получает больше всех очков недели.', 'Деньги на столе — для антуража. Ставка здесь — жизнь.'];   // фразы экрана загрузки (владелец 20.11: тематические)
+const TIPS = ['Крутить барабан можно сколько угодно раз — но выстрелить всё равно придётся.', 'Не крутили барабан — выстрел будет из следующего гнезда.', 'На ход — 20 секунд. Не успели — револьвер решит за вас.', 'Кто стреляет первым в раунде, решает случай.', 'Игра начинается с одного патрона — остальные покупают голосованием.', 'Купленные патроны остаются и в следующих раундах — но не больше четырёх.', 'После пустых щелчков шанс растёт. Может, стоит крутануть?', 'Выбывшие смотрят молча — живые их не слышат.', 'Здесь не бывает ничьих. Остаётся один.', 'Удача любит тех, у кого не дрожат руки.', 'Зажмите ЛКМ и ведите мышью — осмотритесь за столом.', 'Tab — таблица игроков: щелчки, прокрутки, места.', 'Победитель получает больше всех очков недели.', 'Победитель забирает с каждого не больше своей ставки.'];
+const TT_TIPS = ['Это обучение: за столом боты, деньги и очки ненастоящие.', 'Таймера хода нет — не спешите и читайте подсказки.', 'Голубое кольцо и стрелка покажут, куда нажать.', 'Пропустить обучение можно в любой момент — кнопкой в подсказке.', 'В конце откроется первое звание — «Новичок».'];   // экран загрузки обучения (владелец 23.11)
+const tipsNow = () => (S && S.room && S.room.kind === 'tut' ? TT_TIPS : TIPS);   // фразы экрана загрузки (владелец 20.11: тематические)
 let loadSent = 0, tipN = rnd(TIPS.length), tipAt = 0, lastLd = null, slideAt = 0, ldN = 0, ldPre = null;   // ldN — кадр (заставка → предзагрузка → экран), ldPre — когда показана предзагрузка
 function markLoaded() {   // игра у меня загрузилась (3D готово или без 3D) — сообщаем серверу
   if (!S || !room || loadSent === room || S.room.phase !== 'lobby' || !S.room.mm) return;
@@ -1207,12 +1222,12 @@ function loadPlayers() {
 function loadHtml() {
   const pre = ldPre && Date.now() - ldPre.at < 15000 ? ldPre : null; ldPre = null;   // уже шла предзагрузка — тот же кадр, наезд и подсказка продолжаются
   const n0 = pre ? ldN : (ldN = rnd(LOAD_N)); slideAt = pre ? pre.at : Date.now(); const dl = pre ? Math.min(8.5, (Date.now() - pre.at) / 1000) : 0;
-  return `<section class="rrl">
+  return `<section class="rrl${S.room.kind === 'tut' ? ' tut' : ''}">
     <div class="rrl-bg" id="rlBg">${ldSlides(n0, dl)}</div>
     <div class="rrl-top"><button class="rrl-x" data-a="leave" type="button">Выйти</button></div>   <!-- владелец 21.11: без логотипа и без списка игроков -->
     <div class="rrl-bot">
-      <div class="rrl-map"><span class="rrl-mode">${S.room.points ? 'Быстрая игра' : 'Игра с друзьями'}</span><h1>Подпольное казино</h1></div>
-      <p class="rrl-tip${pre ? '' : ' in'}" id="krTip">${esc(TIPS[tipN % TIPS.length])}</p>
+      <div class="rrl-map">${S.room.kind === 'tut' ? '<span class="rrl-mode">Подпольное казино · матч с ботами</span><h1>Обучение</h1>' : `<span class="rrl-mode">${S.room.points ? 'Быстрая игра' : 'Игра с друзьями'}</span><h1>Подпольное казино</h1>`}</div>   <!-- владелец 23.11: на экране загрузки обучения — «ОБУЧЕНИЕ» -->
+      <p class="rrl-tip${pre ? '' : ' in'}" id="krTip">${esc(tipsNow()[tipN % tipsNow().length])}</p>
       <div class="rrl-st" id="krLdSt">Загрузка…</div>
       <div class="rrl-bar"><i id="krLdBar"></i></div>
     </div></section>`;
@@ -1231,9 +1246,9 @@ function loadTick() {
   const r = S.room, now = Date.now() + off, left = Math.max(0, (r.deadline || now) - now), tot = Math.max(1, (r.deadline || now) - (r.load_at || now));
   if (bar) bar.style.transform = `scaleX(${clamp(1 - left / tot, 0, 1).toFixed(3)})`;
   const wait = S.players.filter(p => !p.loaded);
-  st2.innerHTML = left > 0 ? `Игра начнётся через <b>${fmt(Math.ceil(left / 1000))}</b>` : wait.length ? `Ждём: <b>${esc(wait.map(p => p.name).join(', '))}</b>` : 'Начинаем…';
+  st2.innerHTML = left > 0 ? `${r.kind === 'tut' ? 'Обучение начнётся' : 'Игра начнётся'} через <b>${fmt(Math.ceil(left / 1000))}</b>` : wait.length ? `Ждём: <b>${esc(wait.map(p => p.name).join(', '))}</b>` : 'Начинаем…';
   if (Date.now() - slideAt > 6500) { slideAt = Date.now(); const bg = $('#rlBg', root); if (bg) { const k = bg.children, c = [...k].findIndex(x => x.classList.contains('on')); if (c >= 0) k[c].classList.remove('on'); k[(c + 1) % k.length].classList.add('on'); } }   // смена кадра
-  if (Date.now() - tipAt > 5000) { tipAt = Date.now(); tipN++; const t = $('#krTip', root); if (t) { t.classList.remove('in'); void t.offsetWidth; t.textContent = TIPS[tipN % TIPS.length]; t.classList.add('in'); } }
+  if (Date.now() - tipAt > 5000) { tipAt = Date.now(); tipN++; const t = $('#krTip', root); if (t) { t.classList.remove('in'); void t.offsetWidth; const tp = tipsNow(); t.textContent = tp[tipN % tp.length]; t.classList.add('in'); } }
 }
 // микрофон экрана загрузки — общий с голосовым чатом (VC)
 function micStart() { const sel = root && $('#krMicSel', root); vcMic(sel ? sel.value : undefined); }
@@ -1296,7 +1311,7 @@ function resultText() {
 function openOv(kind, arg) {
   const el = root && $('#krOv', root); if (!el) return;
   if (document.pointerLockElement) document.exitPointerLock();
-  ov = kind; el.dataset.arg = arg || '';
+  ov = kind; el.dataset.arg = arg || ''; if (kind === 'players') ttAct('tab');
   el.className = 'kr-ov in ' + kind;
   el.innerHTML = ovHtml(kind, arg);
   if (kind === 'voice') vcFillDevs(el);
@@ -1312,17 +1327,28 @@ function drawOvLive(force) {   // окно «Игроки» перерисовы
 }
 function ovHtml(kind, arg) {
   const x = `<button class="kr-ib kr-ovx" data-a="close" aria-label="Закрыть">${ICO.close}</button>`;
-  if (kind === 'how') return `<aside class="kr-how kr-glass">${x}<span class="kr-h">Правила</span><h2 class="kr-t">Русская рулетка</h2>
-    <ol class="kr-steps">
-      <li><b>Стол.</b> Пять игроков и один револьвер на шесть гнёзд. Патроны лежат в случайных гнёздах — где именно, не знает никто.</li>
-      <li><b>Ход.</b> Револьвер идёт по кругу. На своём ходу можно крутить барабан сколько угодно раз, потом — выстрел. На ход 20 секунд: не успели — револьвер выстрелит сам, без прокрутки.</li>
-      <li><b>Шанс.</b> Не крутили — выстрел из следующего гнезда: после пустых щелчков шанс растёт, прокрутка возвращает его к началу. Текущий шанс виден вверху экрана.</li>
-      <li><b>Раунды.</b> Раунд идёт до первого выстрела. Игра начинается с 1 патрона в барабане. Ускорить её можно, купив патрон — купленные остаются и в следующих раундах: кто выстрелил и выжил, может поднять руку (G), пока не выстрелил следующий, — голосуют живые (✓ или ✕), нужно не меньше половины «за» (в финале вдвоём — нельзя; в быстрой игре из банка — половина самой маленькой ставки: при ставках по 100 ₽ — 50 ₽), но не больше 4 — два гнезда всегда пустые. Кто стреляет первым в раунде, сервер решает случайно.</li>
-      <li><b>Выбывшие</b> смотрят игру до конца молча: живые их не слышат, чат — только чтение.</li>
-    </ol>
-    <h3 class="kr-h2">Очки</h3><p>Быстрая игра — очки недели за место: 1-е — 10, 2-е — 6, 3-е — 3, 4-е — 1. Лучшим за неделю — скины. Комнаты друзей — без очков.</p>
-    <h3 class="kr-h2">Ставки</h3><p>Быстрая игра — на деньги: на старте списывается 100 ₽, за 15 секунд подготовки ставку можно поднять. Последний выживший забирает банк: с каждого — не больше, чем поставил сам (остальное возвращается), минус купленные патроны и 7% сайту.</p>
-    <h3 class="kr-h2">Управление</h3><ul class="kr-keyl"><li><kbd>ЛКМ</kbd> зажать и вести мышью — осмотреться</li><li><kbd>R</kbd> — нажать: барабан на одно деление; зажать — крутится, пока держите</li><li><kbd>H</kbd> зажать — круг жестов: навести курсор и отпустить</li><li><kbd>1</kbd>–<kbd>6</kbd> или <kbd>ЛКМ</kbd> по кнопке — звуковая панель на столе слева</li><li><kbd>G</kbd> — поднять руку: +1 патрон следующему (после своего пустого выстрела)</li><li><kbd>F1</kbd> / <kbd>F2</kbd> — голос «да» / «нет»</li><li><kbd>Пробел</kbd> — выстрел</li><li><kbd>V</kbd> зажать — говорить</li><li><kbd>Enter</kbd> — чат, <kbd>Tab</kbd> — игроки</li></ul></aside>`;
+  if (kind === 'how') {   // правила (владелец 23.11: «красиво оформить»): карточки с иконками, шанс по щелчкам, очки, клавиши, кнопка обучения
+    const ico = { skull: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c-4.7 0-8 3.2-8 7.6 0 2.6 1.2 4.4 2.8 5.4v2.6c0 .8.6 1.4 1.4 1.4h.9v1.5h1.7V19.5h2.4V21h1.7v-1.5h.9c.8 0 1.4-.6 1.4-1.4v-2.6c1.6-1 2.8-2.8 2.8-5.4 0-4.4-3.3-7.6-8-7.6Zm-3.3 7.6a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8Zm6.6 0a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8ZM12 14.2l1.2 2.3h-2.4Z" fill="currentColor"/></svg>',
+      chip: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3v3.4M12 17.6V21M3 12h3.4M17.6 12H21M5.6 5.6l2.4 2.4M16 16l2.4 2.4M5.6 18.4 8 16M16 8l2.4-2.4" stroke="currentColor" stroke-width="1.6"/></svg>' };
+    const card = (ic, t, p, x = '', cls = '') => `<article class="rr-ru-c${cls}"><header><i>${ic}</i><b>${t}</b></header><p>${p}</p>${x}</article>`;
+    const odds = [1, 2, 3, 4, 5, 6].map((n, k) => { const c = 1 / (6 - k), col = c >= .5 ? '#ff6b61' : c > .25 ? '#e8b45a' : '#84d9fd'; return `<span><em>${pct(c)}</em><i style="height:${Math.round(14 + c * 50)}px;--c:${col}"></i><small>${n}-й</small></span>`; }).join('');
+    const keys = [['ЛКМ', 'зажать — осмотреться'], ['R', 'барабан: нажать — деление, зажать — крутить'], ['Пробел', 'выстрел'], ['G', 'поднять руку: +1 патрон'], ['F1 F2', 'голос «за» / «против»'], ['H', 'зажать — круг жестов'], ['1–6', 'звуковая панель'], ['V', 'зажать — говорить'], ['Enter', 'чат'], ['Tab', 'таблица игроков']]
+      .map(([k, t]) => `<li><span class="rr-ru-kk">${k.split(' ').map(kk => `<kbd>${kk}</kbd>`).join('')}</span><span>${t}</span></li>`).join('');
+    const pts = [[1, 10], [2, 6], [3, 3], [4, 1], [5, 0]].map(([m, p]) => `<span><b>${p}</b><small>${m} место</small></span>`).join('');
+    const live = S && !TT.on && ['play', 'next'].includes(S.room.phase);   // в настоящей игре кнопку обучения не даём (выход = проигрыш)
+    return `<aside class="kr-how rr-ru kr-glass">${x}<header class="rr-ru-hd"><span class="kr-h">Правила</span><h2 class="kr-t">Русская рулетка</h2><p class="rr-ru-sub">Пять игроков. Один револьвер. Выживет один.</p></header>
+      <div class="rr-ru-grid">
+        ${card(ICO.users, 'Стол', 'Пять игроков и револьвер на шесть гнёзд. Где лежат патроны — не знает никто.')}
+        ${card(ICO_GUN, 'Ход', 'Револьвер идёт по кругу. Крутите барабан сколько угодно — потом выстрел в себя. На ход <b>20 секунд</b>: не успели — выстрел сам, без прокрутки.')}
+        ${card(ICO_DRUM, 'Шанс', 'Не крутили — выстрел из следующего гнезда: после пустых щелчков шанс растёт. Прокрутка возвращает его к началу. Один патрон, без прокрутки:', `<div class="rr-ru-odds">${odds}</div>`, ' w')}
+        ${card(ICV.hand, 'Патроны', 'Игра начинается с <b>1 патрона</b>. Выстрелил и выжил — можно поднять руку (G): +1 патрон следующему, если «за» не меньше половины живых. Купленные остаются в следующих раундах, максимум 4. В финале вдвоём — нельзя.')}
+        ${card(ico.skull, 'Раунды', 'Раунд — до первого боевого выстрела. Кто стреляет первым, решает жребий. Выбывшие досматривают молча: живые их не слышат, чат — только чтение.')}
+        ${card(ico.chip, 'Ставки и очки', 'Быстрая игра: на старте 100 ₽, до раунда ставку можно поднять. Победитель забирает с каждого не больше своей ставки, минус купленные патроны и 7% сайту. Очки недели за место:', `<div class="rr-ru-pts">${pts}</div>`, ' w')}
+      </div>
+      <h3 class="kr-h2">Управление</h3><ul class="rr-ru-keys">${keys}</ul>
+      <footer class="rr-ru-ft">${live ? '<span>Обучение с ботами — на главной: «Играть» → «Обучение».</span>' : `<button class="kr-btn go" data-a="tt-again" type="button">${TT.on ? 'Начать обучение заново' : 'Пройти обучение'}</button><span>Тренировочный матч с ботами и подсказками, около 4 минут</span>`}</footer></aside>`;
+  }
+  if (kind === 'ttskip') return `<section class="kr-rep kr-glass">${x}<span class="kr-h">Обучение</span><h2 class="kr-t">Пропустить обучение?</h2><p>Звание «Новичок» откроется сразу, а «Играть» будет запускать поиск настоящей игры. Пройти обучение снова можно в любой момент: на главной «Играть» → «Обучение».</p><div class="kr-la"><button class="kr-btn red" data-a="tt-skip-yes">Пропустить</button><button class="kr-btn go" data-a="close">Продолжить обучение</button></div></section>`;
   if (kind === 'players') {   // таблица счёта как в CS2: шапка, квадрат раунда, строки игроков; своя строка — золотом, выбывшие — с крестиком
     const ps = S ? S.players : [], g = S && S.game, ph = S ? S.room.phase : '', alive = ps.filter(p => p.alive !== false && !p.left).length;
     const order = SEATS.map(st => ps.find(q => q.seat === st)).filter(Boolean).sort((p, q) => (p.alive === false) - (q.alive === false) || (p.place || 0) - (q.place || 0) || p.seat - q.seat);
@@ -1414,6 +1440,7 @@ function uiTick() {
     const L = sndLoop.music, me = myPlayer(), v = me && me.alive === false ? .008 : SND.music.vol; if (L && L.v !== v) { L.v = v; try { const t = AC.currentTime, cur = L.g.gain.value; L.g.gain.cancelScheduledValues(t); L.g.gain.setValueAtTime(cur, t); L.g.gain.setTargetAtTime(v, t, .8);   /* без опоры громкость прыгала на 1 — «начало очень громкое» */ } catch (e) { /* без звука */ } } }   // выбыл и смотрит — музыка почти выключена   // владелец 20.11: музыка напряжения — с 1-го раунда, в финале (1 на 1) тишина; почти не слышно
   rrLoop('breath', !!(S && view === 'room' && ['play', 'next'].includes(S.room.phase) && myPlayer() && myPlayer().alive !== false), 1.5);   // дыхание своего персонажа — тихо, пока жив
   if (view !== 'room' || !S || !root) return;
+  ttTick();   // обучение: подсказки, кольцо и стрелка
   if (S.room.phase === 'play') { drawTop(); drawAct(); }   // жребий кончился — подписи хода
   drawVote(); drawVoteBtn();   // секунды голосования, итог гаснет через 4,5 с
   if (S.game && S.game.vote && api !== Demo && Date.now() - voteFastAt > 1000) { voteFastAt = Date.now(); pulse(); }   // идёт голосование — сервер раз в секунду (голоса ботов, конец по времени)
@@ -1430,7 +1457,7 @@ function uiTick() {
   }
   const intro = r.phase === 'next' && S.game && !S.game.round;   // 15 с знакомства до раунда 1 — таймер не показываем (владелец 20.11)
   if (!r.deadline || intro) {
-    if (lastSec !== -2) { lastSec = -2; tm.textContent = ''; bar.style.transform = 'scaleX(0)'; $('#krTop', root).classList.remove('warn', 'crit'); }
+    if (lastSec !== -2) { lastSec = -2; tm.textContent = TT.on ? 'Обучение' : ''; tm.classList.toggle('tt', TT.on); bar.style.transform = 'scaleX(0)'; $('#krTop', root).classList.remove('warn', 'crit'); }   // обучение: вместо секунд — «ОБУЧЕНИЕ» (владелец 23.11)
     if (intro) introTick();
     if (intro && r.deadline - (Date.now() + off) <= 0 && Date.now() - lastKick > 1200) { lastKick = Date.now(); pulse(); }
     return;
@@ -1439,7 +1466,7 @@ function uiTick() {
   const total = (r.deadline - r.phase_at) || 1;   // ход (20 с), пауза между раундами, отсчёт старта
   bar.style.transform = `scaleX(${clamp(left / total, 0, 1)})`;
   if (s !== lastSec) {
-    lastSec = s; tm.textContent = fmt(s);
+    lastSec = s; tm.textContent = fmt(s); tm.classList.remove('tt');
     const timed = r.phase === 'play', top = $('#krTop', root);
     top.classList.toggle('warn', timed && s <= 10 && s > 5); top.classList.toggle('crit', timed && s <= 5);
     const ls = $('#krLs', root); if (ls) ls.textContent = s + ' с';
@@ -2612,6 +2639,8 @@ function makeWorld(T, RB, RE, cv, PP) {
   const _pv = V(0, 0, 0);
   const padTop = (s, b, o) => { const B = PD[s] && PD[s].btn[b]; if (!B) return o.set(0, TOP, 0); B.bg.updateMatrixWorld(); return o.set(0, PAD_CAP, 0).applyMatrix4(B.bg.matrixWorld); };   // верх кнопки (не утопленной), мир
   W.padPos = (s, b) => { padTop(s, b, _pv); return { x: _pv.x, y: _pv.y, z: _pv.z }; };
+  const _sp = V(0, 0, 0);
+  W.scr = (x, y, z) => { _sp.set(x, y, z).project(cam); const r = cv.getBoundingClientRect(); return { x: r.left + (_sp.x + 1) / 2 * r.width, y: r.top + (1 - _sp.y) / 2 * r.height, on: _sp.z < 1 && Math.abs(_sp.x) < 1.02 && Math.abs(_sp.y) < 1.02, back: _sp.z > 1 }; };   // back — точка за спиной (координаты зеркальные)   // точка стола → экран (обучение: кольцо на пульте, игроке)
   W.padDbg = s => { const a = AV[s], M = a && a.M; if (!M || !M.fingl[0]) return null; const tp = M.tipl[0].clone().applyMatrix4(M.fingl[0][2].matrixWorld), b = a.pad ? a.pad.b : 0, top = padTop(s, b, V(0, 0, 0)), sh = wp(M.B.arm_upper_l, V(0, 0, 0));   // отладка: кончик пальца и кнопка
     return { tip: tp.toArray().map(v => +v.toFixed(3)), top: top.toArray().map(v => +v.toFixed(3)), err: +tp.distanceTo(top).toFixed(4), fix: a.padFix ? +a.padFix.length().toFixed(3) : 0, reach: +sh.distanceTo(top).toFixed(3), arm: M.L.arml.map(v => +v.toFixed(3)), idx: +M.idxl.toFixed(3), cap: +PD[s].btn[b].cap.position.y.toFixed(4) }; };
   W.pad = (s, b) => { const P = PD[s], a = AV[s], now = performance.now() / 1000; if (!P || !P.btn[b]) return; P.press = { b, at: now }; if (a) a.pad = { b, at: now }; };
@@ -3475,7 +3504,7 @@ function vcPeerText(s) {
   const st = VC.core ? VC.core.state(s) : 'none';
   return st === 'connected' ? 'голос есть' : st === 'failed' ? 'нет голоса' : 'соединяем…';
 }
-function vcKey(down) { if (VC.ptt !== down) { VC.ptt = down; vcTick(); } }
+function vcKey(down) { if (down) ttAct('voice'); if (VC.ptt !== down) { VC.ptt = down; vcTick(); } }
 async function vcDevices() {
   try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications'); } catch (e) { return []; }
 }
@@ -3542,6 +3571,9 @@ K.mmInit = dep => {
 };
 K.mmRoute = () => { if (MM.st) mmDraw(); };
 K.mmPlay = async () => {
+  if (!tutDone() && !(MM.st && (MM.st.game || MM.st.match || (MM.st.party && MM.st.party.state === 'search')))) {   // владелец 23.11: кто ни разу не играл — сначала обучение
+    if (await rrPlayed()) tutMarkDone(); else { location.hash = '#/roulette/learn'; return; }
+  }
   if (!authed() && !DEMO_OK) { if (openAuth) openAuth('login'); return; }
   if (!authed()) MM.demo = true;
   mmAudio(); mmSoundEl('ready'); mmSoundEl('connect');   // звуки заранее — к «Ваша игра готова!» уже скачаны
@@ -3853,6 +3885,281 @@ function mmToast(t, kind = '') {
 }
 
 /* ---------- демо-подбор (только localhost без входа): тот же ответ, что у krot_mm_state ---------- */
+/* ============================================================
+   ОБУЧЕНИЕ (владелец 23.11) — #/roulette/learn
+   Кто ни разу не играл: «Играть» → матч с ботами без сервера (Demo, tut). Экран загрузки «ОБУЧЕНИЕ», таймера хода нет.
+   Подсказка — выноска над предметом, о котором речь (владелец 23.11: «как в крутых играх, текст прямо над предметом»; белый, как HUD CS2):
+   точка на предмете, тонкая линия, над ней компактная плашка; едет за предметом при повороте головы. Без предмета — плашка по центру сверху.
+   Лишние действия не проходят — плашка «толкается». Постановка: вы не погибаете, боты выбывают по плану (Demo.bot / fate).
+   Конец — окно как у пропуска в Пикеме (верх без подложки, текст в скруглённом стекле), звание «?» → «Новичок».
+   Пройдено (и пропуск тоже) — tutMark: rc.tut в браузере + profiles.tut 'rr' на сервере (supabase/tutorial.sql).
+   ============================================================ */
+const tutDone = () => { try { if (tutDoneF) return !!tutDoneF(); } catch (e) { /* без сайта */ } try { return JSON.parse(localStorage.getItem('rc.tut') || '[]').includes('rr'); } catch (e) { return false; } };
+function tutMarkDone() {
+  try { if (tutMarkF) { tutMarkF(); return; } } catch (e) { /* без сайта */ }
+  try { const a = JSON.parse(localStorage.getItem('rc.tut') || '[]'); if (!a.includes('rr')) { a.push('rr'); localStorage.setItem('rc.tut', JSON.stringify(a)); } } catch (e) { /* приватный режим */ }
+}
+async function rrPlayed() {   // играл до появления обучения — есть сыгранные быстрые игры (rr_points.games)
+  if (!authed() || !sb) return false;
+  try { const u = getUser(); const { data } = await sb.from('rr_points').select('games').eq('uid', u.id); return (data || []).some(r => r.games > 0); } catch (e) { return false; }
+}
+const TT = { on: false, i: 0, shown: false, fin: false, at: 0, look: 0, el: null, ln: null, sk: null, eg: null, p: null, gone: 0, end: false, bk0: 0, cost: 0 };
+const ttBank = () => money((S && S.room.bank) || 0);
+const ttCost = () => money((S && S.room.vote_cost) || 0);
+const TT_FREE = { w: [0, TOP + .05, 0], free: true };   // шаг без предмета — плашка стоит над центром стола (тоже в комнате, владелец 23.11)
+const ttTouch = () => !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+const ttG = () => S && S.game, ttPh = () => S && S.room.phase;
+const ttMe = () => (myPlayer() || {}).seat || 0;
+const ttTurn = () => (ttG() || {}).turn || 0;
+const ttNm = s => { const p = S && S.players.find(x => x.seat === s); return p ? (p.me ? 'вы' : p.name) : 'игрок'; };
+const ttBul = () => (ttG() || {}).bullets || 1;
+const ttPct = () => { const g = ttG(); return g ? pct(rrChance(g.bullets, g.clicks)) : ''; };
+const ttGo3 = () => ttPh() === 'play' && !rrPre();
+function ttSeat(s, k, dir) {   // k-е живое место до (dir −1) или после (+1) места s — по кругу, как идёт револьвер
+  const al = SEATS.filter(x => { const p = S.players.find(q => q.seat === x); return p && p.alive !== false; });
+  let i = al.indexOf(s); if (i < 0) return 0;
+  i = ((i + dir * k) % al.length + al.length) % al.length; return al[i];
+}
+// цели выноски: кнопка на экране (dir — куда вынести плашку: up / down / r) или точка в 3D (top — плашка не ниже этой точки, чтобы не закрыть ник)
+const ttDom = (sel, dir) => ({ el: root && $(sel, root), dir });
+const ttW = (x, y, z, top) => ({ w: [x, y, z], top });
+const ttBody = s => (SEAT[s] ? { w: [SEAT[s].x, EYE - .3, SEAT[s].z], side: [SEAT[s].x, EYE - .02, SEAT[s].z] } : null);   // владелец 23.11: над игроком высоко — плашка сбоку, на уровне головы
+const ttPad = () => { const s = ttMe(); if (!G || !G.padPos || !s) return null; const p = G.padPos(s, 2); return ttW(p.x, p.y, p.z); };
+const ttGun = () => ttW(0, TOP + .05, 0);
+const ttHand = () => { const p = G && G.gunPos ? G.gunPos() : null; return p && typeof p.x === 'number' ? ttW(p.x, p.y, p.z) : ttGun(); };
+const ttDead = () => { const g = ttG(), e = g && g.evs ? g.evs.slice().reverse().find(x => x.kind === 'bang') : null; return e && SEAT[e.seat] ? ttW(SEAT[e.seat].x, EYE - .55, SEAT[e.seat].z) : null; };
+const kb = k => `<kbd>${k}</kbd>`;
+// шаги: o — что за предмет (над плашкой), t — заголовок, d — 1–2 строки, task — что нажать (галочка), next — кнопка «Далее» (или своя надпись),
+// at — когда показать, enter — что сделать при показе, wait — действие игрока, on(ev, мой) — событие игры, until — условие, allow — что можно нажать, ptr — над чем висит, hold — пауза после
+const TS = [
+  { o: 'Обучение', t: 'Добро пожаловать за стол', d: 'Тренировочный матч с ботами: деньги и очки ненастоящие, таймера нет. Подсказки покажут, что и где нажимать.', next: 'Начать',
+    at: () => ttPh() === 'next', enter: () => showBand('Обучение', 'тренировочный матч с ботами', 2800) },
+  { o: 'Револьвер', t: 'Цель игры', d: 'Шесть гнёзд, пять игроков. По кругу каждый стреляет в себя — <b>выживает последний</b> и забирает банк.', ptr: ttGun, next: true },
+  { o: 'Камера', t: 'Осмотритесь', d: 'Над каждым соперником — номер места, ник и звание.', task: () => (ttTouch() ? 'Проведите пальцем по экрану' : `Зажмите ${kb('ЛКМ')} и поведите мышью`), wait: 'look' },
+  { o: 'Игроки', t: 'Таблица игроков', d: 'Чей ход, кто выбыл, кто сколько крутил. Там же громкость каждого.', task: () => (ttTouch() ? 'Нажмите эту кнопку' : `Зажмите ${kb('Tab')}`), ptr: () => ttDom('[data-a="players"]'), wait: 'tab' },
+  { id: 'bet', o: 'Ставка', t: 'Поднимите ставку', d: 'Победитель забирает с каждого не больше своей ставки. <b>Здесь деньги ненастоящие.</b>', task: 'Выберите фишку', ptr: () => ttDom('#rrBet .rr-bcs'), wait: 'bet', next: 'Оставить 100 ₽', hold: 900 },
+  { o: 'Жребий', t: 'Кто стреляет первым?', d: 'Револьвер крутится в центре стола и сам выбирает. Дальше ход идёт по кругу.', ptr: ttGun,
+    enter: () => Demo.go(3200, ttSeat(ttMe(), 1, -1)), until: ttGo3, hold: 300 },
+  { o: 'Банк', t: 'Банк игры', d: () => `Сейчас в банке <b>${ttBank()}</b> — ставки всех пятерых. Последний выживший забирает его: с каждого не больше своей ставки, остальное вернётся, минус 7% сайту.`, ptr: () => ttDom('#rrBank'), next: true },   // владелец 23.11: показать банк
+  { o: () => ttNm(ttTurn()), t: 'Ходит соперник', d: 'Барабан можно крутить сколько угодно — потом обязательно выстрел в себя. Смотрите.', ptr: () => ttBody(ttTurn()),
+    enter: () => Demo.bot(1, false), on: ev => ev.kind === 'click', hold: 1500 },
+  { o: 'Барабан', t: 'Прокрутите барабан', d: 'Нажали — одно деление. Зажали — крутится, пока держите.', chance: true,
+    task: () => (ttTouch() ? 'Нажмите «Прокрутить»' : `Нажмите ${kb('R')}`), ptr: ttHand, at: () => myTurn() && !actBusy, allow: ['spin'], wait: 'spin' },
+  { o: 'Шанс', t: 'Шанс выстрела', d: () => `${ttBul()} ${plural(ttBul())} из 6. Пустой щелчок без прокрутки — шанс растёт: 1 из 6 → 1 из 5 → 1 из 4. Прокрутка сбрасывает.`,
+    chance: true, ptr: ttHand, allow: ['spin'], next: true },
+  { o: 'Револьвер', t: 'Выстрел', d: 'Стреляете в себя. Сердце застучит — так и задумано.', chance: true,
+    task: () => (ttTouch() ? 'Нажмите «Выстрел»' : `Нажмите ${kb('Пробел')}`), ptr: ttHand, allow: ['spin', 'shoot'], on: (ev, me) => ev.kind === 'click' && me, hold: 1600 },
+  { o: 'Поднять руку', t: 'Вы выжили!', d: () => `Выжившему можно предложить +1 патрон следующему — ${ttNm(ttTurn())}. Патрон стоит <b>${ttCost()}</b> — их спишут из банка.`,
+    task: () => (ttTouch() ? 'Нажмите эту кнопку' : `Нажмите ${kb('G')}`), ptr: () => ttDom('#rrVb'), at: () => canVote() && !rrPre(), allow: ['vote'], wait: 'vstart', hold: 300 },
+  { o: 'Голосование', t: 'Голосуют живые', d: `${kb('F1')} — «за», ${kb('F2')} — «против». Нужна половина «за». Вы предложили — ваш голос уже «за».`,
+    ptr: () => ttDom('#rrVt', 'r'), on: ev => ev.kind === 'vote_end', until: () => Date.now() - TT.at > 1500 && !(ttG() || {}).vote, hold: 700 },
+  { o: 'Банк', t: 'Списано из банка', d: () => (TT.cost ? `Патрон куплен — из банка ушло <b>${money(TT.cost)}</b>: было ${money(TT.bk0)}, стало ${ttBank()}. Каждый купленный патрон уменьшает выигрыш.` : 'Голосование не прошло — банк не тронули.'),
+    ptr: () => ttDom('#rrBank'), enter: () => { if (TT.cost) bankSpend(TT.cost, 7000); }, next: true },   // владелец 23.11: показать, что с банка списаны деньги
+  { o: () => ttNm(ttTurn()), t: () => 'Патронов: ' + ttBul(), d: 'Теперь шанс у него выше. Смотрите…', ptr: () => ttBody(ttTurn()), chance: true,
+    enter: () => Demo.bot(0, true), on: ev => ev.kind === 'bang', until: () => ttPh() === 'next', hold: 2800 },
+  { o: 'Раунд окончен', t: 'Игрок выбыл', d: 'Выбывшие смотрят молча: их не слышно, чат — только читать. <b>Купленные патроны остаются</b> в барабане.', ptr: ttDead, next: true },
+  { o: 'Жесты', t: 'Покажите жест', d: () => (ttTouch() ? 'Пока не ваш ход, можно общаться жестами (на компьютере — клавиша H).' : 'Пока не ваш ход, можно общаться без слов — жест увидят все.'),
+    task: () => (ttTouch() ? null : `Зажмите ${kb('H')}, наведите на жест и отпустите`), wait: 'gest', next: () => (ttTouch() ? true : 'Пропустить') },
+  { o: 'Пульт', t: 'Звуковая панель', d: 'Шесть кнопок слева в бортике. Звук слышат все, между нажатиями — 3 секунды.',
+    task: () => (ttTouch() ? 'Нажмите кнопку на пульте' : `Нажмите ${kb('1')}–${kb('6')} или кликните по кнопке`), ptr: ttPad, wait: 'pad', next: 'Пропустить', hold: 1200 },
+  { o: 'Микрофон', t: 'Голос и чат', d: 'Ботов не слышно, но попробуйте.', task: () => `Зажмите ${kb('V')} — говорить, ${kb('Enter')} — чат`, ptr: () => ttDom('#krVc'), wait: ['voice', 'chat'], next: 'Пропустить', hold: 1000 },
+  { o: 'Раунд 2', t: 'Осталось четверо', d: 'Купленный патрон остался в барабане. Снова жребий.', ptr: ttGun,
+    enter: () => { openChat(false); Demo.go(3200, ttSeat(ttMe(), 2, -1)); }, until: ttGo3, hold: 300 },
+  { o: () => ttNm(ttTurn()), t: 'Не крутит барабан', d: 'Без прокрутки — выстрел из следующего гнезда. Пусто — у следующего шанс выше.', ptr: () => ttBody(ttTurn()),
+    enter: () => Demo.bot(0, false), on: ev => ev.kind === 'click', hold: 1500 },
+  { o: 'Голосование', t: () => { const v = (ttG() || {}).vote; return (v ? ttNm(v.by) : 'Игрок') + ' поднял руку'; }, d: () => `+1 патрон для ${ttNm(ttTurn())}. Ваш голос тоже считается.`,
+    task: () => (ttTouch() ? 'Нажмите ✓ или ✕' : `${kb('F1')} — за, ${kb('F2')} — против`), ptr: () => ttDom('#rrVt', 'r'),
+    enter: () => Demo.tutVote((ttG() || {}).vby), allow: ['vote'], wait: 'vote', on: ev => ev.kind === 'vote_end', until: () => Date.now() - TT.at > 1500 && !(ttG() || {}).vote, hold: 2200 },
+  { o: () => ttNm(ttTurn()), t: 'Шанс растёт', d: 'Тоже без прокрутки. Следите за шансом.', ptr: () => ttBody(ttTurn()), chance: true,
+    enter: () => Demo.bot(0, false), on: ev => ev.kind === 'click', hold: 1500 },
+  { o: 'Барабан', t: () => 'Шанс ' + ttPct() + '!', d: () => { const g = ttG() || { bullets: 1, clicks: 0 }; return `${g.bullets} ${plural(g.bullets)}, ${g.clicks} пустых щелчка подряд — следующее боевое с шансом ${g.bullets} из ${6 - g.clicks}. Прокрутите — шанс вернётся к ${pct(g.bullets / 6)}.`; },
+    chance: true, task: () => (ttTouch() ? 'Нажмите «Прокрутить»' : `Нажмите ${kb('R')}`), ptr: ttHand, at: () => myTurn() && !actBusy, allow: ['spin'], wait: 'spin' },
+  { o: 'Револьвер', t: () => 'Шанс снова ' + ttPct(), d: 'Так лучше. Стреляйте.', chance: true,
+    task: () => (ttTouch() ? 'Нажмите «Выстрел»' : `Нажмите ${kb('Пробел')}`), ptr: ttHand, allow: ['spin', 'shoot'], on: (ev, me) => ev.kind === 'click' && me, hold: 1400 },
+  { o: () => ttNm(ttTurn()), t: 'Ходит соперник', d: 'Смотрим…', ptr: () => ttBody(ttTurn()), chance: true,
+    enter: () => Demo.bot(1, true), on: ev => ev.kind === 'bang', until: () => ttPh() === 'next', hold: 2800 },
+  { o: 'Раунд 3', t: 'Осталось трое', d: 'Раунды идут, пока не останется один. Первого снова выбирает жребий.', ptr: ttGun,
+    enter: () => Demo.go(3200, ttSeat(ttMe(), 1, 1)), until: ttGo3, hold: 300 },
+  { o: () => ttNm(ttTurn()), t: 'Ходит соперник', d: () => `В барабане ${ttBul()} ${plural(ttBul())} — опасен каждый выстрел.`, ptr: () => ttBody(ttTurn()), chance: true,
+    enter: () => Demo.bot(rnd(2), true), on: ev => ev.kind === 'bang', until: () => ttPh() === 'next', hold: 2800 },
+  { o: 'Финал', t: 'Один на один', d: 'В финале руку не поднять — только барабан и выстрел. Первыми стреляете вы.', ptr: ttGun,
+    enter: () => Demo.go(3200, ttMe()), until: ttGo3, hold: 300 },
+  { o: 'Револьвер', t: 'Решающий выстрел', d: 'Крутить или нет — решать вам.', chance: true,
+    task: () => (ttTouch() ? '«Прокрутить» — по желанию, потом «Выстрел»' : `${kb('R')} — по желанию, потом ${kb('Пробел')}`), ptr: ttHand, at: () => myTurn() && !actBusy, allow: ['spin', 'shoot'], on: (ev, me) => ev.kind === 'click' && me, hold: 1400 },
+  { o: () => ttNm(ttTurn()), t: 'Ходит соперник', d: 'Щёлкнет пусто — снова вы…', ptr: () => ttBody(ttTurn()), chance: true,
+    enter: () => Demo.bot(0, true), on: ev => ev.kind === 'bang', until: () => ttPh() !== 'play', hold: 3200 },
+  { end: true, at: () => ttPh() === 'done' },
+];
+function ttReset(on) {
+  for (const k of ['el', 'ln', 'sk', 'eg']) if (TT[k]) TT[k].remove();
+  const e = root && $('#ttEnd', root); if (e) e.remove();
+  Object.assign(TT, { on: !!on, i: 0, shown: false, fin: false, at: 0, look: 0, el: null, ln: null, sk: null, eg: null, p: null, gone: 0, end: false });
+  if (root) { root.classList.toggle('tut', !!on); root.classList.remove('tt-bet'); }
+}
+function ttBuild() {
+  TT.ln = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); TT.ln.setAttribute('class', 'tt-ln'); TT.ln.setAttribute('aria-hidden', 'true');
+  TT.ln.innerHTML = '<line pathLength="1"/><circle class="tt-dp" r="4"/><circle class="tt-dot" r="3.5"/>';
+  TT.el = document.createElement('section'); TT.el.className = 'tt-co'; TT.el.id = 'ttCard'; TT.el.hidden = true; TT.el.setAttribute('aria-live', 'polite');
+  TT.sk = document.createElement('button'); TT.sk.type = 'button'; TT.sk.className = 'tt-sk'; TT.sk.dataset.a = 'tt-skip'; TT.sk.textContent = 'Пропустить обучение';
+  TT.eg = document.createElement('i'); TT.eg.className = 'tt-edge'; TT.eg.hidden = true;   // подсказка вне кадра — стрелка у края: куда повернуться
+  TT.eg.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4.5 16 12l-8 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><b>Подсказка</b>';
+  root.append(TT.ln, TT.el, TT.sk, TT.eg); root.classList.add('tut');
+}
+const ttV = v => (typeof v === 'function' ? v() : v);
+function ttTick() {
+  if (!TT.on || !S || !root || view !== 'room' || ttPh() === 'lobby') return;
+  if (!TT.el) ttBuild();
+  TT.sk.hidden = TT.end;
+  const s = TS[TT.i]; if (!s) return;
+  if (!TT.shown) {
+    if (Date.now() < TT.gone || (s.at && !s.at())) { TT.ln.classList.remove('on'); TT.eg.hidden = true; return; }
+    ttShow(s); if (s.end) return;
+  }
+  if (!TT.fin && s.until && s.until()) ttFinish(true);
+  ttPlace(s.ptr ? s.ptr() : TT_FREE);
+  if (s.chance) ttChance();
+}
+function ttShow(s) {
+  TT.shown = true; TT.fin = false; TT.at = Date.now(); TT.look = 0; TT.p = null;
+  if (s.id === 'bet') root.classList.add('tt-bet');   // окно ставки — только с шага «Ставка»
+  if (s.end) { ttEnd(); return; }
+  const n = TS.length - 1, task = ttV(s.task), next = ttV(s.next);
+  TT.el.innerHTML = `<div class="tt-b"><header class="tt-hd"><span class="tt-o">${esc(ttV(s.o))}</span><span class="tt-n">${TT.i + 1}<small>/${n}</small></span></header>`
+    + `<h3 class="tt-t">${esc(ttV(s.t))}</h3><p class="tt-d">${ttV(s.d)}</p>`
+    + (s.chance ? '<div class="tt-ch" id="ttCh"></div>' : '')
+    + (task ? `<div class="tt-task" id="ttTask"><i class="tt-cb">${ICV.y}</i><span>${task}</span></div>` : '')
+    + (next ? `<footer class="tt-ft"><button class="kr-btn go sm tt-go" data-a="tt-next" type="button">${esc(next === true ? 'Далее' : next)}${ttTouch() ? '' : '<kbd>Enter</kbd>'}</button></footer>` : '') + '</div>';
+  TT.el.hidden = false; TT.el.classList.remove('in', 'out', 'nudge', 'free'); void TT.el.offsetWidth; TT.el.classList.add('in');
+  TT.ln.classList.remove('draw'); void TT.ln.getBoundingClientRect(); TT.ln.classList.add('draw');   // линия «вытягивается» от предмета к плашке
+  ttTone('show');
+  if (s.enter) { try { s.enter(); } catch (e) { /* шаг без действия */ } }
+}
+function ttFinish(skip) {   // шаг выполнен: галочка, мягкий звук, через паузу — следующий
+  const s = TS[TT.i]; if (!s || TT.fin || !TT.shown) return; TT.fin = true;
+  const t = TT.el && $('#ttTask', TT.el); if (t && !skip) { t.classList.add('ok'); ttTone('ok'); }
+  const hold = s.hold != null ? s.hold : t && !skip ? 750 : 120;
+  setTimeout(() => { if (TT.on && TS[TT.i] === s) ttGo(TT.i + 1); }, hold);
+}
+function ttGo(i) {
+  TT.i = i; TT.shown = false; TT.fin = false; TT.gone = Date.now() + 300;
+  if (TT.ln) TT.ln.classList.remove('on'); if (TT.eg) TT.eg.hidden = true;
+  if (TT.el && !TT.el.hidden) { TT.el.classList.remove('in', 'nudge'); TT.el.classList.add('out'); setTimeout(() => { if (TT.el && !TT.shown) TT.el.hidden = true; }, 280); }
+}
+function ttAct(kind) {   // действие игрока: если шаг его ждал — галочка (а если шаг ждёт ещё и события игры — ждём его)
+  if (!TT.on || !TT.shown || TT.fin) return;
+  const s = TS[TT.i], w = s && s.wait; if (!w || !(w === kind || (Array.isArray(w) && w.includes(kind)))) return;
+  if (s.on) { const t = TT.el && $('#ttTask', TT.el); if (t && !t.classList.contains('ok')) { t.classList.add('ok'); ttTone('ok'); } } else ttFinish();
+}
+function ttEv(ev) {
+  if (!TT.on) return;
+  const me = !!ev.seat && ev.seat === ttMe();
+  if (ev.kind === 'spin' && me) ttAct('spin');
+  if (ev.kind === 'vote' && me) ttAct('vstart');
+  if (ev.kind === 'vote') { TT.bk0 = (S && S.room.bank) || 0; TT.cost = 0; }   // банк до голосования — показать, сколько списано
+  if (ev.kind === 'vote_end') TT.cost = ev.ok ? ev.cost || 0 : 0;
+  const s = TS[TT.i]; if (s && TT.shown && !TT.fin && s.on && s.on(ev, me)) ttFinish();
+}
+function ttAllow(kind) {   // можно ли сейчас это действие (иначе плашка «толкается» — смотрите сюда)
+  const s = TS[TT.i], ok = !!(s && TT.shown && !TT.fin && s.allow && s.allow.includes(kind));
+  if (!ok) ttNudge(); return ok;
+}
+function ttNudge() { if (!TT.el || TT.el.hidden) return; TT.el.classList.remove('in', 'nudge'); void TT.el.offsetWidth; TT.el.classList.add('nudge'); }
+function ttEnter() { const s = TS[TT.i]; if (!TT.on || !TT.shown || TT.fin || !s || !ttV(s.next)) return false; const w = s.wait; if (w === 'chat' || (Array.isArray(w) && w.includes('chat'))) return false; ttFinish(true); return true; }
+function ttLook(dx, dy) { TT.look += Math.abs(dx) + Math.abs(dy); if (TT.look > 320) { TT.look = 0; ttAct('look'); } }
+function ttClick(a) {
+  if (a === 'tt-next') { if (TT.shown && !TT.fin) ttFinish(true); }
+  else if (a === 'tt-skip') openOv('ttskip');
+  else if (a === 'tt-skip-yes') { closeOv(); tutMarkDone(); leave(); }
+  else if (a === 'tt-play' || a === 'again') ttPlay();
+  else if (a === 'tt-menu') leave();
+  else if (a === 'tt-again') { const el = root; closeOv(); if (el) K.mount(el, 'learn'); }
+}
+async function ttPlay() {   // «Найти игру» после обучения: на главную и сразу поиск (гость — окно входа)
+  const was = authed(); await leave();
+  setTimeout(() => { if (was) K.mmPlay(); else if (typeof openAuth === 'function') openAuth('login'); }, 400);
+}
+function ttChance() {
+  const el = TT.el && $('#ttCh', TT.el), g = ttG(); if (!el || !g) return;
+  const b = g.bullets, k = g.clicks, key = b + '|' + k; if (el.dataset.k === key) return;
+  const c = rrChance(b, k), was = el.dataset.k; el.dataset.k = key;
+  el.innerHTML = `<span class="tt-chl">Шанс выстрела</span><b class="tt-chv${c >= .5 ? ' hi' : c > .25 ? ' mid' : ''}${was ? ' up' : ''}">${pct(c)}</b>`
+    + `<span class="tt-chc" title="Гнёзда барабана: уже щёлкнувшие пусто — погашены">${Array.from({ length: 6 }, (_, i) => `<i class="${i < k ? 'x' : ''}"></i>`).join('')}</span>`;
+}
+function ttPlace(t) {   // плашка над предметом + линия от точки на предмете. 3D-предмет — плашка стоит в комнате (отвернулись — уходит из кадра, у края стрелка); кнопка — у кнопки
+  const c = TT.el, ln = TT.ln; if (!c || c.hidden) return;
+  const R = root.getBoundingClientRect(), W = R.width, H = R.height, w = c.offsetWidth, h = c.offsetHeight, M = 14, L = 74;
+  let A = null, dir = 'up', top = null, world = false, back = false, sy = null;
+  if (t && t.el && t.el.isConnected) {
+    const b = t.el.getBoundingClientRect();
+    if (b.width > 2 && b.height > 2) {
+      dir = t.dir || 'up';
+      if (dir === 'r') A = { x: b.right - R.left, y: b.top - R.top + b.height / 2 };
+      else { A = { x: b.left - R.left + b.width / 2, y: b.top - R.top }; if (A.y - L - h < M) { dir = 'down'; A.y = b.bottom - R.top; } }
+    }
+  } else if (t && t.w && G && G.scr) {
+    const p = G.scr(t.w[0], t.w[1], t.w[2]); world = true; back = !!p.back;
+    A = { x: p.x - R.left, y: p.y - R.top };
+    if (t.top) { const q = G.scr(t.top[0], t.top[1], t.top[2]); if (!q.back) top = q.y - R.top; }
+    if (t.side) { const q = G.scr(t.side[0], t.side[1], t.side[2]); if (!q.back) { sy = q.y - R.top; dir = 'side'; } }
+  }
+  const free = !!(t && t.free);
+  let x, y;
+  if (!A) { x = (W - w) / 2; y = Math.max(84, H * .16); }   // нет 3D — по центру сверху
+  else if (free) { x = A.x - w / 2; y = A.y - h - 34; }   // без предмета — над центром стола, без линии
+  else if (dir === 'side') {   // сбоку от игрока, по центру — на уровне головы; сторона — к центру экрана (выбирается один раз на шаг)
+    if (TT.sd == null || !TT.p) TT.sd = A.x > W / 2 ? -1 : 1;
+    const gap = clamp((A.y - sy) * 1.8, 56, 170); x = TT.sd < 0 ? A.x - gap - w : A.x + gap; y = sy - h / 2;
+  }
+  else if (dir === 'r') { x = A.x + L; y = A.y - h / 2; }
+  else if (dir === 'down') { x = A.x - w / 2; y = A.y + L * .7; }
+  else { let by = A.y - L; if (top != null) by = Math.min(by, top - 16); x = A.x - w / 2; y = by - h; }
+  if (!world) { x = clamp(x, M, Math.max(M, W - w - M)); y = clamp(y, M, Math.max(M, H - h - M)); }   // к краю прижимаем только плашки у кнопок
+  const k = world || !TT.p ? 1 : .28; TT.p = TT.p || { x, y }; TT.p.x += (x - TT.p.x) * k; TT.p.y += (y - TT.p.y) * k;   // в комнате — без запаздывания, иначе «плывёт» при повороте
+  const px = TT.p.x, py = TT.p.y;
+  c.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`; c.classList.toggle('free', free || !A); c.classList.toggle('back', back);
+  ttEdge(world && (back || px + w < 8 || px > W - 8 || py + h < 8 || py > H - 8), back, px + w / 2 - W / 2, py + h / 2 - H / 2, W, H);
+  const inside = A && A.x > px - 4 && A.x < px + w + 4 && A.y > py - 4 && A.y < py + h + 4;
+  if (!A || free || back || TT.fin || inside) { ln.classList.remove('on'); return; }
+  const P = dir === 'side' ? { x: TT.sd < 0 ? px + w : px, y: clamp(A.y, py + 12, py + h - 12) } : dir === 'r' ? { x: px, y: clamp(A.y, py + 12, py + h - 12) } : { x: clamp(A.x, px + 14, px + w - 14), y: dir === 'down' ? py : py + h };
+  const [l, d1, d2] = ln.children;
+  l.setAttribute('x1', A.x.toFixed(1)); l.setAttribute('y1', A.y.toFixed(1)); l.setAttribute('x2', P.x.toFixed(1)); l.setAttribute('y2', P.y.toFixed(1));
+  for (const d of [d1, d2]) { d.setAttribute('cx', A.x.toFixed(1)); d.setAttribute('cy', A.y.toFixed(1)); }
+  ln.classList.add('on');
+}
+function ttEdge(on, back, dx, dy, W, H) {   // стрелка у края экрана в сторону подсказки (за спиной — в обратную: координаты зеркальные)
+  const e = TT.eg; if (!e) return;
+  if (!on) { e.hidden = true; return; }
+  if (back) { dx = -dx; dy = -dy * .3; if (Math.abs(dx) < 1) dx = 1; }   // сзади — разворачиваться вбок
+  const m = 54, s = Math.min((W / 2 - m) / Math.max(Math.abs(dx), 1e-3), (H / 2 - m) / Math.max(Math.abs(dy), 1e-3));
+  e.hidden = false; e.style.transform = `translate(${(W / 2 + dx * s).toFixed(1)}px,${(H / 2 + dy * s).toFixed(1)}px)`;
+  e.firstChild.style.transform = `rotate(${Math.atan2(dy, dx).toFixed(3)}rad)`;
+}
+function ttTone(k) {   // тихие звуки подсказок: появилась — короткий «тик», выполнено — два мягких тона, конец — три
+  try {
+    if (!soundOn()) return;
+    const ctx = AC || window.__krAC; if (!ctx) return; if (ctx.state === 'suspended') ctx.resume();
+    const t0 = ctx.currentTime, tone = (f, at, d, v) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(v, t0 + at + .012); g.gain.exponentialRampToValueAtTime(.0001, t0 + at + d); o.connect(g); g.connect(ctx.destination); o.start(t0 + at); o.stop(t0 + at + d + .03); };
+    if (k === 'ok') { tone(880, 0, .2, .045); tone(1318.5, .09, .3, .04); }
+    else if (k === 'end') { tone(659.3, 0, .3, .045); tone(880, .13, .3, .045); tone(1318.5, .26, .6, .045); }
+    else tone(1760, 0, .06, .018);
+  } catch (e) { /* без звука */ }
+}
+function ttEnd() {   // «Обучение пройдено» — как окно пропуска в Пикеме (владелец 23.11): верх без подложки, значок парит, текст в скруглённом стекле
+  if (TT.end) return; TT.end = true;
+  tutMarkDone();
+  if (TT.el) TT.el.hidden = true; if (TT.ln) TT.ln.classList.remove('on'); if (TT.sk) TT.sk.hidden = true;
+  const el = document.createElement('div'); el.className = 'tt-endov'; el.id = 'ttEnd';
+  const li = ['Барабан и выстрел', 'Шанс и прокрутка', 'Голосование за патрон', 'Жесты, звуки, голос'].map(t => `<li><i>${ICV.y}</i>${t}</li>`).join('');
+  el.innerHTML = `<section class="tt-e" role="dialog" aria-label="Обучение пройдено">
+    <header class="tt-eh"><small>Обучение пройдено</small><h3>Вы готовы к игре</h3></header>
+    <div class="tt-rk"><img class="q" src="assets/rr/ranks/rank-q.svg?v=1" alt=""><img class="r" src="assets/rr/ranks/rank-1.svg" alt="Новичок"></div>
+    <p class="tt-rn">Звание открыто: <b>Новичок</b></p>
+    <div class="tt-eg"><ul class="tt-sum">${li}</ul>
+      <p class="tt-ed">Места в быстрой игре приносят очки недели и поднимают звание — до «Легенды рулетки». За настоящим столом — живые игроки и настоящие ставки.</p>
+      <div class="tt-eb"><button class="kr-btn go" data-a="tt-play" type="button">${authed() ? 'Найти игру' : 'Войти и играть'}</button><button class="kr-btn ghost" data-a="tt-menu" type="button">На главную</button></div>
+      <button class="tt-again" data-a="tt-again" type="button">Пройти обучение ещё раз</button></div></section>`;
+  root.appendChild(el); ttTone('end');
+}
 const MMDemo = (() => {
   const D = {}; let st = null;
   const now = () => Date.now();
@@ -3909,16 +4216,16 @@ const Demo = (() => {   // «Русская рулетка» без сервер
   function reset() {
     if (D.bal == null) D.bal = 3000;   // демо-баланс (настоящий не трогаем)
     seats = shuffle(SEATS.slice());
-    st2 = { room: { id: 900000 + rnd(99999), code: 'DEMO42', kind: 'quick', points: true, money: true, phase: 'lobby', rev: 1, phase_at: now(), deadline: null, paused: false, owner: true, turn_sec: RR.turn,
+    st2 = { room: { id: 900000 + rnd(99999), code: D.tut ? 'LEARN' : 'DEMO42', kind: D.tut ? 'tut' : 'quick', points: !D.tut, money: true, phase: 'lobby', rev: 1, phase_at: now(), deadline: null, paused: false, owner: true, turn_sec: RR.turn,
       min_bet: RR.minBet, max_bet: RR.maxBet, fee: RR.fee, vote_sec: RR.voteSec, max_bul: RR.maxBul },
       players: [pl(0, true)], chat: [], cid: 0, g: null, plan: [] };
-    sys('Демо-комната: проба без сервера, вместо людей — боты.');
+    sys(D.tut ? 'Обучение: за столом боты, деньги и очки ненастоящие.' : 'Демо-комната: проба без сервера, вместо людей — боты.');
     clearInterval(iv); iv = setInterval(step, 200); clearInterval(heads); heads = setInterval(botHeads, 700);
     if (D.quick) {   // пришли из демо-подбора: все уже приняли — экран загрузки
       D.quick = false;
       for (let k = 1; k < NS; k++) { const p = pl(k); p.ready = true; st2.players.push(p); }
       st2.players.sort((a, b) => a.seat - b.seat); st2.players.forEach(p => { if (p.me) p.ready = true; });
-      st2.room.mm = true; st2.room.load_at = now(); st2.room.deadline = now() + 10000;
+      st2.room.mm = true; st2.room.load_at = now(); st2.room.deadline = now() + (D.tut ? 7000 : 10000);
       st2.players.filter(p => !p.me).forEach(p => later(1200 + rnd(5500), () => { p.loaded = true; bump(); }));
       return;
     }
@@ -3942,25 +4249,25 @@ const Demo = (() => {   // «Русская рулетка» без сервер
     st2.g = { id: 70000 + rnd(9999), round: 0, n: 0, evn: 0, evs: [], votes: 0, vote: null };
     if (st2.room.money) st2.players.forEach(p => { if (!p.me && Math.random() < .75) later(2000 + rnd(10000), () => { if (st2.room.phase === 'next' && !st2.g.round) { p.bet = pickOne([250, 250, 500, 500, 1000, 1500]); ev('bet', p.seat, { bet: p.bet }); bump(); } }); });
     sys('Игра начинается. Револьвер на шесть гнёзд, патроны — в случайных гнёздах.');
-    const r = st2.room; r.phase = 'next'; r.phase_at = now(); r.deadline = now() + RR.intro * 1000; bump();   // знакомство за столом, потом раунд 1 (как на сервере)
+    const r = st2.room; r.phase = 'next'; r.phase_at = now(); r.deadline = D.tut ? null : now() + RR.intro * 1000; bump();   // обучение: знакомство длится, пока идут подсказки (D.go)   // знакомство за столом, потом раунд 1 (как на сервере)
   }
   function newRound() {
     const g = st2.g, al = alive();
     g.round++; g.bullets = Math.min(RR.maxBul, (RR.bul[al.length] || 1) + (g.votes || 0));   // купленные патроны переходят в следующий раунд g.bul0 = g.bullets; g.added = 0; g.vused = []; g.vote = null; g.vby = null; g.vn = null;
     g.order = shuffle([0, 1, 2, 3, 4, 5]); g.ch = g.order.slice(0, g.bullets);   // гнёзда с патронами; патрон за голосование — следующий по порядку
     g.pos = rnd(6); g.clicks = 0;
-    g.first = pickOne(al).seat; g.turn = g.first;
+    g.first = D.tut && D.first && al.some(p => p.seat === D.first) ? D.first : pickOne(al).seat; D.first = 0; g.turn = g.first;   // обучение: первого выбирает сценарий
     ev('start', g.first, { round: g.round, bullets: g.bullets });
     sys(`Раунд ${g.round}: ${g.bullets} ${plural(g.bullets)} в барабане. Первым стреляет ${name(g.first)}.`);
     turnStart(RR.rdelay);
   }
   function turnStart(delay) {
     const g = st2.g, r = st2.room; g.n++; g.spins = 0;
-    r.phase = 'play'; r.phase_at = now() + delay; r.deadline = r.phase_at + RR.turn * 1000; bump();
+    r.phase = 'play'; r.phase_at = now() + delay; r.deadline = D.tut ? null : r.phase_at + RR.turn * 1000; bump();   // обучение: без таймера хода
     const p = st2.players.find(x => x.seat === g.turn);
-    if (!p.me) botTurn(p, g.n, delay);
+    if (!p.me && !D.tut) botTurn(p, g.n, delay);   // в обучении бот ходит по команде подсказки (D.bot)
     const vb = st2.players.find(x => x.seat === g.vby);   // бот выжил — иногда поднимает руку: +1 патрон следующему
-    if (vb && !vb.me && vb.alive && g.vn === g.n && g.bullets < RR.maxBul && alive().length > 2 && Math.random() < .4) {
+    if (!D.tut && vb && !vb.me && vb.alive && g.vn === g.n && g.bullets < RR.maxBul && alive().length > 2 && Math.random() < .4) {
       const n = g.n; later(delay + 1000 + rnd(2500), () => { if (st2 && st2.g === g && g.n === n && g.vn === n && st2.room.phase === 'play' && !g.vote && g.bullets < RR.maxBul) voteOpen(vb.seat); });
     }
   }
@@ -3969,12 +4276,19 @@ const Demo = (() => {   // «Русская рулетка» без сервер
   function voteOpen(seat) {
     const g = st2.g, r = st2.room, al = alive(), need = Math.ceil(al.length / 2);
     (g.vused = g.vused || []).push(seat); g.vn = null;
-    g.vote = { by: seat, at: now(), until: now() + RR.voteSec * 1000, need, yes: [seat], no: [], cost: vcost(), rem: (r.deadline - now()) / 1000 };
-    r.deadline = g.vote.until + 1000;
+    g.vote = { by: seat, at: now(), until: now() + (D.tut ? 45 : RR.voteSec) * 1000, need, yes: [seat], no: [], cost: vcost(), rem: (r.deadline - now()) / 1000 };
+    r.deadline = D.tut ? null : g.vote.until + 1000;
     ev('vote', seat, { need, cost: g.vote.cost });
     sys(`${name(seat)} поднимает руку: добавить патрон${g.vote.cost ? ` (−${g.vote.cost} ₽ из банка)` : ''}. Нужно «за»: ${need} из ${al.length}.`);
-    al.filter(p => !p.me && p.seat !== seat).forEach(p => later(1500 + rnd(3500), () => { const v = st2 && st2.g === g ? g.vote : null; if (v && v.by === seat && p.alive && !v.yes.includes(p.seat) && !v.no.includes(p.seat)) voteCast(p.seat, Math.random() < .55); }));
+    if (D.tut) { g.vote.tb = al.filter(p => !p.me && p.seat !== seat).map(p => p.seat); if (st2.players.find(x => x.seat === seat).me) tutBots(g); }   // обучение: боты голосуют «за» — после вашего голоса
+    else al.filter(p => !p.me && p.seat !== seat).forEach(p => later(1500 + rnd(3500), () => { const v = st2 && st2.g === g ? g.vote : null; if (v && v.by === seat && p.alive && !v.yes.includes(p.seat) && !v.no.includes(p.seat)) voteCast(p.seat, Math.random() < .55); }));
     bump(); voteCheck(false);
+  }
+  function tutBots(g) { const v = g.vote; if (!v || !v.tb) return; v.tb.forEach((s, i) => later(1600 + i * 800 + rnd(300), () => { if (st2 && st2.g === g && g.vote === v && !v.yes.includes(s) && !v.no.includes(s)) voteCast(s, true); })); v.tb = null; }
+  function fate(hit) {   // обучение — постановка: патрон в текущее гнездо или из него (меняем местами в порядке гнёзд, число патронов то же)
+    const g = st2.g, o = g.order, b = g.bullets, i = o.indexOf(g.pos);
+    if (hit && i >= b) { const j = b - 1; [o[i], o[j]] = [o[j], o[i]]; } else if (!hit && i < b) { const j = b + rnd(6 - b); [o[i], o[j]] = [o[j], o[i]]; }
+    g.ch = o.slice(0, b);
   }
   function voteCast(seat, yes) { const v = st2.g.vote; if (!v) return; (yes ? v.yes : v.no).push(seat); bump(); voteCheck(false); }
   function voteCheck(force) {
@@ -3983,7 +4297,7 @@ const Demo = (() => {   // «Русская рулетка» без сервер
     if (v.yes.length >= v.need) ok = true; else if (force || v.yes.length + Math.max(0, al - v.yes.length - v.no.length) < v.need) ok = false; else return;
     ok = ok && g.bullets < RR.maxBul;
     if (ok) { g.bullets++; g.added++; g.votes++; g.vspent = (g.vspent || 0) + v.cost; g.ch = g.order.slice(0, g.bullets); }
-    g.vote = null; if (r.phase === 'play') r.deadline = now() + Math.max(6, v.rem) * 1000;
+    g.vote = null; if (r.phase === 'play') r.deadline = D.tut ? null : now() + Math.max(6, v.rem) * 1000;
     ev('vote_end', v.by, { ok, yes: v.yes.length, no: v.no.length, bullets: g.bullets, cost: ok ? v.cost : 0 });
     sys(ok ? `Голосование прошло (${v.yes.length} «за»): в барабане ${g.bullets} ${plural(g.bullets)}.` : `Голосование не прошло (${v.yes.length} «за» из ${v.need} нужных).`);
     bump();
@@ -4000,7 +4314,8 @@ const Demo = (() => {   // «Русская рулетка» без сервер
   function nextSeat(s) { for (let i = 1; i <= NS; i++) { const t = (s - 1 + i) % NS + 1, p = st2.players.find(x => x.seat === t); if (p && p.alive) return t; } return s; }
   function shoot(seat, auto) {
     const g = st2.g, r = st2.room, p = st2.players.find(x => x.seat === seat);
-    if (p && p.me && D.dieMe) { D.dieMe = false; if (!g.ch.includes(g.pos)) g.ch[0] = g.pos; }   // проверка: KROT.dbg.die() — ваш следующий выстрел боевой (только демо)
+    if (p && p.me && D.dieMe) { D.dieMe = false; if (!g.ch.includes(g.pos)) g.ch[0] = g.pos; }
+    if (D.tut && p) { const want = !p.me && !!D.bang; D.bang = false; fate(want); }   // обучение: вы не погибаете, боты выбывают по плану   // проверка: KROT.dbg.die() — ваш следующий выстрел боевой (только демо)
     if (!g.ch.includes(g.pos)) {   // пусто: барабан на гнездо дальше, ход следующему
       g.pos = (g.pos + 1) % 6; g.clicks++; p.clicks++; ev('click', seat, { auto }); g.vby = seat; g.vn = g.n + 1;   // выжил — может поднять руку в следующий ход
       if (!p.me && Math.random() < .3) later(700, () => say(seat, pickOne(LINES.click)));
@@ -4009,7 +4324,7 @@ const Demo = (() => {   // «Русская рулетка» без сервер
     const left = alive().length; p.alive = false; p.place = left;
     ev('bang', seat, { auto, place: left });
     sys(`${p.name} выбывает — ${left} место.`);
-    r.phase = 'next'; r.phase_at = now(); r.deadline = now() + RR.next * 1000; bump();
+    r.phase = 'next'; r.phase_at = now(); r.deadline = D.tut ? (alive().length > 1 ? null : now() + 2600) : now() + RR.next * 1000; bump();   // обучение: пауза между раундами — пока идут подсказки; финал — итог сам
     const w = alive().find(x => !x.me); if (w && Math.random() < .6) later(1600, () => say(w.seat, pickOne(LINES.bang)));
   }
   function finish() {
@@ -4043,7 +4358,7 @@ const Demo = (() => {   // «Русская рулетка» без сервер
       if (!p.alive && r.phase !== 'lobby' && r.phase !== 'done') { D.onHead(p.seat, 0, -1); return; }
       if (Math.random() < .5) return;
       if (turn === p.seat) { D.onHead(p.seat, (Math.random() - .5) * .3, -.75); return; }
-      if ((r.phase === 'play' || r.phase === 'next') && D.onPad && Math.random() < .03) { D.onHead(p.seat, .59, -.63); D.onPad(p.seat, rnd(PADS.length)); return; }   // иногда жмёт кнопку звуковой панели (смотрит на неё)
+      // владелец 23.11: боты звуковую панель не нажимают (раньше иногда жали)
       const ex = SEAT[p.seat].x, ez = SEAT[p.seat].z, th = SEAT[p.seat].yaw, q = Math.random();
       let tx, ty, tz;
       if (turn && q < .7) { tx = SEAT[turn].x; ty = EYE; tz = SEAT[turn].z; }
@@ -4081,7 +4396,7 @@ const Demo = (() => {   // «Русская рулетка» без сервер
     if (n === 'rr_bet') {
       const g = st2.g, r = st2.room, me = st2.players.find(p => p.me), v = Math.round(+a.p_amount || 0);
       if (!r.money || me.bet == null) throw new Error('no money game');
-      if (!g || r.phase !== 'next' || g.round || now() >= r.deadline - 1000) throw new Error('bets closed');
+      if (!g || r.phase !== 'next' || g.round || (r.deadline && now() >= r.deadline - 1000)) throw new Error('bets closed');
       if (v < RR.minBet || v > RR.maxBet) throw new Error('bad bet');
       if (v - me.bet > D.bal) throw new Error('low balance');
       if (v !== me.bet) { D.bal -= v - me.bet; me.bet = v; ev('bet', me.seat, { bet: v }); bump(); }
@@ -4090,7 +4405,7 @@ const Demo = (() => {   // «Русская рулетка» без сервер
     if (n === 'rr_vote_start' || n === 'rr_vote') {
       const g = st2.g, r = st2.room, me = st2.players.find(p => p.me);
       if (n === 'rr_vote_start') {
-        if (!g || r.phase !== 'play' || !me.alive || now() >= r.deadline - 2000) throw new Error('not vote time');
+        if (!g || r.phase !== 'play' || !me.alive || (r.deadline && now() >= r.deadline - 2000)) throw new Error('not vote time');
         if (g.vote) throw new Error('vote on');
         if (g.bullets >= RR.maxBul) throw new Error('max bullets');
         if (alive().length <= 2) throw new Error('final no vote');
@@ -4100,7 +4415,7 @@ const Demo = (() => {   // «Русская рулетка» без сервер
       if (!g || !g.vote) throw new Error('no vote');
       if (!me.alive) throw new Error('not alive');
       if (g.vote.yes.includes(me.seat) || g.vote.no.includes(me.seat)) throw new Error('voted');
-      voteCast(me.seat, a.p_yes !== false); return tick();
+      voteCast(me.seat, a.p_yes !== false); if (D.tut) tutBots(g); return tick();
     }
     if (n === 'krot_chat_send') {
       const t = String(a.p_text || '').trim(); if (!t) throw new Error('empty');
@@ -4114,11 +4429,21 @@ const Demo = (() => {   // «Русская рулетка» без сервер
     if (n === 'krot_report') return { ok: true };
     throw new Error('unknown ' + n);
   };
-  D.stop = () => { clearInterval(iv); clearInterval(heads); iv = heads = 0; st2 = null; };
+  D.stop = () => { clearInterval(iv); clearInterval(heads); iv = heads = 0; st2 = null; D.first = 0; D.bang = false; };
+  // обучение (владелец 23.11): сценарий подсказок ведёт игру сам
+  D.go = (ms, first) => { if (!st2 || st2.room.deadline) return; D.first = first || 0; st2.room.phase_at = now(); st2.room.deadline = now() + ms; bump(); };   // дальше: знакомство / пауза между раундами; first — кто стреляет первым
+  D.bot = (spins, bang) => {   // ход бота по команде подсказки; bang — выстрел будет боевым
+    const g = st2 && st2.g; if (!g || st2.room.phase !== 'play') return; const p = st2.players.find(x => x.seat === g.turn); if (!p || p.me) return;
+    D.bang = !!bang; const n = g.n; let t = Math.max(0, st2.room.phase_at - now()) + 1100 + rnd(500);
+    if (Math.random() < .5) later(t - 700, () => { if (g.n === n) say(p.seat, pickOne(LINES.turn)); });
+    for (let i = 0; i < spins; i++) { later(t, () => whenFree(n, () => spin(p.seat))); t += 1300 + rnd(500); }
+    later(t + 1000 + rnd(600), () => whenFree(n, () => shoot(p.seat, false)));
+  };
+  D.tutVote = seat => { const g = st2 && st2.g; if (!g || st2.room.phase !== 'play' || g.vote || g.bullets >= RR.maxBul) return false; voteOpen(seat); return true; };   // бот поднимает руку
   D.skip = () => { if (st2 && st2.room.deadline) st2.room.deadline = now(); };
   D.vote = () => { const g = st2 && st2.g; if (!g || st2.room.phase !== 'play' || g.vote || g.bullets >= RR.maxBul || alive().length <= 2) return false; const b = alive().find(p => !p.me && p.seat !== g.turn); if (!b) return false; voteOpen(b.seat); return true; };   // проверка: бот поднимает руку сейчас (только демо)
   return D;
 })();
-K.dbg = { die: () => (DEMO_OK ? (Demo.dieMe = true) : null), vote: () => (DEMO_OK ? Demo.vote() : null), coins: n => (DEMO_OK ? coinsFly(n || 6) : null), voiceTest: n => (DEMO_OK ? voiceSelfTest(n) : null), voice: () => VC, vkey: d => (DEMO_OK ? vcKey(d) : null), state: () => S, skip: () => Demo.skip(), demo: () => api === Demo, mm: x => (DEMO_OK && x ? mmApply(x) : MM.st), world: () => (DEMO_OK ? G : null), gest: (s, k) => (DEMO_OK && G ? G.gest(s, k) : null),
+K.dbg = { tt: () => (DEMO_OK ? { i: TT.i, shown: TT.shown, fin: TT.fin, n: TS.length } : null), ttGo: i => (DEMO_OK ? ttGo(i) : null), die: () => (DEMO_OK ? (Demo.dieMe = true) : null), vote: () => (DEMO_OK ? Demo.vote() : null), coins: n => (DEMO_OK ? coinsFly(n || 6) : null), voiceTest: n => (DEMO_OK ? voiceSelfTest(n) : null), voice: () => VC, vkey: d => (DEMO_OK ? vcKey(d) : null), state: () => S, skip: () => Demo.skip(), demo: () => api === Demo, mm: x => (DEMO_OK && x ? mmApply(x) : MM.st), world: () => (DEMO_OK ? G : null), gest: (s, k) => (DEMO_OK && G ? G.gest(s, k) : null),
   sp: () => (DEMO_OK ? { AC, SPL, on: sp3d, bufs: Object.keys(sndBuf).filter(k => sndBuf[k] && sndBuf[k].duration), lr: spLR, snd: (k, at) => rrSound(k, 0, 0, null, at), pad: padDo, padRecv, padPlay, vcTrack, vcSet } : null) };   // для проверки из браузера (подставить состояние подбора — только localhost)
 })();
