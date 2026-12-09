@@ -66,6 +66,9 @@ async function test(){
   await submit(4);
   { const q=(await db.query("select v from author_list('review') v")).rows.map(r=>r.v).find(c=>c.id===a); assert.ok(q&&q.author==='Игрок'&&'ava' in q&&q.submitted&&Array.isArray(q.odds)); }   // модерация: автор и время заявки (09.12)
   await review(5,true);
+  { const pv='data:image/jpeg;base64,QUJD'; await db.exec("set test.mod='on'"); assert.equal(await scalar('select author_set_preview($1,$2)',[a,pv]),true);
+    assert.equal((await scalar("select design->>'preview' from author_cases where id=$1",[a])),pv); await assert.rejects(scalar('select author_set_preview($1,$2)',[a,'data:image/png;base64,QQ==']),/снимок/);
+    await db.exec("set test.mod='off'"); await assert.rejects(scalar('select author_set_preview($1,$2)',[a,pv]),/прав/); await db.exec("set test.mod='on'"); }   // снимок для витрины (09.12)
   await db.exec("set test.mod='off'"); await uid(buyer);
   const row=await scalar("select author_list('public')");assert.equal(row.title,'Тест');assert.equal(row.odds,undefined);
   assert.equal(row.risk,'High');

@@ -540,4 +540,17 @@ revoke all on function public._author_span(text),public._author_cutoff(text),pub
 grant execute on function public.author_bets_view(uuid) to anon,authenticated;
 grant execute on function public.author_bet(uuid,text,text,numeric) to authenticated;
 
+-- Обновить снимок кейса для витрины (09.12, кнопка «Обновить снимки» в модерации): только модератор (право «Витрина» / владелец);
+-- меняет только design.preview (jpeg), опубликованным и ожидающим модерации; ревизию не трогает.
+create or replace function public.author_set_preview(p_id uuid,p_preview text) returns boolean
+language plpgsql security definer set search_path='' as $$
+begin
+  if not public.has_perm('shop') then raise exception 'Нет прав на модерацию'; end if;
+  if coalesce(p_preview,'') !~ '^data:image/jpeg;base64,[A-Za-z0-9+/=]+$' or octet_length(p_preview)>400000 then raise exception 'Неверный снимок'; end if;
+  update public.author_cases set design=jsonb_set(design,'{preview}',to_jsonb(p_preview)) where id=p_id and status in ('published','pending');
+  return found;
+end $$;
+revoke all on function public.author_set_preview(uuid,text) from public,anon,authenticated;
+grant execute on function public.author_set_preview(uuid,text) to authenticated;
+
 commit;

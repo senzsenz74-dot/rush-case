@@ -127,7 +127,7 @@ export async function mountMarket(root, id, { rpc, esc, preview, prc, skin, img,
   const view3d = async () => {
     if (low?.()) return null;
     if (viewer && (await viewer)?.alive === false) viewer = null;   // просмотрщик выключился (сброс видеокарты) — создаём новый
-    return (viewer ||= import('./author-view.js?v=8').then(m => m.mountView()).catch(() => null));
+    return (viewer ||= import('./author-view.js?v=9').then(m => m.mountView()).catch(() => null));
   };
   const fmt = v => prc(v);
   root.innerHTML = `<div class="mk">

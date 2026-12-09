@@ -116,3 +116,39 @@ export async function mountView() {
   loop();
   return { canvas, show, dispose, get alive() { return alive; } };
 }
+
+// Снимок кейса для витрины (09.12, кнопка «Обновить снимки» в модерации): как preview() мастерской — 1200×800,
+// ракурс и расстояние те же, ровный фон 0x242931 (витрина вырежет фон). Один скрытый WebGL на все снимки.
+let snapR = null;
+export async function snapshot(design) {
+  const { scene: src } = await loadCase();
+  if (!snapR) {
+    const c = document.createElement('canvas'); c.width = 1200; c.height = 800;
+    const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, preserveDrawingBuffer: true });
+    r.setPixelRatio(1); r.setSize(1200, 800, false); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = .9;
+    const pm = new THREE.PMREMGenerator(r), env = pm.fromScene(new RoomEnvironment(), .04); pm.dispose();
+    snapR = { r, env };
+  }
+  const { r, env } = snapR, world = new THREE.Scene();
+  world.background = new THREE.Color(0x242931); world.environment = env.texture; world.environmentIntensity = .45;
+  world.add(new THREE.HemisphereLight(0xc8d8ea, 0x1a2229, .6));
+  const key = new THREE.SpotLight(0xfff1e2, 90, 16, .5, .55, 1.4); key.position.set(0, 8.5, -1.5); world.add(key, key.target);
+  const front = new THREE.DirectionalLight(0xdfe9ff, 1.4); front.position.set(1.5, 3, -6); world.add(front);
+  const rim = new THREE.DirectionalLight(0x4ea4ff, 1.6); rim.position.set(-5, 3, 3); world.add(rim);
+  const rim2 = new THREE.DirectionalLight(0xff8a3a, 1.6); rim2.position.set(5, 3, 3); world.add(rim2);
+  const holder = src.clone(true), root = holder.getObjectByName('CASE_ROOT') || holder; if (root !== holder) root.quaternion.identity();
+  const fit = new THREE.Group(); fit.add(holder); world.add(fit); world.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(root, true);
+  const raw = box.getSize(new THREE.Vector3()), k = 2.3 / Math.max(raw.x, raw.y, raw.z), c0 = box.getCenter(new THREE.Vector3());
+  fit.scale.setScalar(k); fit.position.set(-c0.x * k, -box.min.y * k, -c0.z * k); world.updateMatrixWorld(true);
+  box = new THREE.Box3().setFromObject(root, true); const sy = box.getSize(new THREE.Vector3()).y;
+  const look = dressCase(root, structuredClone(design || {}), { hide: ['LOGO_BLAST', 'KEY'] }); look.stickers();
+  const cam = new THREE.PerspectiveCamera(36, 1.5, .05, 90), D = 4.3;
+  cam.position.set(Math.sin(Math.PI + .5) * Math.sin(1.2) * D, sy * .42 + Math.cos(1.2) * D, Math.cos(Math.PI + .5) * Math.sin(1.2) * D); cam.lookAt(0, sy * .42, 0);
+  r.render(world, cam);                               // собрать шейдеры
+  await new Promise(res => setTimeout(res, 1500));    // наклейки рисуются асинхронно
+  r.render(world, cam);
+  const url = r.domElement.toDataURL('image/jpeg', .9);
+  look.dispose();
+  return url;
+}

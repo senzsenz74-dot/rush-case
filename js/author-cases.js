@@ -470,11 +470,12 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
   async function queue(box) {
     try{
       const rows=await list('review');
-      box.innerHTML=`<div class="amq-h"><h3>Авторские кейсы на модерации</h3><b class="amq-n${rows.length?' on':''}">${rows.length}</b></div>`+(rows.length?`<div class="amq-list">${rows.map(a=>`<button type="button" class="amq-card" data-review="${esc(a.id)}">
+      box.innerHTML=`<div class="amq-h"><h3>Авторские кейсы на модерации</h3><b class="amq-n${rows.length?' on':''}">${rows.length}</b><button type="button" class="amq-refresh" data-refresh title="Перерисовать картинки всех опубликованных кейсов тем же 3D — чётко, 1200×800">Обновить снимки витрины</button></div>`+(rows.length?`<div class="amq-list">${rows.map(a=>`<button type="button" class="amq-card" data-review="${esc(a.id)}">
           <img src="${preview(a)}" alt="" data-crop><span class="amq-t"><b>${esc(a.title||'Без названия')}</b><small>${avaBox(a.author,a.ava)}${esc(a.author||'Игрок')} · ${a.submitted?ago(a.submitted):''}</small></span>
           <span class="amq-p">${a.price==null?'—':prc(a.price)}<small>${(a.names||[]).length} скинов</small></span><span class="amq-go">Проверить ›</span></button>`).join('')}</div>`:'<p class="amq-empty">Новых заявок нет — когда игрок оплатит размещение, заявка появится здесь.</p>');
       box.querySelectorAll('img[data-crop]').forEach(fitCatalogCover);
       box.onclick=async e=>{
+        const rb=e.target.closest('[data-refresh]');if(rb)return refreshShots(rb);
         const id=e.target.closest('[data-review]')?.dataset.review;if(!id)return;
         try{const [a]=await list('review',id);if(a)review(a,()=>queue(box));else await queue(box);}catch(err){report(err);}
       };
@@ -510,7 +511,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     let viewer=null,busy=false;
     const shut=()=>{viewer?.dispose();ov.remove();removeEventListener('keydown',esc_);};
     const esc_=e=>{if(e.key==='Escape')shut();};addEventListener('keydown',esc_);
-    import('./author-view.js?v=5').then(m=>m.mountView()).then(v=>{
+    import('./author-view.js?v=9').then(m=>m.mountView()).then(v=>{
       if(!ov.isConnected)return v.dispose();viewer=v;const cov=ov.querySelector('.mk-cover');cov.prepend(v.canvas);
       v.show(a.design,a.id).then(()=>cov.classList.add('is-3d'));
     }).catch(()=>{});
@@ -526,6 +527,21 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     };
   }
   const reviewList=()=>list('review');
+  // «Обновить снимки витрины» (09.12): каждый опубликованный кейс перерисовывается 3D (как preview мастерской, 1200×800) и сохраняется
+  async function refreshShots(b){
+    if(b.disabled)return;b.disabled=true;
+    try{
+      const {snapshot}=await import('./author-view.js?v=9');
+      const rows=await list('public');let n=0;
+      for(const [i,r] of rows.entries()){
+        b.textContent=`Снимки ${i+1} / ${rows.length}…`;
+        const [full]=await list('public',r.id);if(!full?.design)continue;
+        await rpc('author_set_preview',{p_id:r.id,p_preview:await snapshot(full.design)});n++;
+      }
+      toast(`Обновлено снимков: ${n} — витрина и биржа покажут их после обновления страницы`);
+    }catch(err){report(err);}
+    finally{b.disabled=false;b.textContent='Обновить снимки витрины';}
+  }
   async function catalog(box) {
     try{
       const rows=await list('public');
@@ -538,7 +554,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       box.onclick=e=>{const a=rows.find(v=>v.id===e.target.closest('[data-author]')?.dataset.author);if(a)location.hash='#/case/a-'+a.id;};   // обычная сцена открытия
     }catch(err){if(box.isConnected)box.insertAdjacentHTML('beforebegin','<p role="status">Не удалось загрузить авторские кейсы</p>');}
   }
-  const market=(root,id)=>import('./author-market.js?v=17').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview,prc,img,skin:n=>items.find(x=>x.name===n),cover:fitCatalogCover,low:gfxLow,user,auth,deposit}));
+  const market=(root,id)=>import('./author-market.js?v=18').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview,prc,img,skin:n=>items.find(x=>x.name===n),cover:fitCatalogCover,low:gfxLow,user,auth,deposit}));
   async function publicCase(id){const [a]=await list('public',id);return a&&a.status==='published'?a:null;}
   // инвентарь (09.12): мои кейсы предметами — стоимость, % за сутки, статус; продажа сайту
   async function invList(){

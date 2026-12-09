@@ -4685,7 +4685,7 @@ function auMusic() {
   }, 100);
 }
 function authorUI() {
-  return authorTools ||= import('./author-cases.js?v=ws31').then(({authorCases}) => authorCases({
+  return authorTools ||= import('./author-cases.js?v=ws32').then(({authorCases}) => authorCases({
     sb, user: () => st.user?.sb, auth: () => openAuth('login'), apply: sbApply,
     toast, esc, prc, pfWin, items: ITEMS, skins: SK, rar: RAR, img: imgUrl, close: closeModal, ixTile, gfxLow: () => GFX.low, deposit: () => openDeposit(), sfx: { fall: () => Snd.playCtl(C2S.fall, C2S.vol, .26), music: auMusic }   // .26 с — в fall.wav удар на 0,27 с: играем сразу с удара
   }));

@@ -605,3 +605,4 @@ body:has(#caseMarket)::before,body:has(#myCases)::before{inset:-4px;background:v
 .amod-no:hover:not(:disabled){background:rgb(255 95 109 / 22%)}
 .amod-ok{height:46px;font-size:18px}.amod-foot button:disabled{opacity:.5;cursor:default}
 @media (max-width:860px){.amod-grid{grid-template-columns:1fr}.amod-stage{border-right:0;border-bottom:1px solid var(--line)}.amod-kpi{grid-template-columns:1fr 1fr}.amod-foot{grid-template-columns:1fr}.amq-card{grid-template-columns:56px minmax(0,1fr) auto}.amq-go{display:none}}
+.amq-refresh{margin-left:auto;padding:7px 12px;background:rgb(255 255 255 / 5%);border:1px solid var(--line);border-radius:2px;color:#c6d6df;font:500 13px 'Oswald',var(--ff);text-transform:uppercase;letter-spacing:.03em;cursor:pointer}.amq-refresh:hover:not(:disabled){border-color:var(--sky);color:var(--sky)}.amq-refresh:disabled{opacity:.6;cursor:default}   /* «Обновить снимки витрины» (09.12) */
