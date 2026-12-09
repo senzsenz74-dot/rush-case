@@ -22,7 +22,7 @@ const demo = JSON.parse(fs.readFileSync(path.join(root, 'tools/author-demo.json'
       const THREE = await import('three');
       const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
       const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
-      const { dressCase } = await import('/js/author-look.js?v=3');
+      const { dressCase } = await import('/js/author-look.js?v=4');
       const W = 640, H = 400, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
       renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;

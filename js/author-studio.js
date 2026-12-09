@@ -9,8 +9,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { loadArena } from './author-arena.js?v=21';
 
 // Оформление (узоры, покрытия, износ, наклейки) — общий модуль: тот же вид в мастерской и в сцене открытия
-import { dressCase, PARTS, ensureParts } from './author-look.js?v=3';
-export { PARTS, PATTERNS, WEARS, FINISHES, blankParts, ensureParts } from './author-look.js?v=3';
+import { dressCase, PARTS, ensureParts } from './author-look.js?v=4';
+export { PARTS, PATTERNS, WEARS, FINISHES, blankParts, ensureParts } from './author-look.js?v=4';
 export { LIB, LIB_BY, STICKER_GROUPS, STICKER_FINS, STICKER_MAX, TEXT_FONTS, TEXT_COLORS, stickerCanvas } from './author-stickers.js?v=1';
 
 function dotTexture() {
@@ -365,7 +365,9 @@ export async function mountStudio(canvas, design, hooks = {}) {
       // Чистый снимок для витрины: только кейс на ровном фоне (каталог вырежет фон)
       const hide = [arena?.root, fx].filter(Boolean), bg = world.background, fog = world.fog;
       const keep = { p: caseGroup.position.clone(), r: caseGroup.rotation.clone(), s: caseGroup.scale.clone() };
-      hide.forEach(o => o.visible = false); world.background = new THREE.Color(0x242931); world.fog = null;
+      // дымку не убираем (world.fog = null пересобирал шейдеры всей арены — первое сохранение/оплата висели ~7 с), а отодвигаем за кейс
+      const fogK = world.fog && [world.fog.near, world.fog.far]; if (world.fog) { world.fog.near = 1e4; world.fog.far = 2e4; }
+      hide.forEach(o => o.visible = false); world.background = new THREE.Color(0x242931);
       caseGroup.position.set(0, 0, 0); caseGroup.rotation.set(0, 0, 0); caseGroup.scale.set(1, 1, 1); decalBox.visible = true;
       // снимок крупный и чёткий (владелец 09.12: «каким качеством выставляются картинки»): 1200×800, камера ближе к кейсу
       const keepSize = renderer.getSize(new THREE.Vector2()), keepPR = renderer.getPixelRatio(), W = 1200, H = 800;
@@ -378,7 +380,7 @@ export async function mountStudio(canvas, design, hooks = {}) {
       const out = document.createElement('canvas'); out.width = W; out.height = H;
       out.getContext('2d').drawImage(canvas, 0, 0, W, H);
       renderer.setPixelRatio(keepPR); renderer.setSize(keepSize.x, keepSize.y, false);
-      hide.forEach(o => o.visible = true); world.background = bg; world.fog = fog;
+      hide.forEach(o => o.visible = true); world.background = bg; if (fogK) { world.fog.near = fogK[0]; world.fog.far = fogK[1]; }
       caseGroup.position.copy(keep.p); caseGroup.rotation.copy(keep.r); caseGroup.scale.copy(keep.s);
       return out.toDataURL('image/jpeg', .9);
     },

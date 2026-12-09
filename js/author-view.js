@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { dressCase } from './author-look.js?v=3';
+import { dressCase } from './author-look.js?v=4';
 
 let glb;
 const loadCase = () => glb ||= new GLTFLoader().loadAsync('assets/cs2case/case.glb');

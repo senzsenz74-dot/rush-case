@@ -344,10 +344,11 @@ export function dressCase(root, design, { hide = ['LOGO_BLAST'] } = {}) {
       u.uAngle.value = THREE.MathUtils.degToRad(+d.a || 0);
       u.uSeed.value = +d.r || 0;
       u.uGlow.value = fin.glow || 0; u.uHolo.value = fin.holo || 0;
+      // лак и радужка всегда чуть-чуть включены (незаметно): тогда шейдер один на все покрытия и не пересобирается
+      // при смене покрытия/стиля — раньше первый выбор «Голограммы» подвешивал страницу на ~13 с (владелец 09.12)
       for (const mat of mats[p.id]) {
-        const before = [mat.clearcoat > 0, mat.iridescence > 0];
         Object.assign(mat, { clearcoat: 0, clearcoatRoughness: 0, iridescence: 0 }, fin.m);
-        if (before[0] !== mat.clearcoat > 0 || before[1] !== mat.iridescence > 0) mat.needsUpdate = true;
+        mat.clearcoat = Math.max(mat.clearcoat, 1e-4); mat.iridescence = Math.max(mat.iridescence, 1e-4);
       }
     }
     S.uWear.value = THREE.MathUtils.clamp(+design.wear || 0, 0, 1);

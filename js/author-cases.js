@@ -80,7 +80,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     m.className='aw';
     root.replaceChildren(m);
     m.innerHTML='<p class="aw-wait">Готовим мастерскую…</p>';
-    import('./author-studio.js?v=50').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
+    import('./author-studio.js?v=52').then(S=>{if(m.isConnected)workshop(root,m,a,S);})
       .catch(()=>{m.innerHTML='<p class="aw-wait">Мастерская не загрузилась. Обновите страницу.</p>';});
   }
   const SWATCHES=['#f2f6f8','#c9ced4','#8a9098','#4a5058','#1b1f24','#08090b','#84d9fd','#2f8cff','#1a3cff','#6a3cff','#b04cff','#ff4fd8','#ff3b5c','#e81e1e','#8b0f0f','#ff7a1a','#ffb800','#f5e04a','#d8b45a','#9a7a35','#7dff4a','#22c55e','#0f766e','#5b4636'];
@@ -308,7 +308,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       low:gfxLow?.(),
       onPick:id=>{part=id;all=false;if(tab==='logo')tab='paint';draw();},
       onStickerMoved:()=>{},
-    }).then(x=>{model=x;go(+m.dataset.step);}).catch(()=>{q('[data-load]')?.remove();q('[data-note]').textContent='3D-модель не загрузилась. Проверьте подключение и откройте мастерскую снова.';});
+    }).then(x=>{model=x;setTimeout(()=>{try{x.preview();}catch{}},250);/* пробный снимок, пока уходит экран загрузки: шейдеры снимка собраны заранее, «Оплатить» не подвиснет (09.12) */go(+m.dataset.step);}).catch(()=>{q('[data-load]')?.remove();q('[data-note]').textContent='3D-модель не загрузилась. Проверьте подключение и откройте мастерскую снова.';});
     m.oninput=e=>{
       const t=e.target;
       if(t.dataset.own!=null){const v=t.value;apply(d=>{d.c[slot]=v;});return;}
@@ -511,7 +511,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
     let viewer=null,busy=false;
     const shut=()=>{viewer?.dispose();ov.remove();removeEventListener('keydown',esc_);};
     const esc_=e=>{if(e.key==='Escape')shut();};addEventListener('keydown',esc_);
-    import('./author-view.js?v=9').then(m=>m.mountView()).then(v=>{
+    import('./author-view.js?v=10').then(m=>m.mountView()).then(v=>{
       if(!ov.isConnected)return v.dispose();viewer=v;const cov=ov.querySelector('.mk-cover');cov.prepend(v.canvas);
       v.show(a.design,a.id).then(()=>cov.classList.add('is-3d'));
     }).catch(()=>{});
@@ -531,7 +531,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
   async function refreshShots(b){
     if(b.disabled)return;b.disabled=true;
     try{
-      const {snapshot}=await import('./author-view.js?v=9');
+      const {snapshot}=await import('./author-view.js?v=10');
       const rows=await list('public');let n=0;
       for(const [i,r] of rows.entries()){
         b.textContent=`Снимки ${i+1} / ${rows.length}…`;
@@ -554,7 +554,7 @@ export function authorCases({sb,user,auth,apply,toast,esc,prc,pfWin,items,skins,
       box.onclick=e=>{const a=rows.find(v=>v.id===e.target.closest('[data-author]')?.dataset.author);if(a)location.hash='#/case/a-'+a.id;};   // обычная сцена открытия
     }catch(err){if(box.isConnected)box.insertAdjacentHTML('beforebegin','<p role="status">Не удалось загрузить авторские кейсы</p>');}
   }
-  const market=(root,id)=>import('./author-market.js?v=18').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview,prc,img,skin:n=>items.find(x=>x.name===n),cover:fitCatalogCover,low:gfxLow,user,auth,deposit}));
+  const market=(root,id)=>import('./author-market.js?v=19').then(({mountMarket})=>mountMarket(root,id,{rpc,esc,preview,prc,img,skin:n=>items.find(x=>x.name===n),cover:fitCatalogCover,low:gfxLow,user,auth,deposit}));
   async function publicCase(id){const [a]=await list('public',id);return a&&a.status==='published'?a:null;}
   // инвентарь (09.12): мои кейсы предметами — стоимость, % за сутки, статус; продажа сайту
   async function invList(){
