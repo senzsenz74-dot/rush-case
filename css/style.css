@@ -2930,12 +2930,12 @@ html{overflow-x:clip}
 .sh-tt p{color:rgba(240,234,222,.8);text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 12px rgba(0,0,0,.9)}
 .sh-tt h2,.sh-tt h3{filter:drop-shadow(0 2px 2px rgba(0,0,0,.9)) drop-shadow(0 4px 14px rgba(0,0,0,.8))}
 /* лента LIVE: значок апгрейда / контракта в углу записи */
-.ld-t{position:absolute;top:5px;left:5px;z-index:2;height:17px;padding:0 5px 0 3px;border-radius:2px;display:flex;align-items:center;gap:3px;color:#0b0d10;background:var(--ltc);box-shadow:0 1px 4px rgba(0,0,0,.45);font:600 13px/1 'Sofia Sans Extra Condensed',var(--ff);letter-spacing:.02em;font-variant-numeric:tabular-nums}
-.ld-t b{font-weight:inherit}
+.ld-t{position:absolute;top:5px;left:5px;z-index:2;height:17px;padding:0 3px;border-radius:2px;display:flex;align-items:center;gap:3px;color:#0b0d10;background:var(--ltc);box-shadow:0 1px 4px rgba(0,0,0,.45);font:600 13px/1 'Sofia Sans Extra Condensed',var(--ff);letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.ld-h{display:none}
 .ld-t svg{width:12px;height:12px;stroke-width:2.6}
-.ld-t.lt-upg{--ltc:#5fe38a}
-.ld-t.lt-con{--ltc:#ffb547}
-.ld-t.lt-crash{--ltc:#ff5a48}
+.lt-upg{--ltc:#5fe38a}
+.lt-con{--ltc:#ffb547}
+.lt-crash{--ltc:#ff5a48}
 .ld-t.lt-case{width:26px;height:20px;padding:0;background:rgba(8,10,14,.6) center/contain no-repeat;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 1px 4px rgba(0,0,0,.45)}
 .ld-crash .ld-u small{color:#ff9d92}
 /* появление новой записи: плашка (игра / фото кейса) и значок стрика мягко проявляются, когда карточка уже приехала (владелец 09.12) */
@@ -4464,7 +4464,7 @@ body.pg-tower::after{content:"";display:block;position:fixed;inset:0;z-index:-1;
 .tw-h1.cash b{color:#86efac}
 .tw-h1 img{grid-row:1/3;grid-column:2;width:54px;aspect-ratio:4/3;object-fit:contain;border-radius:8px;background:linear-gradient(180deg,var(--rc-a),var(--rc-b))}
 .tw-h1 em{font-style:normal;font-size:12px;font-weight:800;color:#fff}
-.ld-t.lt-tower{--ltc:#a78bfa}
+.lt-tower{--ltc:#a78bfa}
 @media (max-width:980px){
   .tw-main{grid-template-columns:1fr;gap:30px}
   .tw-bet{position:static}
@@ -4869,7 +4869,7 @@ body.pg-home::after{content:"";display:block;position:fixed;inset:0;z-index:-1;p
   .ld-w{top:calc(var(--u)*27);font:700 calc(var(--u)*14.3)/calc(var(--u)*18) var(--ff);color:#fff;text-transform:uppercase}
   .ld-f{top:calc(var(--u)*45);font:500 calc(var(--u)*12.6)/calc(var(--u)*18) var(--ff);color:#a3a4a3}
   .ld-fs{display:none}.ld-fl{display:inline}
-  .ld-t{left:calc(var(--u)*12);top:calc(var(--u)*13);height:calc(var(--u)*18);padding:0 calc(var(--u)*5) 0 calc(var(--u)*3);gap:calc(var(--u)*3);font-size:calc(var(--u)*14)}
+  .ld-t{left:calc(var(--u)*12);top:calc(var(--u)*13);height:calc(var(--u)*18);padding:0 calc(var(--u)*3);gap:calc(var(--u)*3);font-size:calc(var(--u)*14)}
   .ld-t svg{width:calc(var(--u)*12);height:calc(var(--u)*12)}
   .ld-t.lt-case{width:calc(var(--u)*28);height:calc(var(--u)*21);padding:0}
   .ld.mine{box-shadow:none}.ld.mine::before{outline:calc(var(--u)*2) solid var(--gold);outline-offset:calc(var(--u)*-2)}
@@ -4938,6 +4938,20 @@ body.pg-home::after{content:"";display:block;position:fixed;inset:0;z-index:-1;p
   .ld:hover .ld-u b{opacity:1;transform:none}
 }
 @media (prefers-reduced-motion:reduce){.ld-w,.ld-f,.ld-u .ava.xs,.ld-u b{transition:none}}
+/* лента LIVE, наведение (владелец 09.12): оружие размывается, по центру картинки — крупный значок режима с иксом или крупное фото кейса; маленький значок в углу прячется */
+@media (min-width:1025px) and (hover:hover){
+  .ld img{transition:transform .3s,filter .25s}
+  .ld:hover img{filter:blur(calc(var(--u)*3)) brightness(.5)}
+  .ld-t{transition:opacity .2s}
+  .ld:hover .ld-t{opacity:0}
+  .ld-h{position:absolute;z-index:2;left:calc(var(--u)*9);top:calc(var(--u)*10);width:calc(var(--u)*94);height:calc(var(--u)*66);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--u)*5);opacity:0;transform:scale(.9);transition:opacity .22s ease,transform .28s ease-out;pointer-events:none}
+  .ld-h i{display:grid;place-items:center;width:calc(var(--u)*28);height:calc(var(--u)*28);border-radius:2px;background:var(--ltc);color:#0b0d10}
+  .ld-h svg{width:calc(var(--u)*19);height:calc(var(--u)*19);stroke-width:2.4}
+  .ld-h b{font:600 calc(var(--u)*22)/1 'Sofia Sans Extra Condensed',var(--ff);color:var(--ltc);letter-spacing:.02em;font-variant-numeric:tabular-nums;text-shadow:0 1px 4px rgba(0,0,0,.9)}
+  .ld-h.lt-case{left:calc(var(--u)*14);top:calc(var(--u)*13);width:calc(var(--u)*84);height:calc(var(--u)*60);background:center/contain no-repeat;filter:drop-shadow(0 calc(var(--u)*3) calc(var(--u)*6) rgba(0,0,0,.6))}
+  .ld:hover .ld-h{opacity:1;transform:none}
+}
+@media (prefers-reduced-motion:reduce){.ld img,.ld-t,.ld-h{transition:none}}
 
 /* ===== шапка как верхняя панель CS2 (образец владельца), «Кейсы» посередине; профиль, звание и баланс — в панели ленты ===== */
 #liveUser{display:none}
