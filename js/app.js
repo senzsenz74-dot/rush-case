@@ -3298,7 +3298,7 @@ function pushLive(d) {
 }
 /* Лента одинаковая у всех: «фоновые» дропы не случайны, а вычисляются из номера секунды (общий генератор с зерном) —
    каждый браузер получает ту же последовательность; часы сверяются с сервером. Дропы реальных игроков — из базы (live_drops) в реальном времени. */
-const LIVE_P = .83; // доля секунд, в которые падает дроп (в среднем раз в ~1,2 с; владелец 09.12)
+const LIVE_P = .83; // в среднем дропов в секунду (раз в ~1,2 с; владелец 09.12) — держат пропорции liveCount
 let liveOff = 0;    // поправка часов браузера к серверу
 const liveNow = () => Date.now() + liveOff;
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -3310,11 +3310,27 @@ function botStreak(u, ts) {
   const R = mulberry(h ^ 0x2f6b), on = R() < .32, len = 14 + Math.floor(62 * R() ** 1.8), sh = Math.floor(R() * 400);
   return on ? (Math.floor((ts / 1000 + 10800) / 86400) + sh) % len : 0;
 }
-function fakeDropAt(sec) { const d = fakeDropRaw(sec); if (d) d.sk = botStreak(d.u, d.ts); return d; }
-function fakeDropRaw(sec) {
-  const R = mulberry(Math.imul(sec, 2654435761) ^ 0x5bd1e995);
-  if (R() > LIVE_P) return null;
-  const pk = arr => arr[Math.floor(R() * arr.length)], u = pk(NICKS), k = R(), ts = sec * 1000;
+/* ритм ленты (владелец 09.12): время режется на отрезки по 5 с, у каждого свой характер — тишина (ничего 5 с),
+   пачка (в одну секунду 3–4 дропа почти разом) или обычный поток; в среднем ~LIVE_P дропа в секунду */
+function liveCount(sec) {
+  const seg = Math.floor(sec / 5), S = mulberry(Math.imul(seg, 0x27d4eb2d) ^ 0x165667b1), m = S(), bs = Math.floor(S() * 5), bn = S() < .5 ? 3 : 4;
+  const r = mulberry(Math.imul(sec, 2654435761) ^ 0x5bd1e995)(), quiet = g => mulberry(Math.imul(g, 0x27d4eb2d) ^ 0x165667b1)() < .2;
+  if (m < .2 && !quiet(seg - 1)) return 0; // тишина не два отрезка подряд
+  if (m < .42) return sec - seg * 5 === bs ? bn : r < .35 ? 1 : 0;
+  return r < .12 ? 2 : r < .95 ? 1 : 0;
+}
+// все дропы секунды по порядку: в пачке — через ~0,2 с друг за другом
+function fakeDropsAt(sec) {
+  const n = liveCount(sec), out = [];
+  for (let i = 0; i < n; i++) {
+    const off = n > 2 ? i * 190 + Math.floor(mulberry(sec * 7 + i)() * 60) : Math.floor(mulberry(sec * 7 + i)() * (n > 1 ? 450 : 900)) + i * 450;
+    const d = fakeDropRaw(sec, i, sec * 1000 + off); d.sk = botStreak(d.u, d.ts); out.push(d);
+  }
+  return out;
+}
+function fakeDropRaw(sec, i, ts) {
+  const R = mulberry(Math.imul(sec, 2654435761) ^ 0x5bd1e995 ^ Math.imul(i + 1, 0x9e3779b9));
+  const pk = arr => arr[Math.floor(R() * arr.length)], u = pk(NICKS), k = R();
   // апгрейд: скин дороже ставки в 1,5–10 раз (чаще — небольшие множители)
   if (k < .18) { const x = 1.5 + 8.5 * R() ** 2.2, sk = LIVE_SKINS[Math.floor(LIVE_SKINS.length * R() ** 1.6)]; return { n: sk.name, t: 'upg', x, u, ts }; }
   // контракт: результат от ×0,25 до ×4 к сумме дела (чаще около ×1)
@@ -3331,17 +3347,27 @@ function fakeDropRaw(sec) {
   return { n: it.name, c: c.id, u, ts };
 }
 let liveSec = 0;
+const liveQ = []; // дропы, уже вычисленные на ближайшую секунду: выходят в ленту, когда наступает их время
+// история ленты при загрузке: последние ~60 дропов до текущей секунды
+function liveFill() {
+  const now = Math.floor(liveNow() / 1000); liveQ.length = 0;
+  for (let sec = now - 1; sec > now - 400 && liveBuf.length < 60; sec--) { const a = fakeDropsAt(sec); for (let i = a.length - 1; i >= 0; i--) liveBuf.push(a[i]); }
+  liveSec = now - 1;
+}
 const liveSeen = new Set(); // id реальных дропов, уже показанных
 function liveRealRow(r) { return { uid: r.uid, n: r.n, t: r.t === 'case' ? undefined : r.t, c: r.c, x: +r.x || 0, u: r.name, ts: Date.parse(r.ts) - liveOff, mine: !!(st.user && r.uid === st.user.id), id: r.id, sk: +r.sk || 0 }; }
 function initLive() {
-  const now = Math.floor(liveNow() / 1000);
-  for (let sec = now; sec > now - 400 && liveBuf.length < 60; sec--) { const d = fakeDropAt(sec); if (d) liveBuf.push(d); }
-  liveSec = now;
+  liveFill();
   renderLive();
   $('#liveTrack').addEventListener('mouseover', liveAvaLoad);
   $('#liveTrack').addEventListener('mouseleave', () => { if (liveStale) renderLive(); });
   $$('[data-live]').forEach(b => b.onclick = () => { liveFilter = b.dataset.live; $$('[data-live]').forEach(x => x.classList.toggle('on', x === b)); renderLive(); });
-  setInterval(() => { const now = Math.floor(liveNow() / 1000); if (now - liveSec > 30) liveSec = now - 30; while (liveSec < now) { liveSec++; const d = fakeDropAt(liveSec); if (d) pushLive(d); } }, 250);
+  setInterval(() => {
+    const ms = liveNow(), now = Math.floor(ms / 1000);
+    if (now - liveSec > 30) { liveSec = now - 30; liveQ.length = 0; } // вкладка спала — старое не догоняем
+    while (liveSec < now + 1) { liveSec++; liveQ.push(...fakeDropsAt(liveSec)); }
+    while (liveQ.length && liveQ[0].ts <= ms) pushLive(liveQ.shift());
+  }, 100);
   liveSync();
 }
 // аватарка автора дропа: при первом наведении берём из публичной карточки игрока и запоминаем
@@ -3372,7 +3398,7 @@ async function liveSync() {
   if (!sb) return;
   try {
     const t0 = Date.now(), r = await fetch(SB_URL + '/rest/v1/live_drops?select=id&limit=1', { headers: { apikey: SB_KEY } }), d = Date.parse(r.headers.get('date'));
-    if (d) { const off = d + (Date.now() - t0) / 2 - Date.now(); if (Math.abs(off) > 1500) { liveOff = off; liveBuf.length = 0; liveSec = 0; const now = Math.floor(liveNow() / 1000); for (let sec = now; sec > now - 400 && liveBuf.length < 60; sec--) { const x = fakeDropAt(sec); if (x) liveBuf.push(x); } liveSec = now; } }
+    if (d) { const off = d + (Date.now() - t0) / 2 - Date.now(); if (Math.abs(off) > 1500) { liveOff = off; liveBuf.length = 0; liveFill(); } }
   } catch (e) { /* без сверки */ }
   const { data } = await sb.from('live_drops').select('*').gt('ts', new Date(liveNow() - 15 * 60000).toISOString()).order('id', { ascending: false }).limit(40);
   (data || []).forEach(r => { liveSeen.add(r.id); liveBuf.push(liveRealRow(r)); });
