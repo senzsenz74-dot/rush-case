@@ -7699,7 +7699,7 @@ function pfTopHtml() {
   return `
   <div class="pf2-card pf2-me">
     <div class="pf2-me-hd">
-      <span class="pf2-ava">${ava(u, 'xl')}</span>
+      <span class="pf2-ava">${ava(u, 'xl')}<span class="pf2-ava-ed" id="pfAvaEd" hidden></span></span>
       <div class="pf2-me-id">
         <div class="pf2-nick"><b>${esc(u.name)}</b><span class="pf2-strk" data-sk-own>${skMe ? skBadge(skMe.days, { own: 1, dim: 1 }) : ''}</span>${u.steamid ? `<a class="pf2-sv" href="https://steamcommunity.com/profiles/${encodeURIComponent(u.steamid)}" target="_blank" rel="noopener" title="Профиль Steam" aria-label="Профиль Steam">${ic.steam}</a>` : ''}</div>
         <button class="pf2-pid" type="button" data-act="copy" data-copy="${u.pid || u.rid}" title="Скопировать ID">ID:<span class="priv">${u.pid || u.rid}</span></button>
@@ -7756,8 +7756,54 @@ function pfTopMount() {
   pfEvDot();
 }
 function pfTop() { const t = $('#pfTop'); if (!t) return; t.innerHTML = pfTopHtml(); pfTopMount(); }
+/* своя аватарка — владельцы и сотрудники (владелец 09.12; сервер — supabase/staff_ava.sql): видна всем, вход через Steam её не меняет.
+   Картинка — квадрат 256 px webp; GIF — как есть (до 2 МБ), чтобы не пропала анимация */
+const PF_IC_CAM = sv('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>');
+async function pfAvaPack(f) {
+  if (f.type === 'image/gif') return f.size <= 2 * 1024 * 1024 ? { blob: f, ext: 'gif' } : null;
+  const bmp = await createImageBitmap(f), s = Math.min(bmp.width, bmp.height), c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, 256, 256);
+  const blob = await new Promise(r => c.toBlob(r, 'image/webp', .86));
+  return blob ? { blob, ext: blob.type === 'image/webp' ? 'webp' : 'png' } : null;
+}
+function pfAvaDone(url, own) {
+  st.user.ava = url || null; st.user.avaOwn = own;
+  try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* */ }
+  renderUser(); route();
+}
+async function pfAvaInit() {
+  const box = $('#pfAvaEd'); if (!box || !sb || !st.user || !st.user.sb) return;
+  let ok = !!st.user.admin;
+  if (!ok) try { const { data } = await sb.rpc('my_staff'); ok = !!data; } catch (e) { /* */ }
+  if (!ok || !box.isConnected) return;
+  box.hidden = false;
+  box.innerHTML = `<label class="pf2-ava-btn" title="Своя аватарка — видят все">${PF_IC_CAM}<span>Сменить</span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>${st.user.avaOwn ? '<button class="pf2-ava-rs" type="button">Вернуть Steam</button>' : ''}`;
+  const inp = $('input', box), btn = $('.pf2-ava-btn', box);
+  inp.onchange = async () => {
+    const f = inp.files[0]; inp.value = ''; if (!f) return;
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type)) return toast('Подойдёт картинка png, jpg, webp или gif', 'err');
+    btn.classList.add('busy');
+    try {
+      const pk = await pfAvaPack(f);
+      if (!pk) return toast('GIF больше 2 МБ — уменьшите файл', 'err');
+      const path = `ava/${st.user.id}-${Date.now()}.${pk.ext}`, stg = sb.storage.from('case-img');
+      const up = await stg.upload(path, pk.blob, { contentType: pk.blob.type || 'image/' + pk.ext });
+      if (up.error) return toast('Не удалось загрузить: ' + up.error.message, 'err');
+      const { data, error } = await sb.rpc('staff_ava_set', { p_url: stg.getPublicUrl(path).data.publicUrl });
+      if (error) return toast('Не удалось сохранить: ' + error.message, 'err');
+      toast('Аватарка обновлена — её видят все'); pfAvaDone(data, true);
+    } catch (e) { toast('Не удалось: ' + (e.message || e), 'err'); } finally { btn.classList.remove('busy'); }
+  };
+  const rs = $('.pf2-ava-rs', box);
+  if (rs) rs.onclick = async () => {
+    const { data, error } = await sb.rpc('staff_ava_set', { p_url: null });
+    if (error) return toast('Не удалось: ' + error.message, 'err');
+    toast('Вернули аватарку Steam'); pfAvaDone(data, false);
+  };
+}
 function mountProfile(sub) {
   if (!st.user) return;
+  pfAvaInit();
   pfEvList = null; wdSeen = ''; pfPage = { hist: 0, upg: 0 };
   if (sub === 'team') pfTab = 'team'; // #/profile/team — сразу вкладка «Команда» (турниры)
   else if (!PF_TABS.some(t => t[0] === pfTab)) pfTab = 'inv';
@@ -8416,7 +8462,7 @@ async function sbLoadProfile(session) {
   Object.assign(st, freshProfile(), p.data || {});
   st.stats = Object.assign(freshProfile().stats, st.stats || {});
   st.inv.forEach(x => { x.n = fixName(x.n); });
-  st.user = { id: session.user.id, rid: session.user.id.slice(0, 8), name: p.name, email: session.user.email, ava: p.ava || null, reg: Date.parse(p.created_at), via: p.steamid ? 'steam' : 'email', steamid: p.steamid || null, key: 'sb', sb: true, admin: !!p.is_admin, pid: p.pid || null, luck: +p.luck || 1 };
+  st.user = { id: session.user.id, rid: session.user.id.slice(0, 8), name: p.name, email: session.user.email, ava: p.ava || null, reg: Date.parse(p.created_at), via: p.steamid ? 'steam' : 'email', steamid: p.steamid || null, key: 'sb', sb: true, admin: !!p.is_admin, pid: p.pid || null, luck: +p.luck || 1, avaOwn: !!p.ava_own };
   st.user.tut = p.tut || []; // пройденные обучения (supabase/tutorial.sql)
   if (p.is_admin) try { localStorage.setItem('rc.adm', '1'); } catch (e) { /* */ }
   try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* приватный режим */ }
