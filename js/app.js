@@ -865,6 +865,7 @@ function roll(items, key = 'ch') {
 }
 
 /* ---------- cases ---------- */
+const BABUSHKA_FRAME = { src: 'assets/frame-babushka.webp', cls: 'f-babushka', nofx: true };
 const CASES = [
   {
     id: 'cotton', name: 'Сладкая вата', price: 819, tag: 'Новинка', tagIc: 'star', rtp: 0.7956,
@@ -1050,9 +1051,8 @@ const CASES = [
     ],
   },
   {
-    id: 'gold', name: 'БАБА ЧАЙ', goldPrice: true, liveGold: true,
-    // персональные звуки: go — вместо ключа, song — во время прокрутки, win/lose — окупил / не окупил
-    snd: { go: 'assets/sounds/baba-go.mp3', song: 'assets/sounds/baba-song.mp3', win: 'assets/sounds/baba-win.mp3', lose: 'assets/sounds/baba-lose.mp3' }, price: 89999, tag: 'Эксклюзив', tagIc: 'crown', rtp: .8,
+    id: 'gold', name: 'БАБА ЧАЙ', goldPrice: true, liveGold: true, ui: 'cs2-pic',
+    price: 89999, tag: 'Эксклюзив', tagIc: 'crown', rtp: .8,
     sub: 'Особый кейс: только топовый дроп от 65 000 ₽ — «История о драконе», «Вой», Gungnir, керамбиты и перчатки',
     th: { a: '#f3c14f' }, img: 'assets/case-gold.webp', win: .12,
     strict: true, setX: 'gold', minDrop: 65000, more: [80000, 12], // +12 позиций дороже 80 000 ₽, в т.ч. другие износы тех же скинов
@@ -1064,7 +1064,7 @@ const CASES = [
       'AWP | История о драконе (Немного поношенное)', 'AWP | Gungnir (Factory New)', 'AWP | Gungnir (Minimal Wear)',
       '★ Перчатки спецназа | Кровавое кимоно (Прямо с завода)', '★ Sport Gloves | Pandora\'s Box (Factory New)'],
     ar: 1225 / 1108, overlay: 'gold', // цепь, фары и дым поверх картинки (качаются вместе с кейсом)
-    frame: { src: 'assets/frame-gold.png', cls: 'f-gold' }, // своя рамка рулетки
+    frame: BABUSHKA_FRAME, // мобильная рулетка как у «Баба Боря»
     show: [],
     items: [
       'AWP | История о драконе', 'AK-47 | Золотая арабеска', 'M4A4 | Вой',
@@ -5128,7 +5128,7 @@ function pageCase(id) {
   const ghost = Array.from({ length: 12 }, () => { const s = roll(c.items, stripKey(c)); return `<div class="gcard r-${s.r}"><img src="${imgUrl(s, 'm')}" alt=""><div class="gc-w">${esc(s.w)}</div><div class="gc-f">${esc(s.f)}</div></div>`; }).join('');
   const embers = Array.from({ length: 44 }, () => `<i style="left:${rand(4, 96)}%;--d:${rand(3, 7)}s;--dl:${rand(0, 7)}s;--x:${rand(-60, 60)}px;--s:${rand(.5, 1.3)}"></i>`).join('');
   // своя рамка рулетки: у кейса (c.frame) или у всего раздела «В гостях у бабушки»
-  const fr = c.frame || (caseBlockId(c) === 'babushka' ? { src: 'assets/frame-babushka.webp', cls: 'f-babushka', nofx: true } : null);
+  const fr = c.frame || (caseBlockId(c) === 'babushka' ? BABUSHKA_FRAME : null);
   return `<section class="container case-page" style="--ca:${c.th.a}">
     <div class="cp-head"><a href="${c.build ? '#/build' : '#/cases'}" class="back">${ic.left}${c.build ? 'Собрать новый' : 'Все кейсы'}</a>
       <div class="cp-title"><i class="cp-line l"></i><h1>${esc(c.name)}</h1><i class="cp-line r"></i></div>
@@ -5320,7 +5320,7 @@ async function openCase(c, demo, ok, gift, free) { // ok — подтвержд�
   box.innerHTML = wins.map(w => `<div class="strip${vert ? ' v' : ''}"><div class="track">${Array.from({ length: STRIP_LEN }, (_, i) => rcard(i === WIN_AT ? w : roll(c.items, stripKey(c)), i === WIN_AT)).join('')}</div></div>`).join('');
   $('#cc').innerHTML = `<div class="cc-spin"><span class="spinner"></span>Открываем кейс…<button class="link" id="skipBtn">Пропустить</button></div>`;
   // 1) отщёлкивание замка — картинка кейса трясётся, лента ещё не крутится
-  rl.classList.add('unlocking'); if (c.snd) Snd.play(c.snd.go, .2); else Snd.lock(); // звуки «БАБА ЧАЙ» — потише
+  rl.classList.add('unlocking'); if (c.snd) Snd.play(c.snd.go, .2); else Snd.lock();
   await sleep(st.fast ? 700 : 1150);
   if (my !== spinId || !document.body.contains(rl)) return;
   rl.classList.remove('unlocking');
@@ -5450,13 +5450,9 @@ function itemTilt(root) {
 /* ---------- CS2 CASE: открытие как в игре CS2 (только на ПК, ширина от 900px) ----------
    сверху сцена с кейсом (позже — 3D), снизу полупрозрачная панель предметов (ножи — золотой плиткой «?»),
    «Открыть» → окно подтверждения → рулетка в круглой «лупе» → обычный экран выигрыша (showReveal) */
-/* страница кейса в стиле BLAST — у всех кейсов (владелец 11.11), кроме «старых»: им механика BLAST не подходит — бонусные за R-COIN,
-   фарм (по 20–100 штук), купленные «Собери сам», только ножи или перчатки (всё ушло бы в одну золотую плитку), БАБА ЧАЙ (своя рамка,
-   звуки, живая цена золота). У «старых» — прежняя страница; на странице «Кейсы» админ видит у них метку «старый» */
-// бонусные (c.rc) с 26.11 тоже на сцене CS2 (владелец): цена и кнопка — в R-COIN (cs2Idle, cs2Confirm, правила)
-// кейсы из одних редких (только перчатки, только ножи) с 26.11 тоже на сцене CS2 (владелец): в панели одна золотая плашка «★ Редкий предмет» с числом предметов
-const c2Old = c => !!(c.farm || c.bcid || c.build || c.liveGold || c.frame || c.snd);
-const c2Like = c => c.ui === 'cs2' || !c2Old(c);
+// Явно выбранная сцена CS2 имеет приоритет. На узком экране у всех кейсов остаётся мобильная рулетка.
+const c2Old = c => c.ui !== 'cs2' && c.ui !== 'cs2-pic' && !!(c.farm || c.bcid || c.build || c.liveGold || c.frame || c.snd);
+const c2Like = c => !c2Old(c);
 const c2OldTag = () => st.user && st.user.admin ? '<i class="ix-old" title="Страница кейса ещё старая (не в стиле BLAST)">старый</i>' : '';
 const c2On = c => c2Like(c) && !!$('.c2p');
 // ряд предметов с прокруткой (c2-many): колесо мыши крутит его вбок
