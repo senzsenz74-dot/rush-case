@@ -9188,7 +9188,7 @@ async function supAdmList() {
     return `<button class="sup-th${t.id === supAdm.cur ? ' on' : ''}${t.unread_admin ? ' new' : ''}" data-th="${t.id}">${t.uid ? axAva({ name: nm, ava: p.ava }, 'xs') : `<span class="sup-tgava">${ic.tg}</span>`}
       <span class="sup-th-t"><b>${esc(nm)}</b><small>${t.uid ? (p.pid ? '#' + p.pid : 'сайт') : t.tg_user ? '@' + esc(t.tg_user) : 'Telegram'} · ${supTime(t.last_at)}</small><em>${esc(t.last_text || '')}</em>${supAdm.K[t.id] && !supAdm.K[t.id].closed_at && supAdm.K[t.id].owner ? `<span class="sup-own${supAdm.K[t.id].owner === st.user.id ? ' me' : ''}">${supAdm.K[t.id].owner === st.user.id ? 'у вас' : 'у ' + esc(supAdm.K[t.id].owner_name || 'админа')}</span>` : ''}</span>${supAdm.K[t.id] && !supAdm.K[t.id].closed_at ? '<i class="sup-open" title="Обращение открыто"></i>' : ''}${t.unread_admin ? `<i class="sup-n">${t.unread_admin}</i>` : ''}</button>`; }).join('')
     : `<div class="sup-empty sm">${ic.chat}<span>${supAdm.view === 'arch' ? 'В архиве пока пусто.' : 'Открытых обращений нет — все ответили 👍'}</span></div>`);
-  $$('[data-th]', el).forEach(b => b.onclick = () => supAdmOpen(+b.dataset.th));
+  $$('[data-th]', el).forEach(b => b.onclick = () => supAdmOpen(+b.dataset.th, true));
   $$('.sup-seg [data-v]', el).forEach(b => b.onclick = () => { supAdm.view = b.dataset.v; supAdmList(); });
 }
 const supAdmBubble = m => m.kind === 'rate' ? `<div class="sup-sys" data-id="${m.id}">✅ Обращение закрыто · ${esc(m.admin_name || 'админ')} · ${supTime(m.created_at)} — клиенту отправлена просьба оценить</div>`
@@ -9200,7 +9200,7 @@ function supAdmAppend(list) {
   const fresh = list.filter(m => !have.has(m.id)); if (!fresh.length) return;
   box.insertAdjacentHTML('beforeend', fresh.map(supAdmBubble).join('')); box.scrollTop = box.scrollHeight;
 }
-async function supAdmOpen(id) {
+async function supAdmOpen(id, selected = false) {
   supAdm.cur = id; const el = $('#supChat'); if (!el) return;
   const keep = $('#supInp') && supAdm.curShown === id ? $('#supInp').value : '';
   const { data: own } = await sb.rpc('admin_support_take', { p_thread: id, p_force: false });
@@ -9264,7 +9264,8 @@ async function supAdmOpen(id) {
     const { data: nw } = await sb.from('support_msgs').select('*').eq('thread', id).order('id', { ascending: false }).limit(5);
     supAdmAppend((nw || []).reverse());
   };
-  inp.focus();
+  if (selected) el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  if (mine) inp.focus({ preventScroll: true });
 }
 let admTab = (() => { try { return localStorage.getItem('rc.admTab') || 'dash'; } catch (e) { return 'dash'; } })();
 const pctS = v => (v * 100).toFixed(v < .1 ? 2 : 1).replace('.', ',') + '%';
