@@ -797,6 +797,9 @@ CATALOG.forEach(s => { s.c = CAT_SKIN; });
   const s = { name, w: parts[0], f: parts.slice(1).join(' | ') || parts[0], r, p, u: i, c };
   if (typeof p === 'object') addWears(s, p, true); else addItem(s);
 });
+// Отдельная карточка для инвентаря и вывода. Составы кейсов не меняются.
+const ST_GAMMA_FN = '★ StatTrak™ Karambit | Gamma Doppler (Factory New)';
+SK[ST_GAMMA_FN] = { name: ST_GAMMA_FN, w: '★ StatTrak™ Karambit', f: 'Gamma Doppler (FN)', q: 'FN', c: 'knife', r: 'rare', p: 132000, u: SK['★ Karambit | Gamma Doppler (Factory New)'].u };
 const UPG_CAT = ITEMS.slice().sort((a, b) => a.p - b.p);
 const UPG_TABS = [['all', 'Все'], ['skin', 'Скины'], ['knife', 'Ножи'], ['gloves', 'Перчатки'], ['agent', 'Агенты'], ['sticker', 'Наклейки'], ['graffiti', 'Граффити'], ['pin', 'Значки'], ['patch', 'Нашивки'], ['charm', 'Брелоки'], ['music', 'Музыка'], ['junk', 'Ширп']];
 
