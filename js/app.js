@@ -7460,13 +7460,14 @@ function gaCard(g) {
       <div class="ga-it"><b>${esc(s.w)}</b><span>${esc(s.f)}</span><em>${prc(+g.price || s.p)}</em></div>
       <img class="ga-img" src="${imgUrl(s, 'l')}" alt="${esc(s.name)}" loading="lazy" decoding="async">
       <div class="ga-tm" data-end="${g.end}">${['дней', 'час.', 'мин.', 'сек.'].map(u => `<span><b>00</b><small>${u}</small></span>`).join('')}</div>
-      <span class="ga-n" title="Участников">${ic.users}${fmt(+g.n || 0)}</span>
+      <span class="ga-n${g.bots ? ' ga-n-bots' : ''}" title="Участников">${ic.users}${fmt(+g.n || 0)}</span>
+      ${g.bots ? '<small class="ga-bot-rule">' + (g.carried_from ? 'Приз из раунда №' + Number(g.carried_from) + '. ' : '') + 'У игроков и ботов равные шансы. Победа бота переносит этот скин в следующий раунд.</small>' : ''}
     </div>
     <div class="ga-ft">${gaFoot(g)}</div>
     <button class="ga-win" type="button" data-id="${g.id}">Последние победители</button>
   </article>`;
 }
-const gaSig = L => (L || []).map(g => [g.id, g.n, g.me ? g.me.dep + (g.me.in ? 'j' : '') : '', g.past.length ? g.past[0].id : ''].join(':')).join('|');
+const gaSig = L => (L || []).map(g => [g.id, g.n, g.bots, g.carried_from, g.me ? g.me.dep + (g.me.in ? 'j' : '') : '', g.past.length ? g.past[0].id : ''].join(':')).join('|');
 const gaAgo = t => { const m = Math.max(1, Math.round((gaNow() - t) / 6e4)); return m < 60 ? m + ' мин назад' : m < 1440 ? Math.round(m / 60) + ' ч назад' : Math.round(m / 1440) + ' д назад'; };
 function gaDraw() {
   const sec = $('#gaSec'), grid = $('#gaGrid'); if (!sec || !grid) return;
@@ -7493,9 +7494,10 @@ function gaMount() {
     'В розыгрыше участвует каждый, кто за время розыгрыша пополнил баланс на сумму не меньше указанной на карточке (можно несколькими пополнениями). Нажимать ничего не нужно.',
     'Считаются пополнения деньгами (СБП, карта, криптовалюта). Пополнения скинами в розыгрышах не участвуют.',
     'Одно участие на игрока в каждом розыгрыше, сколько бы раз он ни пополнял.',
-    'Когда таймер дойдёт до нуля, сервер выберет победителя среди участников. Приз сразу попадёт в его инвентарь.',
-    'Честность можно проверить: в начале розыгрыша сервер показывает хэш секретного кода, после итогов открывает сам код. По коду и списку участников победитель вычисляется заново — подменить его нельзя.',
-    'Розыгрыши стримеров проходят по тем же правилам, приз — скин стримера. Сам стример в своём розыгрыше не участвует.',
+    'В новых часовых, дневных и недельных розыгрышах от 4 до 30 ботов. Общий счётчик включает игроков и ботов. Состав ботов фиксируется при старте. У каждого игрока и каждого бота один билет и одинаковый шанс.',
+    'Если выигрывает игрок, скин сразу поступает в его инвентарь. Если выигрывает бот, тот же скин с той же ценой переходит в следующий раунд этого типа. Перенос повторяется до победы игрока.',
+    'Честность можно проверить: в начале розыгрыша сервер публикует хэш, а после итогов открывает секретный код. В раундах с ботами хэш фиксирует также их состав. По коду и списку участников победитель вычисляется заново — подменить его нельзя.',
+    'В розыгрышах стримеров ботов нет. Приз предоставляет стример. Сам стример в своём розыгрыше не участвует.',
     'Стример может открыть розыгрыш для своих подписчиков — тех, кто пришёл на сайт по его ссылке: им пополнять не нужно, достаточно нажать «Участвовать».',
     'Сайт может менять призы и условия новых розыгрышей. Начатый розыгрыш проводится по тем условиям, с которыми он начался.',
   ];
@@ -7521,34 +7523,49 @@ function gaMount() {
 function gaWinners(g) {
   const P = g.past || [];
   const m = modal(`<div class="ga-mod" style="--gl:${GA_GL[g.k] || '#84d9fd'}"><header class="ga-mh"><small>${esc(GA_T[g.k] || 'Розыгрыш')}${g.by ? ' · ' + esc(g.by.name || '') : ''}</small><h3>Последние победители</h3></header>
-    ${P.length ? `<div class="ga-wl">${P.map(w => { const s = gaSk(w.item) || { w: w.item, f: '' }, u = w.win || { name: 'Игрок' };
-      return `<div class="ga-w">${ava({ name: u.name || 'Игрок', ava: u.ava })}<div class="ga-w-u"><b>${plink(u.pid, esc(u.name || 'Игрок'))}</b><span>${esc(s.w)}${s.f ? ' | ' + esc(s.f) : ''} · из ${fmt(+w.n || 0)}</span></div>
+    ${P.length ? `<div class="ga-wl">${P.map(w => { const s = gaSk(w.item) || { w: w.item, f: '' }, u = w.win_bot ? { name: w.bot_name, ava: botAva(w.bot_name) } : w.win || { name: 'Игрок' };
+      return `<div class="ga-w">${ava({ name: u.name || 'Игрок', ava: u.ava })}<div class="ga-w-u"><b>${w.win_bot ? esc(u.name) : plink(u.pid, esc(u.name || 'Игрок'))}</b><span>${esc(s.w)}${s.f ? ' | ' + esc(s.f) : ''} · из ${fmt(+w.n || 0)}${w.win_bot ? ' · Приз перенесён' : ''}</span></div>
         <div class="ga-w-p"><em>${prc(+w.price)}</em><small>${gaAgo(w.end)}</small><button class="ga-chk" type="button" data-id="${w.id}">Проверить</button></div></div>`; }).join('')}</div>`
       : '<p class="ga-none">Здесь появятся победители, когда пройдёт первый розыгрыш. Станьте первым!</p>'}
     <footer class="ga-fair"><span>Хэш текущего розыгрыша</span><code>${esc(g.hash)}</code><small>Секретный код откроется после итогов — по нему можно проверить выбор победителя.</small></footer></div>`, 'm-ga');
   $$('.ga-chk', m).forEach(b => b.onclick = () => gaVerify(+b.dataset.id, g.k));
 }
-// проверка честности прямо в браузере: sha256(секрет) = хэш, номер победителя = sha256(секрет:ID участников) mod количество
+// Проверка старых раундов и раундов с зафиксированным составом ботов.
+async function gaProof(V) {
+  const hex = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(x => x.toString(16).padStart(2, '0')).join('');
+  const pick = async (key, n, uniform) => {
+    const size = BigInt(n), range = 1n << 48n;
+    for (let attempt = 0; ; attempt++) {
+      const h = await hex(key + (attempt ? ':' + attempt : '')), x = BigInt('0x' + h.slice(0, 12));
+      if (!uniform || x < range - range % size) return Number(x % size);
+    }
+  };
+  const people = V.pids || [], bots = V.bots || 0;
+  const names = V.bot_names || [];
+  const P = people.concat(names.map((name, i) => 'B' + (i + 1) + '=' + name));
+  const ok1 = !!V.seed && await hex(V.seed + (bots ? ':roster:' + names.join(',') : '')) === V.hash;
+  const idx = P.length && V.seed ? await pick(V.seed + ':' + P.join(','), P.length, !!bots) : -1;
+  const bot = idx >= people.length ? idx - people.length + 1 : 0;
+  const countOK = names.length === bots && (!bots || 4 + await pick(V.seed + ':bots', 27, true) === bots);
+  const ok2 = idx >= 0 && idx === V.idx && countOK && P.length === V.n && (bot ? bot === V.win_bot && !V.win : !V.win_bot && V.win && P[idx] === V.win.pid);
+  return { P, ok1, ok2, idx };
+}
 async function gaVerify(id, k) {
   const { data: V, error } = await sb.rpc('ga_verify', { p_id: id });
   if (error || !V) return toast('Не удалось загрузить данные проверки', 'err');
-  const hex = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(x => x.toString(16).padStart(2, '0')).join('');
-  const P = V.pids || [], n = P.length;
-  let ok1 = false, ok2 = false, idx = -1;
-  try {
-    ok1 = !!V.seed && (await hex(V.seed)) === V.hash;
-    if (n) { const h = await hex(V.seed + ':' + P.join(',')); idx = Number(BigInt('0x' + h.slice(0, 12)) % BigInt(n)); ok2 = idx === V.idx && V.win && P[idx] === V.win.pid; }
-  } catch (e) { /* старый браузер без crypto.subtle */ }
+  let proof = { P: V.pids || [], ok1: false, ok2: false, idx: -1 };
+  try { proof = await gaProof(V); } catch (e) { /* недоступен SHA-256 */ }
+  const { P, ok1, ok2, idx } = proof, n = P.length;
   const row = (t, v, ok) => `<div class="ga-vr${ok === false ? ' bad' : ''}"><span>${t}</span><div>${v}</div>${ok == null ? '' : ok ? ic.check : '✕'}</div>`;
   const s = gaSk(V.item) || { name: V.item };
   modal(`<div class="ga-mod" style="--gl:${GA_GL[k] || GA_GL[V.k] || '#84d9fd'}"><header class="ga-mh"><small>Проверка честности · ${esc(s.name)}</small><h3>Розыгрыш №${V.id}</h3></header>
     <div class="ga-vl">
       ${row('Хэш (виден с начала)', `<code>${esc(V.hash)}</code>`)}
       ${row('Секретный код', `<code>${esc(V.seed || '—')}</code>`, ok1)}
-      ${row(`Участники (${fmt(n)}), ID по возрастанию`, `<code class="ga-pids">${P.slice(0, 300).join(', ')}${n > 300 ? ` … и ещё ${fmt(n - 300)}` : ''}</code>`)}
-      ${row('Победитель', n && V.win ? `№${idx + 1} в списке — ID <b>${V.win.pid}</b> (${esc(V.win.name || 'Игрок')})` : 'участников не было', n ? ok2 : null)}
+      ${row(`Участники (${fmt(n)})${V.bots ? ' · ID игроков, затем номера ботов' : ', ID по возрастанию'}`, `<code class="ga-pids">${esc(P.slice(0, 300).join(', '))}${n > 300 ? ` … и ещё ${fmt(n - 300)}` : ''}</code>`)}
+      ${row('Победитель', V.win_bot ? `${esc(V.bot_names[V.win_bot - 1])} · приз перенесён` : n && V.win ? `№${idx + 1} в списке — ID <b>${V.win.pid}</b> (${esc(V.win.name || 'Игрок')})` : 'участников не было', n ? ok2 : null)}
     </div>
-    <p class="ga-vn">Как проверить самому: SHA-256 от секретного кода должен совпасть с хэшем. Затем SHA-256 от строки «код:ID,ID,…», первые 12 символов — число в шестнадцатеричной записи; остаток от деления на количество участников — номер победителя (с нуля).</p></div>`, 'm-ga');
+    <p class="ga-vn">Для сверки начального хэша вычислите SHA-256 ${V.bots ? 'от строки «код:roster:ник1,ник2,…» в порядке билетов ботов' : 'от секретного кода'}. Затем SHA-256 от строки «код:ID,ID,…», первые 12 символов — число в шестнадцатеричной записи; остаток от деления на количество участников — номер победителя (с нуля).${V.bots ? ' Билеты ботов идут после игроков в порядке B1=ник, B2=ник и далее. Для равных шансов значения от 2⁴⁸ − (2⁴⁸ mod N) отбрасываются, хэш повторяется с суффиксом :1, :2 и далее. Число ботов равно 4 плюс индекс, рассчитанный тем же способом от строки «код:bots» при N = 27.' : ''}</p></div>`, 'm-ga');
 }
 // окно «Вы выиграли!» — при входе, раз в 30 с и при возврате на вкладку (после заставки и уведомлений администрации)
 let gaWinBusy = false;
@@ -10224,12 +10241,12 @@ async function admGa(box) {
       ${axKpi('Идёт сейчас', fmt(A.live.length))}${axKpi('Разыграно за 30 дней', fmt(+T.n))}
       ${axKpi('Призы от сайта, 30 дней', money(+T.sum_site))}${axKpi('Призы стримеров, 30 дней', money(+T.sum - +T.sum_site), `стримеров: ${fmt(A.streamers.length)}`)}</div>
     ${axCard('Каждый час / день / неделю', `${A.cfg.map(cfg).join('')}
-      <p class="ax-foot">Приз — случайный скин в этом диапазоне цен, сервер выбирает его в начале каждого розыгрыша. Время — московское: час — с начала часа, день — с полуночи, неделя — с понедельника. Новые условия действуют со следующего розыгрыша; чтобы сменить приз сейчас — отмените идущий, начнётся новый. Участвуют пополнения деньгами за время розыгрыша (скины — нет).</p>`)}
+      <p class="ax-foot">Приз — случайный скин в этом диапазоне цен, сервер выбирает новый скин после победы игрока. При победе бота тот же приз переходит в следующий раунд того же типа. Время — московское: час — с начала часа, день — с полуночи, неделя — с понедельника. Новые условия действуют со следующего розыгрыша; отмена раунда сохраняет приз, перенесённый после победы бота. Участвуют пополнения деньгами за время розыгрыша (скины — нет).</p>`)}
     ${axCard('Идут сейчас', axTable([['Вид', kind], ['Приз', r => `${nm(r.item)}<small class="ax-mute" style="display:block">${money(+r.price)}</small>`], ['Пополнить от', r => money(+r.min), num],
         ['Участников', r => fmt(+r.n), num], ['Итоги', r => when(r.end), num], ['', r => `<button class="ax-btn ax-sm" data-gac="${r.id}">Отменить</button>`]], A.live))}
     ${axCard('Итоги', axTable([['Когда', r => when(r.end)], ['Вид', kind], ['Приз', r => `${nm(r.item)}<small class="ax-mute" style="display:block">${money(+r.price)}</small>`],
         ['Пополнить от', r => money(+r.min), num], ['Участников', r => r.n == null ? '—' : fmt(+r.n), num],
-        ['Победитель', r => r.status === 'done' ? who(r.win) : `<span class="ax-mute">${esc(GA_ST[r.status] || r.status)}</span>`]], A.past),
+        ['Победитель', r => r.win_bot ? esc(r.bot_name) + ' · Приз перенесён' : r.status === 'done' ? who(r.win) : `<span class="ax-mute">${esc(GA_ST[r.status] || r.status)}</span>`]], A.past),
       '<span class="ax-mute">последние 60</span>')}
     <p class="ax-foot">Розыгрыши стримеров: стример сам запускает их на странице «Пригласить друзей» — свой скин из инвентаря, один розыгрыш за раз (10 минут – 7 дней, скин от 50 ₽, сумма от 100 ₽). Кто стример — вкладка «Рефералы».</p>`;
   $$('[data-save]', box).forEach(b => b.onclick = async () => {
@@ -10241,7 +10258,7 @@ async function admGa(box) {
     toast(`«${GA_T[f.dataset.k]}» сохранено`); GA = null; admGa(box);
   });
   $$('[data-gac]', box).forEach(b => b.onclick = async () => {
-    if (!confirm('Отменить розыгрыш? Приз никому не достанется (скин стримера вернётся ему). Час/день/неделя сразу начнутся заново с новым скином.')) return;
+    if (!confirm('Отменить розыгрыш? Приз никому не достанется (скин стримера вернётся ему). Следующий раунд начнётся по настройкам этого типа. Перенесённый приз сохранится.')) return;
     b.disabled = true;
     const { error: e } = await sb.rpc('admin_ga_cancel', { p_id: +b.dataset.gac });
     if (e) { b.disabled = false; return toast('Ошибка: ' + esc(e.message), 'err'); }
