@@ -7461,7 +7461,6 @@ function gaCard(g) {
       <img class="ga-img" src="${imgUrl(s, 'l')}" alt="${esc(s.name)}" loading="lazy" decoding="async">
       <div class="ga-tm" data-end="${g.end}">${['дней', 'час.', 'мин.', 'сек.'].map(u => `<span><b>00</b><small>${u}</small></span>`).join('')}</div>
       <span class="ga-n${g.bots ? ' ga-n-bots' : ''}" title="Участников">${ic.users}${fmt(+g.n || 0)}</span>
-      ${g.bots ? '<small class="ga-bot-rule">' + (g.carried_from ? 'Приз из раунда №' + Number(g.carried_from) + '. ' : '') + 'У игроков и ботов равные шансы. Победа бота переносит этот скин в следующий раунд.</small>' : ''}
     </div>
     <div class="ga-ft">${gaFoot(g)}</div>
     <button class="ga-win" type="button" data-id="${g.id}">Последние победители</button>
