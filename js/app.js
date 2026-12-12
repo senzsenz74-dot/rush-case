@@ -8694,8 +8694,13 @@ function openNewPass() { // новый пароль по ссылке из пи�
    баланс зачисляет сервер. Включается сама: функция отвечает на ?action=status, есть ли касса (секрет PAY_PROVIDER) и какие способы (PAY_METHODS).
    Пока кассы нет — окно то же, но «Пополнить» показывает в окне «способ скоро» со ссылкой на Telegram. */
 const PAY_METHODS = [
-  { k: 'sbp', t: 'СБП', s: 'По QR или в приложении банка', i: 'bolt', img: 'assets/pay-sbp.webp', tag: 'Быстро' },
+  { k: 'sbp', t: 'СБП', ruTitle: 'СБП QR', s: 'Сканируйте QR-код в приложении банка', i: 'bolt', img: 'assets/pay-sbp.webp', tag: 'Быстро' },
   { k: 'card', t: 'Карта РФ', s: 'МИР, Visa, Mastercard', i: 'card', img: 'assets/pay-card.webp' },
+  { k: 'card_kzt', t: 'Карта Казахстана', s: 'Visa, Mastercard', i: 'card', ruOnly: true },
+  { k: 'sbp_p2p', t: 'СБП по номеру', s: 'Перевод по номеру телефона', i: 'bolt', ruOnly: true },
+  { k: 'sbp_qr2', t: 'СБП QR 2', s: 'Оплата по QR-коду', i: 'bolt', ruOnly: true },
+  { k: 'skinpay', t: 'SkinPay', s: 'Оплата скинами', i: 'knife', ruOnly: true },
+  { k: 'clever', t: 'Clever', s: 'Оплата через Clever', i: 'wallet', ruOnly: true },
   { k: 'intl', t: 'Зарубежная карта', s: 'Visa, Mastercard других стран', i: 'globe' },
   { k: 'crypto', t: 'Криптовалюта', s: 'USDT, BTC, TON', i: 'coin' },
   { k: 'yoomoney', t: 'ЮMoney', s: 'Кошелёк ЮMoney', i: 'wallet', soon: 1 },
@@ -8712,7 +8717,8 @@ async function payStatus() {
     const r = await fetch(SB_URL + '/functions/v1/payment?action=status', { method: 'POST', headers: { apikey: SB_KEY, 'content-type': 'application/json' }, body: '{}' });
     const j = await r.json().catch(() => ({}));
     payStat = { live: !!(r.ok && j.live), methods: Array.isArray(j.methods) && j.methods.length ? j.methods : PAY_METHODS.map(x => x.k), skins: !!(r.ok && j.skins), skinslink: !!(r.ok && j.skinslink), skinsRate: +j.skinsRate || 0, min: +j.min || 500, max: +j.max || 1000000,
-      crypto: r.ok && j.crypto && Array.isArray(j.crypto.coins) && j.crypto.coins.length ? j.crypto : null }; // крипта через Coinso — свои лимиты и монеты
+      crypto: r.ok && j.crypto && Array.isArray(j.crypto.coins) && j.crypto.coins.length ? j.crypto : null,
+      methodTerms: r.ok && j.methodTerms ? j.methodTerms : null };
   } catch (e) { payStat = { live: false, methods: PAY_METHODS.map(x => x.k), skins: false, skinslink: false, skinsRate: 0, min: 500, max: 1000000 }; }
   payStatT = Date.now(); return payStat;
 }
@@ -8737,17 +8743,26 @@ async function paySkins(promo, btn, prov = 'skins', trade = '') {
     location.href = j.url;
   } catch (e) { btn.disabled = false; btn.innerHTML = html; toast('Пополнение скинами сейчас недоступно — попробуйте позже', 'err'); }
 }
-/* окно пополнения — поверх текущей страницы: слева вкладки (Карты / Крипта), справа способы оплаты, сумма, промокод и итог «Вы получите» */
-const PAY_TABS = [{ k: 'cards', t: 'Карты', i: 'card', m: ['sbp', 'card', 'intl'] }, { k: 'wallets', t: 'Кошельки', i: 'wallet', m: ['yoomoney', 'payeer'] },
-  { k: 'crypto', t: 'Крипта', i: 'coin', m: ['crypto'] }, { k: 'skins', t: 'Скины', i: 'knife', m: ['skinslink', 'skins'] }, { k: 'other', t: 'Другое', i: 'gem', m: ['mobile'] }];
+/* Окно пополнения: популярные способы RuKassa и отдельные разделы. */
+const PAY_TABS = [
+  { k: 'popular', t: 'Популярные', i: 'star', m: ['sbp', 'card', 'card_kzt', 'sbp_p2p', 'sbp_qr2', 'skinpay', 'clever'] },
+  { k: 'cards', t: 'Карты', i: 'card', m: ['card', 'card_kzt', 'intl'] },
+  { k: 'sbp', t: 'СБП', i: 'bolt', m: ['sbp', 'sbp_p2p', 'sbp_qr2'] },
+  { k: 'wallets', t: 'Кошельки', i: 'wallet', m: ['yoomoney', 'payeer'] },
+  { k: 'crypto', t: 'Крипта', i: 'coin', m: ['crypto'] },
+  { k: 'skins', t: 'Скины', i: 'knife', m: ['skinpay', 'skinslink', 'skins'] },
+  { k: 'other', t: 'Другое', i: 'gem', m: ['clever', 'mobile'] },
+];
 async function openDeposit(need = 0, promo = null) {
   if (!st.user) return openAuth('login');
   uiSnd('uiDeposit');
-  let amount = 0, tab = 'cards', method = 'sbp', code = promo, refPct = 0;
+  let amount = 0, tab = 'popular', method = 'sbp', code = promo, refPct = 0;
   let S = { live: false, methods: PAY_METHODS.map(x => x.k), skins: false, skinslink: false, skinsRate: 0, min: 500, max: 1000000 };
   const isSk = k => k === 'skins' || k === 'skinslink', skOn = k => k === 'skins' ? S.skins : k === 'skinslink' ? S.skinslink : false;
   const soon = x => isSk(x.k) ? !skOn(x.k) : x.soon; // скины работают отдельно от основной кассы
   const bonusPct = () => Math.max(st.depBonus || 0, refPct);
+  const terms = k => S.methodTerms?.[k];
+  const bounds = () => terms(method) || (method === 'crypto' && S.crypto ? S.crypto : S);
   const m = modal(`<div class="dpn">
     <header class="dpn-hd"><div class="dpn-hd-t"><small>Пополнение баланса</small><h2>Выберите способ оплаты</h2></div>
       <div class="dpn-hd-r"><span class="dpn-cur">На балансе ${prc(st.balance)}</span>${need ? `<span class="dpn-need">Не хватает <b>${prc(need)}</b></span>` : ''}</div></header>
@@ -8757,8 +8772,8 @@ async function openDeposit(need = 0, promo = null) {
       <div class="dpn-methods" id="dpnM"></div>
       <div class="dpn-form">
         <label class="dpn-l" for="depAmt">Сумма:<small id="depMin">Мин. 500 ₽</small></label>
-        <div class="dpn-in"><input class="inp" id="depAmt" type="number" min="500" step="50" placeholder="${need ? fmt(Math.max(500, Math.ceil(need / 50) * 50)) : 'Введите сумму'}" inputmode="numeric"><span>₽</span></div>
-        <div class="dpn-chips">${[500, 1000, 2500, 5000].map(a => `<button data-a="${a}">${fmt(a)} ₽</button>`).join('')}</div>
+        <div class="dpn-in"><input class="inp" id="depAmt" type="number" min="500" step="1" placeholder="Введите сумму" inputmode="numeric"><span>₽</span></div>
+        <div class="dpn-chips"></div>
         <label class="dpn-l dpn-tr" for="depTrade">Ссылка на обмен:<small><a href="https://steamcommunity.com/my/tradeoffers/privacy#trade_offer_access_url" target="_blank" rel="noopener">где взять?</a></small></label>
         <div class="dpn-in dpn-tr"><input class="inp" id="depTrade" value="${esc(st.trade || '')}" placeholder="https://steamcommunity.com/tradeoffer/new/?partner=…&token=…" autocomplete="off" spellcheck="false"></div>
         <label class="dpn-l" for="depPromo">Промокод:<small>если есть</small></label>
@@ -8776,13 +8791,28 @@ async function openDeposit(need = 0, promo = null) {
     </div>
     </div>
   </div>`, 'm-dep m-dpn');
+  const amountInput = $('#depAmt', m), chips = $('.dpn-chips', m);
+  const feeLabel = fee => `Комиссия кассы ${fee.toLocaleString('ru-RU')}%${fee > 0 ? ' · покупатель оплачивает половину' : ''}`;
   const drawMethods = () => {
     const T = PAY_TABS.find(t => t.k === tab);
     $$('.dpn-rail [data-tab]', m).forEach(e => e.classList.toggle('on', e.dataset.tab === tab));
-    const list = T.m.map(k => PAY_METHODS.find(x => x.k === k)).filter(x => x && (soon(x) || isSk(x.k) || !S.live || S.methods.includes(x.k)));
+    const list = T.m.map(k => PAY_METHODS.find(x => x.k === k))
+      .filter(x => x && (!x.ruOnly || terms(x.k)) && (soon(x) || isSk(x.k) || !S.live || S.methods.includes(x.k)));
     if (!list.some(x => x.k === method)) method = list[0] ? list[0].k : null;
     const box = $('#dpnM', m);
-    box.innerHTML = list.map(x => `<button class="dpn-m${x.k === method ? ' on' : ''}${soon(x) ? ' soon' : ''}" data-m="${x.k}">${x.tag ? `<span class="tagb${x.tag === 'HOT' ? ' hot' : ''}">${x.tag === 'HOT' ? ic.fire : ''}${x.tag}</span>` : ''}<span class="dpn-mi${x.img ? ' img' : ''}">${x.img ? `<img src="${x.img}" alt="">` : ic[x.i]}</span><span class="dpn-mt"><b>${x.t}</b><small>${x.s}</small></span><em>${soon(x) ? 'скоро' : 'RUB'}</em></button>`).join('')
+    box.innerHTML = list.map(x => {
+      const rule = terms(x.k);
+      const title = rule && x.ruTitle ? x.ruTitle : x.t;
+      const icon = x.img ? `<img src="${x.img}" alt="">` : ic[x.i];
+      const conditions = rule
+        ? `<small class="dpn-limits">${fmt(rule.min)} – ${fmt(rule.max)} ₽</small>${Number.isFinite(rule.fee) ? `<small>Комиссия кассы ${rule.fee.toLocaleString('ru-RU')}%</small>` : ''}`
+        : `<small>${x.s}</small>`;
+      return `<button class="dpn-m${x.k === method ? ' on' : ''}${soon(x) ? ' soon' : ''}" data-m="${x.k}"${rule ? ' data-ru="true"' : ''}>
+        ${x.tag ? `<span class="tagb${x.tag === 'HOT' ? ' hot' : ''}">${x.tag === 'HOT' ? ic.fire : ''}${x.tag}</span>` : ''}
+        <span class="dpn-mi${x.img ? ' img' : ''}">${icon}</span>
+        <span class="dpn-mt"><b>${title}</b>${conditions}</span>${rule ? '' : `<em>${soon(x) ? 'скоро' : 'RUB'}</em>`}
+      </button>`;
+    }).join('')
       || '<p class="dpn-empty">Способы этой группы скоро появятся</p>';
     box.classList.remove('sw'); void box.offsetWidth; box.classList.add('sw');
     $$('.dpn-m', m).forEach(e => e.onclick = () => { method = e.dataset.m; $$('.dpn-m', m).forEach(b => b.classList.toggle('on', b === e)); draw(); });
@@ -8790,9 +8820,16 @@ async function openDeposit(need = 0, promo = null) {
   const draw = (note = '') => {
     if (isSk(method) && skOn(method)) return drawSkins(note);
     $('.dpn-form', m).classList.remove('sk');
-    const L = method === 'crypto' && S.crypto ? S.crypto : S; // у крипты (Coinso) свои лимиты
-    const lo = L.min || 500, hi = L.max || 1000000, ok = amount >= lo && amount <= hi, b = bonusPct(); // лимиты кассы — из ?action=status
+    const { min: lo, max: hi } = bounds(), ok = !!method && amount >= lo && amount <= hi, b = bonusPct();
+    amountInput.min = lo;
+    amountInput.max = hi;
     $('#depMin', m).textContent = `Мин. ${fmt(lo)} ₽`;
+    const chipRange = `${lo}:${hi}`;
+    if (chips.dataset.range !== chipRange) {
+      chips.dataset.range = chipRange;
+      const choices = [...new Set([lo, 500, 1000, 2500, 5000].filter(value => value >= lo && value <= hi))].slice(0, 4);
+      chips.innerHTML = choices.map(value => `<button type="button" data-a="${value}">${fmt(value)} ₽</button>`).join('');
+    }
     $$('.dpn-chips button', m).forEach(e => e.classList.toggle('on', +e.dataset.a === amount));
     $('#depTotal', m).innerHTML = ok ? prc(Math.round(amount * (1 + b / 100))) : '—';
     $('#depBon', m).textContent = ok && b ? `бонус +${b}%` : 'на баланс';
@@ -8801,7 +8838,11 @@ async function openDeposit(need = 0, promo = null) {
     const gb = $('.dpn-get', m), was = gb.classList.contains('show'); gb.classList.toggle('show', ok); if (ok && was) { gb.classList.remove('bump'); void gb.offsetWidth; gb.classList.add('bump'); }
     const g = $('#depGo', m); g.innerHTML = `${ic.wallet}Пополнить${ok ? ' ' + money(amount) : ''}`; g.disabled = !ok;
     const h = $('#depHint', m);
-    h.innerHTML = note || (!ok ? (amount ? `Сумма — от ${fmt(lo)} до ${fmt(hi)} ₽` : '') : code ? `Промокод <b>${esc(code)}</b> проверим при оплате` : refPct && refPct >= (st.depBonus || 0) ? `+${refPct}% к первому пополнению — вас пригласил друг` : '');
+    const fee = terms(method)?.fee;
+    const feeText = Number.isFinite(fee) ? feeLabel(fee) : '';
+    h.innerHTML = note || (!ok && amount ? `Сумма — от ${fmt(lo)} до ${fmt(hi)} ₽` : [
+      feeText, ok && code ? `Промокод <b>${esc(code)}</b> проверим при оплате` : ok && refPct && refPct >= (st.depBonus || 0) ? `+${refPct}% к первому пополнению — вас пригласил друг` : '',
+    ].filter(Boolean).join('<br>'));
     h.classList.toggle('err', !ok && amount > 0);
   };
   // скины: сумма — стоимость отданных скинов, показываем курс и бонус
@@ -8817,11 +8858,10 @@ async function openDeposit(need = 0, promo = null) {
     $('#depHint', m).classList.remove('err');
   };
   $$('.dpn-rail [data-tab]', m).forEach(e => e.onclick = () => { tab = e.dataset.tab; drawMethods(); draw(); });
-  $$('.dpn-chips button', m).forEach(e => e.onclick = () => { amount = +e.dataset.a; $('#depAmt', m).value = amount; draw(); });
-  $('#depAmt', m).oninput = e => { amount = Math.max(0, Math.round(+e.target.value || 0)); draw(); };
+  chips.onclick = e => { const chip = e.target.closest('[data-a]'); if (chip) { amount = +chip.dataset.a; amountInput.value = amount; draw(); } };
+  amountInput.oninput = () => { amount = Math.max(0, Math.round(+amountInput.value || 0)); draw(); };
   $('#depPromo', m).oninput = e => { const c = e.target.value.trim().toUpperCase(); code = /^[A-Z0-9]{2,24}$/.test(c) ? c : null; draw(); };
   $('#dpnSup', m).onclick = () => closeModal();
-  if (need > 0) { amount = Math.min(1000000, Math.max(500, Math.ceil(need / 50) * 50)); $('#depAmt', m).value = amount; } // сразу сумма, которой не хватает
   [$('#depAmt', m), $('#depPromo', m), $('#depTrade', m)].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') $('#depGo', m).click(); }));
   if (matchMedia('(pointer:fine)').matches) setTimeout(() => { const i = $('#depAmt', m); if (i && i.offsetParent) i.focus(); }, 120);
   $('#depGo', m).onclick = async e => {
@@ -8844,8 +8884,13 @@ async function openDeposit(need = 0, promo = null) {
   // бонус по приглашению друга; какие способы включены в кассе
   sb.rpc('my_referrals').then(({ data }) => { if (data && data.bonus) { refPct = +data.friend_pct || 0; if ($('#depTotal', m)) draw(); } }, () => {});
   S = await payStatus(); if (!$('#dpnM', m)) return;
-  if (need > 0 && amount < S.min) { amount = Math.min(S.max, Math.ceil(S.min / 50) * 50); $('#depAmt', m).value = amount; } // меньше минимума кассы — поднимаем
-  drawMethods(); draw();
+  drawMethods();
+  if (need > 0 && !amount) {
+    const { min, max } = bounds();
+    amount = Math.min(max, Math.max(min, Math.ceil(need / 50) * 50));
+    amountInput.value = amount;
+  }
+  draw();
 }
 
 /* пополнение криптой через Coinso (сервер — раздел «Coinso» в supabase/functions/payment/index.ts). Своё окно (владелец 27.11):

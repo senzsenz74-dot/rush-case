@@ -7,6 +7,7 @@
 //   POST /functions/v1/payment?action=fk_hook  (FreeKassa, через pay.rush-case.online) уведомление → подпись → перепроверка заказа → pay_credit → YES
 //   POST /functions/v1/payment?action=prime_hook (Prime Payments) уведомление → подпись → перепроверка заказа → pay_credit → OK
 //   POST /functions/v1/payment?action=brpay_hook (Black Rabbit) уведомление (без подписи) → перепроверка заказа по ключу → pay_credit
+//   POST /functions/v1/payment?action=rukassa_hook (RuKassa) уведомление → подпись и перепроверка оплаты → pay_credit → OK
 //   POST /functions/v1/payment?action=skins_create (игрок) {promo?} → {url} — пополнение скинами через SkinsMoney
 //   POST /functions/v1/payment?action=skins     (SkinsMoney) уведомление о депозите → подпись → pay_skins (supabase/skins_pay.sql)
 //   POST /functions/v1/payment?action=skinslink_create (игрок) {promo?} → {url} — пополнение скинами через Skinslink
@@ -75,6 +76,40 @@ const primeApi = async (f: Record<string, string>) => {
   const r = await fetch('https://pay.primepayments.io/API/v2/', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(f) });
   return { code: r.status, j: await r.json().catch(() => ({})) };
 };
+
+// Тарифы и лимиты магазина RuKassa в рублях. Для обычного QR верхняя граница совпадает с общим лимитом сайта.
+const RUKASSA_METHODS: Record<string, { gateway: string; min: number; max: number; fee?: number }> = {
+  sbp: { gateway: 'sbp_qr', min: 350, max: 1000000 },
+  card: { gateway: 'card', min: 500, max: 300000, fee: 18.5 },
+  card_kzt: { gateway: 'card_kzt', min: 2000, max: 150000, fee: 15 },
+  sbp_p2p: { gateway: 'sbp', min: 100, max: 300000, fee: 18.5 },
+  sbp_qr2: { gateway: 'sbp_qr2', min: 2000, max: 20000, fee: 21.5 },
+  skinpay: { gateway: 'skinpay', min: 10, max: 300000, fee: 15 },
+  clever: { gateway: 'clever', min: 1, max: 1000000, fee: 0 },
+};
+
+// RuKassa принимает целочисленный order_id. Связь со счётом хранится по (provider, ext_id).
+const rukassaOrderId = (id: string) => String(parseInt(id.replaceAll('-', '').slice(-13), 16) || 1);
+const rukassaReady = () => /^[1-9]\d*$/.test(env('RUKASSA_SHOP_ID')) && !!env('RUKASSA_TOKEN');
+function rukassaKopecks(value: unknown): number | null {
+  const amount = String(value ?? '');
+  if (!/^\d+(?:\.\d{1,2}0*)?$/.test(amount)) return null;
+  const kopecks = Math.round(Number(amount) * 100);
+  return Number.isSafeInteger(kopecks) ? kopecks : null;
+}
+
+async function rukassaApi(action: 'create' | 'getPayInfo', fields: Record<string, string>) {
+  const response = await fetch(`https://lk.rukassa.pro/api/v1/${action}`, {
+    method: 'POST',
+    headers: { accept: 'application/json' },
+    body: new URLSearchParams({ ...fields, shop_id: env('RUKASSA_SHOP_ID'), token: env('RUKASSA_TOKEN') }),
+    signal: AbortSignal.timeout(10000),
+    redirect: 'error',
+  });
+  const data = await response.json();
+  if (!response.ok || !data || typeof data !== 'object' || data.error) throw new Error('RuKassa API error');
+  return data;
+}
 
 // ---------- адаптеры касс ----------
 const PROVIDERS: Record<string, Provider> = {
@@ -218,6 +253,54 @@ const PROVIDERS: Record<string, Provider> = {
       if (d.status !== 'success') return { id, ext: oid, amount: 0, paid: false, raw: d, ok };   // fail — платёж не прошёл
       const got = +d.amount, want = +pay.amount;
       return { id, ext: oid, amount: got >= want ? want : got, paid: true, raw: d, ok };            // меньше заказа — pay_credit не зачислит (amount mismatch)
+    },
+  },
+  // RuKassa (https://lk.rukassa.pro/api/v1): RUKASSA_SHOP_ID и RUKASSA_TOKEN; основная касса — PAY_PROVIDER=rukassa.
+  // Адрес уведомлений в кабинете — …/functions/v1/payment?action=rukassa_hook, возвраты — ?pay=ok и ?pay=fail.
+  rukassa: {
+    async createUrl(p) {
+      const invoice = await rukassaApi('create', {
+        order_id: rukassaOrderId(p.id), amount: p.amount.toFixed(2), currency: 'RUB', method: RUKASSA_METHODS[p.method].gateway,
+      });
+      const ext = String(invoice.id ?? '');
+      const url = new URL(String(invoice.url ?? ''));
+      if (!/^[1-9]\d*$/.test(ext) || url.protocol !== 'https:' || url.username || url.password) {
+        throw new Error('invalid RuKassa invoice');
+      }
+      return { url: url.href, ext };
+    },
+    async parse(req, raw, db) {
+      const contentType = req.headers.get('content-type') || '';
+      const form = /^multipart\/form-data/i.test(contentType)
+        ? await new Response(raw, { headers: { 'content-type': contentType } }).formData()
+        : new URLSearchParams(raw);
+      const ext = String(form.get('id') ?? '');
+      const createdAt = String(form.get('createdDateTime') ?? '');
+      const amount = String(form.get('amount') ?? '');
+      const signature = (req.headers.get('signature') || '').trim().toLowerCase();
+      if (!/^[1-9]\d*$/.test(ext) || !createdAt || createdAt.includes('|') || form.get('status') !== 'PAID'
+          || rukassaKopecks(amount) === null || !/^[0-9a-f]{64}$/.test(signature)) return null;
+      const expected = await hmac('SHA-256', env('RUKASSA_TOKEN'), `${ext}|${createdAt}|${amount}`);
+      if (!safeEq(signature, expected)) return null;
+
+      const { data: pay, error } = await db.from('payments')
+        .select('id, amount').eq('provider', 'rukassa').eq('ext_id', ext).maybeSingle();
+      if (error || !pay) throw new Error('RuKassa invoice not recorded');
+
+      // order_id, status и in_amount не входят в подпись уведомления. Сверяем их по API кассы.
+      const invoice = await rukassaApi('getPayInfo', { id: ext });
+      const localAmount = rukassaKopecks(pay.amount);
+      const paidAmount = rukassaKopecks(invoice.in_amount);
+      if (String(invoice.id) !== ext || String(invoice.order_id) !== rukassaOrderId(pay.id)
+          || invoice.status !== 'PAID' || String(invoice.currency).toUpperCase() !== 'RUB'
+          || localAmount === null || rukassaKopecks(amount) !== localAmount || rukassaKopecks(invoice.amount) !== localAmount
+          || paidAmount === null || paidAmount < localAmount) throw new Error('RuKassa payment not confirmed');
+
+      return {
+        id: pay.id, ext, amount: localAmount / 100, paid: true,
+        raw: { id: ext, order_id: invoice.order_id, status: invoice.status, amount: invoice.amount, in_amount: invoice.in_amount, currency: invoice.currency },
+        ok: () => new Response('OK'),
+      };
     },
   },
   // Enot (enot.io, документация: https://docs.enot.io/e/new). Секреты: PAY_PROVIDER=enot, ENOT_SHOP (id кассы), ENOT_KEY (секретный ключ),
@@ -585,18 +668,26 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
   const url = new URL(req.url), action = url.searchParams.get('action');
   const admin = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
-  const P = PROVIDERS[env('PAY_PROVIDER')];
-  const METHODS = (env('PAY_METHODS') || 'sbp,card,intl,crypto').split(',').map(x => x.trim()).filter(x => ['sbp', 'card', 'intl', 'crypto'].includes(x));
+  const rukassaOn = rukassaReady();
+  const configuredProvider = env('PAY_PROVIDER');
+  // После подключения RuKassa новые счета СБП и карт идут через неё; brpay_hook продолжает принимать старые платежи.
+  const provider = configuredProvider === 'brpay' && rukassaOn ? 'rukassa' : configuredProvider;
+  const supported = ['sbp', 'card', 'intl', 'crypto'];
+  const ruSelected = provider === 'rukassa';
+  const METHODS = ruSelected ? Object.keys(RUKASSA_METHODS)
+    : (env('PAY_METHODS') || supported.join(',')).split(',').map(x => x.trim()).filter(x => supported.includes(x));
+  const P = ruSelected && !rukassaOn ? undefined : PROVIDERS[provider];
   if (action === 'status') {
     let rate = 0; if (smOn()) { const { data } = await admin.from('site_cfg').select('v').eq('k', 'skins').maybeSingle(); rate = +(data?.v?.rate ?? 90) || 90; }
     if (!rate && slOn()) { const { data } = await admin.from('site_cfg').select('v').eq('k', 'skins').maybeSingle(); rate = +(data?.v?.rate ?? 90) || 90; }
-    const lim = env('PAY_PROVIDER') === 'brpay' ? await brLimits() : null; // сумма в окне — в пределах лимитов кассы
+    const lim = provider === 'brpay' ? await brLimits() : null; // сумма в окне — в пределах лимитов кассы
     const min = Math.max(PAY_MIN(), lim?.min ? Math.ceil(lim.min) : 0), max = lim?.max ? Math.min(1000000, Math.floor(lim.max)) : 1000000;
     // крипта через Coinso — своя касса со своими лимитами и списком монет; включена — способ «crypto» есть всегда
     const co = coOn() ? await coinsoInfo() : null, methods = P ? [...METHODS] : [];
     if (co && !methods.includes('crypto')) methods.push('crypto');
     const cryptoCfg = co ? { min: coMin(co), max: coMax(co), coins: co.coins } : null;
-    return json({ live: !!P || !!co, methods: methods.length ? methods : METHODS, skins: smOn(), skinslink: slOn(), skinsRate: rate, min, max: max >= min ? max : 1000000, crypto: cryptoCfg });
+    const methodTerms = ruSelected && P ? Object.fromEntries(Object.entries(RUKASSA_METHODS).map(([method, { min, max, fee }]) => [method, { min, max, fee }])) : null;
+    return json({ live: !!P || !!co, methodTerms, fiatProvider: P ? provider : null, methods: methods.length ? methods : METHODS, skins: smOn(), skinslink: slOn(), skinsRate: rate, min, max: max >= min ? max : 1000000, crypto: cryptoCfg });
   }
   // крипта (Coinso) работает независимо от основной кассы
   if (action === 'coinso_create') return coOn() ? coinsoCreate(req, admin) : json({ error: 'crypto disabled' }, 503);
@@ -617,7 +708,10 @@ Deno.serve(async (req) => {
   // и для Black Rabbit
   const brOn = !!(env('BRPAY_TOKEN') && env('BRPAY_MERCHANT'));
   if (action === 'brpay_hook' && !brOn) return new Response('disabled', { status: 503 });
-  const H = action === 'fk_hook' ? PROVIDERS.freekassa : action === 'prime_hook' ? PROVIDERS.prime : action === 'brpay_hook' ? PROVIDERS.brpay : P;
+  if (action === 'rukassa_hook' && !rukassaOn) return new Response('disabled', { status: 503 });
+  if (action === 'rukassa_hook' && req.method !== 'POST') return new Response('method not allowed', { status: 405 });
+  const H = action === 'rukassa_hook' ? PROVIDERS.rukassa : action === 'fk_hook' ? PROVIDERS.freekassa
+    : action === 'prime_hook' ? PROVIDERS.prime : action === 'brpay_hook' ? PROVIDERS.brpay : P;
   if (!H) return json({ error: 'payments disabled' }, 503);
 
   // 1) игрок создаёт платёж
@@ -626,22 +720,27 @@ Deno.serve(async (req) => {
     const { data: u } = await admin.auth.getUser(token);
     if (!u?.user) return json({ error: 'not authenticated' }, 401);
     const b = await req.json().catch(() => ({}));
+    if (ruSelected && !METHODS.includes(b.method)) return json({ error: 'bad method' }, 400);
     const amount = Math.round(+b.amount), method = METHODS.includes(b.method) ? b.method : METHODS[0] || 'sbp';
-    if (!(amount >= PAY_MIN() && amount <= 1000000)) return json({ error: 'bad amount' }, 400);
+    const limits = ruSelected ? RUKASSA_METHODS[method] : { min: PAY_MIN(), max: 1000000 };
+    if (!(amount >= limits.min && amount <= limits.max)) return json({ error: 'bad amount', min: limits.min, max: limits.max }, 400);
     const promo = typeof b.promo === 'string' && /^[A-Za-z0-9]{2,24}$/.test(b.promo) ? b.promo.toUpperCase() : null;
     const promoIp = promo ? req.headers.get('cf-connecting-ip') : null;
     if (promo && !promoIp) return json({ error: 'Не удалось проверить IP. Попробуйте позже.' }, 503);
-    const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount, method, promo, promo_ip: promoIp, provider: env('PAY_PROVIDER') }).select('id, amount, method').single();
+    const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount, method, promo, promo_ip: promoIp, provider }).select('id, amount, method').single();
     if (error || !pay) return json({ error: 'db error' }, 500);
     try {
       const c = await P.createUrl(pay as Pay), u = typeof c === 'string' ? c : c.url;
-      if (typeof c !== 'string' && c.ext) await admin.from('payments').update({ ext_id: c.ext }).eq('id', pay.id); // номер заказа у кассы — для перепроверки
+      if (typeof c !== 'string' && c.ext) {
+        const { error: saveError } = await admin.from('payments').update({ ext_id: c.ext }).eq('id', pay.id);
+        if (provider === 'rukassa' && saveError) throw new Error('RuKassa invoice not saved');
+      }
       return json({ url: u, id: pay.id });
     } catch (e) { await admin.rpc('pay_fail', { p_id: pay.id }); return json({ error: (e as Error)?.message === 'limits' ? 'limits' : 'provider unavailable' }, 502); }
   }
 
   // 2) уведомление кассы
-  if (action === 'webhook' || action === 'fk_hook' || action === 'prime_hook' || action === 'brpay_hook') {
+  if (action === 'webhook' || action === 'fk_hook' || action === 'prime_hook' || action === 'brpay_hook' || action === 'rukassa_hook') {
     const raw = await req.text();
     let n: Note | null;
     try { n = await H.parse(req, raw, admin); } catch (_) { return json({ error: 'not confirmed yet' }, 409); } // касса не подтвердила оплату — пусть пришлёт уведомление ещё раз
