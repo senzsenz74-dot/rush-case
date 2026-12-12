@@ -41,11 +41,9 @@ const md5 = async (msg: string) => hex(await crypto.subtle.digest('MD5', enc.enc
 const safeEq = (a: string, b: string) => { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; };
 
 type Pay = { id: string; uid: string; amount: number; method: string };
-type RukassaForm = { recipient: string; amount: string; bank: string; receiver: string; date: string };
-type Checkout = string | { url: string; ext?: string } | { form: RukassaForm; ext: string };
 type Note = { id: string; ext: string; amount: number; paid: boolean; skip?: boolean; raw?: unknown; ok: (r: unknown) => Response }; // skip — промежуточный статус: ничего не делаем; raw — что сохранить (иначе тело уведомления)
 type Provider = {
-  createUrl: (p: Pay, siteForm?: boolean) => Promise<Checkout>;
+  createUrl: (p: Pay) => Promise<string | { url: string; ext?: string }>; // ссылка на страницу оплаты кассы (+ номер заказа у кассы)
   parse: (req: Request, raw: string, db: ReturnType<typeof createClient>) => Promise<Note | null>; // разобрать уведомление; null — подпись неверна
 };
 
@@ -271,38 +269,18 @@ const PROVIDERS: Record<string, Provider> = {
     },
   },
   // RuKassa (https://lk.rukassa.pro/api/v1): RUKASSA_SHOP_ID и RUKASSA_TOKEN; основная касса — PAY_PROVIDER=rukassa.
-  // RUKASSA_H2H=1 используется после подключения выдачи реквизитов у RuKassa.
   // Адрес уведомлений в кабинете — …/functions/v1/payment?action=rukassa_hook, возвраты — ?pay=ok и ?pay=fail.
   rukassa: {
-    async createUrl(p, requestForm) {
+    async createUrl(p) {
       const invoice = await rukassaApi('create', {
         order_id: rukassaNumericId(p.id), user_code: rukassaNumericId(p.uid),
         amount: p.amount.toFixed(2), currency: 'RUB', method: RUKASSA_METHODS[p.method].gateway,
-        ...(requestForm ? { json: 'true' } : {}),
       });
       const ext = String(invoice.id ?? '');
-      const hasId = /^[1-9]\d*$/.test(ext);
-      if (requestForm && hasId) {
-        const recipient = String(invoice.card ?? '').replace(/[\s()-]/g, '');
-        const amount = rukassaKopecks(invoice.amount);
-        const hasRecipient = /^\+?\d{10,19}$/.test(recipient)
-          && (typeof invoice.card !== 'number' || Number.isSafeInteger(invoice.card));
-        if (hasRecipient && amount !== null && amount >= Math.round(p.amount * 100)) {
-          return {
-            ext,
-            form: {
-              recipient, amount: (amount / 100).toFixed(2),
-              bank: typeof invoice.bank === 'string' ? invoice.bank.trim().slice(0, 100) : '',
-              receiver: typeof invoice.receiver === 'string' ? invoice.receiver.trim().slice(0, 100) : '',
-              date: typeof invoice.date === 'string' || typeof invoice.date === 'number' ? String(invoice.date).slice(0, 80) : '',
-            },
-          };
-        }
-      }
       const link = String(invoice.url ?? '');
       const url = URL.canParse(link) ? new URL(link) : null;
-      if (!hasId || !url || url.protocol !== 'https:' || url.username || url.password) {
-        console.warn('RuKassa create invalid invoice format', { hasId, hasUrl: Boolean(link), requestForm });
+      if (!/^[1-9]\d*$/.test(ext) || !url || url.protocol !== 'https:' || url.username || url.password) {
+        console.warn('RuKassa create invalid invoice format', { hasId: /^[1-9]\d*$/.test(ext), hasUrl: Boolean(link) });
         throw new Error('invalid RuKassa invoice');
       }
       return { url: url.href, ext };
@@ -762,20 +740,13 @@ Deno.serve(async (req) => {
     const amount = Math.round(+b.amount), method = METHODS.includes(b.method) ? b.method : METHODS[0] || 'sbp';
     const limits = ruSelected ? RUKASSA_METHODS[method] : { min: PAY_MIN(), max: 1000000 };
     if (!(amount >= limits.min && amount <= limits.max)) return json({ error: 'bad amount', min: limits.min, max: limits.max }, 400);
-    const formMethod = ruSelected && (method === 'card' || method === 'sbp_p2p');
-    const ownerTest = formMethod && b.site_form === 'owner_test';
-    let requestForm = formMethod && (ownerTest || b.site_form === true) && env('RUKASSA_H2H') === '1';
-    if (ownerTest && !requestForm) {
-      const { data: owner } = await admin.from('staff').select('uid').eq('uid', u.user.id).eq('role', 'owner').maybeSingle();
-      requestForm = !!owner;
-    }
     const promo = typeof b.promo === 'string' && /^[A-Za-z0-9]{2,24}$/.test(b.promo) ? b.promo.toUpperCase() : null;
     const promoIp = promo ? req.headers.get('cf-connecting-ip') : null;
     if (promo && !promoIp) return json({ error: 'Не удалось проверить IP. Попробуйте позже.' }, 503);
     const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount, method, promo, promo_ip: promoIp, provider }).select('id, uid, amount, method').single();
     if (error || !pay) return json({ error: 'db error' }, 500);
     try {
-      const c = await P.createUrl(pay as Pay, requestForm);
+      const c = await P.createUrl(pay as Pay), u = typeof c === 'string' ? c : c.url;
       if (typeof c !== 'string' && c.ext) {
         const { error: saveError } = await admin.from('payments').update({ ext_id: c.ext }).eq('id', pay.id);
         if (provider === 'rukassa' && saveError) {
@@ -783,14 +754,7 @@ Deno.serve(async (req) => {
           throw new Error('RuKassa invoice not saved');
         }
       }
-      if (typeof c !== 'string' && 'form' in c) {
-        if (ownerTest) console.info('RuKassa H2H test: requisites received', method);
-        const response = json({ form: c.form, id: pay.id });
-        response.headers.set('cache-control', 'no-store');
-        return response;
-      }
-      if (ownerTest && requestForm) console.info('RuKassa H2H test: hosted page received', method);
-      return json({ url: typeof c === 'string' ? c : c.url, id: pay.id });
+      return json({ url: u, id: pay.id });
     } catch (e) { await admin.rpc('pay_fail', { p_id: pay.id }); return json({ error: (e as Error)?.message === 'limits' ? 'limits' : 'provider unavailable' }, 502); }
   }
 
