@@ -8723,14 +8723,94 @@ async function payStatus() {
   payStatT = Date.now(); return payStat;
 }
 async function payStart(amount, method, promo, btn) {
-  const { data } = await sb.auth.getSession(); if (!data.session) return openAuth('login');
-  const html = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Переходим к оплате…';
+  if (btn.disabled) return;
+  const html = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Создаём счёт…';
   try {
-    const r = await fetch(SB_URL + '/functions/v1/payment?action=create', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + data.session.access_token, apikey: SB_KEY }, body: JSON.stringify({ amount, method, promo }) });
+    const { data } = await sb.auth.getSession(); if (!data.session) return openAuth('login');
+    const formMethod = method === 'card' || method === 'sbp_p2p';
+    const ownerTest = new URLSearchParams(location.search).get('rukassa_h2h_test') === '1';
+    const site_form = formMethod && (ownerTest ? 'owner_test' : true);
+    const r = await fetch(SB_URL + '/functions/v1/payment?action=create', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + data.session.access_token, apikey: SB_KEY }, body: JSON.stringify({ amount, method, promo, site_form }) });
     const j = await r.json().catch(() => ({}));
+    if (r.ok && j.form && j.id) {
+      if (btn.isConnected) openRukassaInvoice(j, promo);
+      return;
+    }
     if (!r.ok || !j.url) throw new Error(j.error || 'ошибка');
     location.href = j.url;
-  } catch (e) { btn.disabled = false; btn.innerHTML = html; toast(e.message === 'limits' ? 'Эту сумму касса сейчас не принимает — попробуйте другую сумму или способ' : 'Оплата сейчас недоступна — попробуйте позже', 'err'); }
+  } catch (e) { toast(e.message === 'limits' ? 'Эту сумму касса сейчас не принимает — попробуйте другую сумму или способ' : 'Оплата сейчас недоступна — попробуйте позже', 'err'); }
+  finally { btn.disabled = false; btn.innerHTML = html; }
+}
+
+function openRukassaInvoice(invoice, promo) {
+  const { form } = invoice;
+  const label = form.recipient.startsWith('+') || form.recipient.length < 13 ? 'Номер телефона' : 'Номер карты';
+  const date = form.date;
+  const expiresAt = /^\d{10}(?:\d{3})?$/.test(date) ? Number(date) * (date.length === 10 ? 1000 : 1)
+    : /(?:Z|[+-]\d{2}:?\d{2})$/i.test(date) ? Date.parse(date) : NaN;
+  const m = modal(`<div class="cpy" data-step="2">
+    <div class="cpy-aur" aria-hidden="true"><i></i><i></i><i></i></div>
+    <header class="cpy-h"><div><small>Пополнение баланса</small><h3>Перевод по реквизитам</h3></div></header>
+    <div class="cpy-b">
+      <div class="cpy-d ym-hide-content">
+        <div class="cpy-fl"><label>Сумма к переводу</label>
+          <button class="cpy-v cpy-sum" id="ruCopyAmount" type="button" aria-label="Скопировать сумму"><b>${esc(form.amount)}</b><em>₽</em><span class="cpy-okt">Скопировано</span><span class="cpy-cp">${ic.copy}${ic.check}</span></button></div>
+        <div class="cpy-fl"><label>${label} получателя</label>
+          <button class="cpy-v cpy-addr" id="ruCopyRecipient" type="button" aria-label="Скопировать реквизиты"><code>${esc(form.recipient)}</code><span class="cpy-okt">Скопировано</span><span class="cpy-cp">${ic.copy}${ic.check}</span></button>
+          ${form.bank || form.receiver ? `<p class="cpy-rub">${[form.bank, form.receiver].filter(Boolean).map(esc).join(' · ')}</p>` : ''}</div>
+      </div>
+      ${Number.isFinite(expiresAt) ? '<p class="cpy-rub">Оплатить в течение <b id="ruTime"></b></p>' : date ? `<p class="cpy-rub">Счёт действует до <b>${esc(date)}</b></p>` : ''}
+      <p class="cpy-warn">${ic.alert}<span>Переведите точную сумму одним платежом в приложении банка.</span></p>
+      <div class="cpy-st" id="ruStatus" role="status"><span class="cpy-stt"><b>Ждём перевод</b><small>Проверим оплату и пополним баланс автоматически.</small></span><span class="cpy-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+    </div>
+    <footer class="cpy-f"><button class="cpy-back" type="button">${ic.left}К пополнению</button><button class="bw-go cpy-ok" type="button">Закрыть</button></footer>
+  </div>`, 'm-ga m-cpy');
+  const copyAmount = $('#ruCopyAmount', m), copyRecipient = $('#ruCopyRecipient', m);
+  copyAmount.onclick = () => cpyCopy(copyAmount, form.amount);
+  copyRecipient.onclick = () => cpyCopy(copyRecipient, form.recipient, true);
+  $('.cpy-back', m).onclick = () => openDeposit(0, promo);
+  $('.cpy-ok', m).onclick = closeModal;
+
+  const statusBox = $('#ruStatus', m), time = $('#ruTime', m);
+  const setStatus = (state, title, detail) => {
+    statusBox.classList.add(state);
+    $('.cpy-stt b', statusBox).textContent = title;
+    $('.cpy-stt small', statusBox).textContent = detail;
+    $('.cpy-dots', statusBox)?.remove();
+    copyAmount.disabled = copyRecipient.disabled = true;
+  };
+  let timer;
+  if (time) {
+    const tick = () => {
+      if (!m.isConnected) return clearInterval(timer);
+      const seconds = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+      time.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      if (seconds === 0) {
+        clearInterval(timer);
+        setStatus('bad', 'Срок счёта истёк', 'Если перевод уже отправлен, дождитесь подтверждения.');
+      }
+    };
+    timer = setInterval(tick, 1000);
+    tick();
+  }
+  const pollUntil = (Number.isFinite(expiresAt) ? expiresAt : Date.now()) + 900000;
+  const poll = async () => {
+    if (!m.isConnected) return;
+    const { data } = await Promise.resolve(sb.from('payments').select('status').eq('id', invoice.id).maybeSingle()).catch(() => ({ data: null }));
+    if (!m.isConnected) return;
+    if (data?.status === 'paid' || data?.status === 'failed') {
+      clearInterval(timer);
+      statusBox.classList.remove('bad');
+      if (data.status === 'paid') {
+        setStatus('ok', 'Баланс пополнен', 'Платёж подтверждён.');
+        return sbRefresh();
+      }
+      setStatus('bad', 'Платёж не прошёл', 'Вернитесь к пополнению, чтобы создать новый счёт.');
+      return;
+    }
+    if (Date.now() < pollUntil) setTimeout(poll, 6000);
+  };
+  setTimeout(poll, 6000);
 }
 /* пополнение скинами (SkinsMoney): сумма = стоимость отданных скинов × курс, зачисляет сервер по уведомлению */
 async function paySkins(promo, btn, prov = 'skins', trade = '') {
@@ -8792,7 +8872,6 @@ async function openDeposit(need = 0, promo = null) {
     </div>
   </div>`, 'm-dep m-dpn');
   const amountInput = $('#depAmt', m), chips = $('.dpn-chips', m);
-  const feeLabel = fee => `Комиссия кассы ${fee.toLocaleString('ru-RU')}%${fee > 0 ? ' · покупатель оплачивает половину' : ''}`;
   const drawMethods = () => {
     const T = PAY_TABS.find(t => t.k === tab);
     $$('.dpn-rail [data-tab]', m).forEach(e => e.classList.toggle('on', e.dataset.tab === tab));
@@ -8805,7 +8884,7 @@ async function openDeposit(need = 0, promo = null) {
       const title = rule && x.ruTitle ? x.ruTitle : x.t;
       const icon = x.img ? `<img src="${x.img}" alt="">` : ic[x.i];
       const conditions = rule
-        ? `<small class="dpn-limits">${fmt(rule.min)} – ${fmt(rule.max)} ₽</small>${Number.isFinite(rule.fee) ? `<small>Комиссия кассы ${rule.fee.toLocaleString('ru-RU')}%</small>` : ''}`
+        ? `<small class="dpn-limits">${fmt(rule.min)} – ${fmt(rule.max)} ₽</small>`
         : `<small>${x.s}</small>`;
       return `<button class="dpn-m${x.k === method ? ' on' : ''}${soon(x) ? ' soon' : ''}" data-m="${x.k}"${rule ? ' data-ru="true"' : ''}>
         ${x.tag ? `<span class="tagb${x.tag === 'HOT' ? ' hot' : ''}">${x.tag === 'HOT' ? ic.fire : ''}${x.tag}</span>` : ''}
@@ -8838,11 +8917,9 @@ async function openDeposit(need = 0, promo = null) {
     const gb = $('.dpn-get', m), was = gb.classList.contains('show'); gb.classList.toggle('show', ok); if (ok && was) { gb.classList.remove('bump'); void gb.offsetWidth; gb.classList.add('bump'); }
     const g = $('#depGo', m); g.innerHTML = `${ic.wallet}Пополнить${ok ? ' ' + money(amount) : ''}`; g.disabled = !ok;
     const h = $('#depHint', m);
-    const fee = terms(method)?.fee;
-    const feeText = Number.isFinite(fee) ? feeLabel(fee) : '';
-    h.innerHTML = note || (!ok && amount ? `Сумма — от ${fmt(lo)} до ${fmt(hi)} ₽` : [
-      feeText, ok && code ? `Промокод <b>${esc(code)}</b> проверим при оплате` : ok && refPct && refPct >= (st.depBonus || 0) ? `+${refPct}% к первому пополнению — вас пригласил друг` : '',
-    ].filter(Boolean).join('<br>'));
+    h.innerHTML = note || (!ok && amount ? `Сумма — от ${fmt(lo)} до ${fmt(hi)} ₽`
+      : ok && code ? `Промокод <b>${esc(code)}</b> проверим при оплате`
+      : ok && refPct && refPct >= (st.depBonus || 0) ? `+${refPct}% к первому пополнению — вас пригласил друг` : '');
     h.classList.toggle('err', !ok && amount > 0);
   };
   // скины: сумма — стоимость отданных скинов, показываем курс и бонус
