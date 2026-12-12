@@ -40,7 +40,7 @@ const sha256 = async (msg: string) => hex(await crypto.subtle.digest('SHA-256', 
 const md5 = async (msg: string) => hex(await crypto.subtle.digest('MD5', enc.encode(msg)));
 const safeEq = (a: string, b: string) => { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; };
 
-type Pay = { id: string; amount: number; method: string };
+type Pay = { id: string; uid: string; amount: number; method: string };
 type Note = { id: string; ext: string; amount: number; paid: boolean; skip?: boolean; raw?: unknown; ok: (r: unknown) => Response }; // skip — промежуточный статус: ничего не делаем; raw — что сохранить (иначе тело уведомления)
 type Provider = {
   createUrl: (p: Pay) => Promise<string | { url: string; ext?: string }>; // ссылка на страницу оплаты кассы (+ номер заказа у кассы)
@@ -88,8 +88,8 @@ const RUKASSA_METHODS: Record<string, { gateway: string; min: number; max: numbe
   clever: { gateway: 'clever', min: 1, max: 1000000, fee: 0 },
 };
 
-// RuKassa принимает целочисленный order_id. Связь со счётом хранится по (provider, ext_id).
-const rukassaOrderId = (id: string) => String(parseInt(id.replaceAll('-', '').slice(-13), 16) || 1);
+// Числовые идентификаторы RuKassa строятся из случайных UUID счёта и игрока.
+const rukassaNumericId = (id: string) => String(parseInt(id.replaceAll('-', '').slice(-13), 16) || 1);
 const rukassaReady = () => /^[1-9]\d*$/.test(env('RUKASSA_SHOP_ID')) && !!env('RUKASSA_TOKEN');
 function rukassaKopecks(value: unknown): number | null {
   const amount = String(value ?? '');
@@ -273,7 +273,8 @@ const PROVIDERS: Record<string, Provider> = {
   rukassa: {
     async createUrl(p) {
       const invoice = await rukassaApi('create', {
-        order_id: rukassaOrderId(p.id), amount: p.amount.toFixed(2), currency: 'RUB', method: RUKASSA_METHODS[p.method].gateway,
+        order_id: rukassaNumericId(p.id), user_code: rukassaNumericId(p.uid),
+        amount: p.amount.toFixed(2), currency: 'RUB', method: RUKASSA_METHODS[p.method].gateway,
       });
       const ext = String(invoice.id ?? '');
       const link = String(invoice.url ?? '');
@@ -306,7 +307,7 @@ const PROVIDERS: Record<string, Provider> = {
       const invoice = await rukassaApi('getPayInfo', { id: ext });
       const localAmount = rukassaKopecks(pay.amount);
       const paidAmount = rukassaKopecks(invoice.in_amount);
-      if (String(invoice.id) !== ext || String(invoice.order_id) !== rukassaOrderId(pay.id)
+      if (String(invoice.id) !== ext || String(invoice.order_id) !== rukassaNumericId(pay.id)
           || invoice.status !== 'PAID' || String(invoice.currency).toUpperCase() !== 'RUB'
           || localAmount === null || rukassaKopecks(amount) !== localAmount || rukassaKopecks(invoice.amount) !== localAmount
           || paidAmount === null || paidAmount < localAmount) throw new Error('RuKassa payment not confirmed');
@@ -742,7 +743,7 @@ Deno.serve(async (req) => {
     const promo = typeof b.promo === 'string' && /^[A-Za-z0-9]{2,24}$/.test(b.promo) ? b.promo.toUpperCase() : null;
     const promoIp = promo ? req.headers.get('cf-connecting-ip') : null;
     if (promo && !promoIp) return json({ error: 'Не удалось проверить IP. Попробуйте позже.' }, 503);
-    const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount, method, promo, promo_ip: promoIp, provider }).select('id, amount, method').single();
+    const { data: pay, error } = await admin.from('payments').insert({ uid: u.user.id, amount, method, promo, promo_ip: promoIp, provider }).select('id, uid, amount, method').single();
     if (error || !pay) return json({ error: 'db error' }, 500);
     try {
       const c = await P.createUrl(pay as Pay), u = typeof c === 'string' ? c : c.url;
