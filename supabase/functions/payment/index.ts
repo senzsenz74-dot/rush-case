@@ -99,15 +99,28 @@ function rukassaKopecks(value: unknown): number | null {
 }
 
 async function rukassaApi(action: 'create' | 'getPayInfo', fields: Record<string, string>) {
+  const shop = env('RUKASSA_SHOP_ID'), token = env('RUKASSA_TOKEN');
   const response = await fetch(`https://lk.rukassa.pro/api/v1/${action}`, {
     method: 'POST',
     headers: { accept: 'application/json' },
-    body: new URLSearchParams({ ...fields, shop_id: env('RUKASSA_SHOP_ID'), token: env('RUKASSA_TOKEN') }),
+    body: new URLSearchParams({ ...fields, shop_id: shop, token }),
     signal: AbortSignal.timeout(10000),
     redirect: 'error',
+  }).catch((error: unknown) => {
+    if (action === 'create') console.warn('RuKassa create transport error', error instanceof Error ? error.name : 'unknown');
+    throw error;
   });
-  const data = await response.json();
-  if (!response.ok || !data || typeof data !== 'object' || data.error) throw new Error('RuKassa API error');
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data || typeof data !== 'object' || data.error) {
+    if (action === 'create') {
+      const code = String(data?.error ?? '');
+      const message = typeof data?.message === 'string'
+        ? data.message.replaceAll(token, '[token]').replaceAll(shop, '[shop]').replace(/https?:\/\/\S+/gi, '[url]').replace(/[\r\n\t]/g, ' ').slice(0, 200)
+        : 'No API message';
+      console.warn('RuKassa create rejected', response.status, /^\d{1,4}$/.test(code) ? code : 'no-code', message);
+    }
+    throw new Error('RuKassa API error');
+  }
   return data;
 }
 
@@ -263,8 +276,10 @@ const PROVIDERS: Record<string, Provider> = {
         order_id: rukassaOrderId(p.id), amount: p.amount.toFixed(2), currency: 'RUB', method: RUKASSA_METHODS[p.method].gateway,
       });
       const ext = String(invoice.id ?? '');
-      const url = new URL(String(invoice.url ?? ''));
-      if (!/^[1-9]\d*$/.test(ext) || url.protocol !== 'https:' || url.username || url.password) {
+      const link = String(invoice.url ?? '');
+      const url = URL.canParse(link) ? new URL(link) : null;
+      if (!/^[1-9]\d*$/.test(ext) || !url || url.protocol !== 'https:' || url.username || url.password) {
+        console.warn('RuKassa create invalid invoice format', { hasId: /^[1-9]\d*$/.test(ext), hasUrl: Boolean(link) });
         throw new Error('invalid RuKassa invoice');
       }
       return { url: url.href, ext };
@@ -733,7 +748,10 @@ Deno.serve(async (req) => {
       const c = await P.createUrl(pay as Pay), u = typeof c === 'string' ? c : c.url;
       if (typeof c !== 'string' && c.ext) {
         const { error: saveError } = await admin.from('payments').update({ ext_id: c.ext }).eq('id', pay.id);
-        if (provider === 'rukassa' && saveError) throw new Error('RuKassa invoice not saved');
+        if (provider === 'rukassa' && saveError) {
+          console.warn('RuKassa create invoice save error', saveError.code || 'unknown');
+          throw new Error('RuKassa invoice not saved');
+        }
       }
       return json({ url: u, id: pay.id });
     } catch (e) { await admin.rpc('pay_fail', { p_id: pay.id }); return json({ error: (e as Error)?.message === 'limits' ? 'limits' : 'provider unavailable' }, 502); }
