@@ -8702,7 +8702,7 @@ const PAY_METHODS = [
   { k: 'skinpay', t: 'SkinPay', s: 'Оплата скинами', i: 'knife', ruOnly: true },
   { k: 'clever', t: 'Clever', s: 'Оплата через Clever', i: 'wallet', ruOnly: true },
   { k: 'intl', t: 'Зарубежная карта', s: 'Visa, Mastercard других стран', i: 'globe' },
-  { k: 'crypto', t: 'Криптовалюта', s: 'USDT, BTC, TON', i: 'coin' },
+  { k: 'crypto', t: 'Криптовалюта', s: 'USDT, BTC, TON', i: 'coin', tag: 'HOT' },
   { k: 'yoomoney', t: 'ЮMoney', s: 'Кошелёк ЮMoney', i: 'wallet', soon: 1 },
   { k: 'payeer', t: 'Payeer', s: 'Кошелёк Payeer', i: 'wallet', soon: 1 },
   { k: 'skinslink', t: 'Skinslink', s: 'Скины CS2 через обмен Steam', i: 'steam', img: 'assets/steam-logo.webp', tag: 'HOT', soon: 1 },
@@ -8718,10 +8718,12 @@ async function payStatus() {
     const j = await r.json().catch(() => ({}));
     payStat = { live: !!(r.ok && j.live), methods: Array.isArray(j.methods) && j.methods.length ? j.methods : PAY_METHODS.map(x => x.k), skins: !!(r.ok && j.skins), skinslink: !!(r.ok && j.skinslink), skinsRate: +j.skinsRate || 0, min: +j.min || 500, max: +j.max || 1000000,
       crypto: r.ok && j.crypto && Array.isArray(j.crypto.coins) && j.crypto.coins.length ? j.crypto : null,
-      methodTerms: r.ok && j.methodTerms ? j.methodTerms : null };
+      methodTerms: r.ok && j.methodTerms ? j.methodTerms : null,
+      disabledMethods: r.ok && Array.isArray(j.disabledMethods) ? j.disabledMethods : [] };
   } catch (e) { payStat = { live: false, methods: PAY_METHODS.map(x => x.k), skins: false, skinslink: false, skinsRate: 0, min: 500, max: 1000000 }; }
   payStatT = Date.now(); return payStat;
 }
+const RUKASSA_UNAVAILABLE = 'Оплата через RuKassa недоступна. Выберите другой способ.';
 async function payStart(amount, method, promo, btn) {
   const { data } = await sb.auth.getSession(); if (!data.session) return openAuth('login');
   const html = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Переходим к оплате…';
@@ -8730,7 +8732,14 @@ async function payStart(amount, method, promo, btn) {
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.url) throw new Error(j.error || 'ошибка');
     location.href = j.url;
-  } catch (e) { btn.disabled = false; btn.innerHTML = html; toast(e.message === 'limits' ? 'Эту сумму касса сейчас не принимает — попробуйте другую сумму или способ' : 'Оплата сейчас недоступна — попробуйте позже', 'err'); }
+  } catch (e) {
+    btn.disabled = false;
+    btn.innerHTML = html;
+    const message = e.message === 'rukassa disabled' ? RUKASSA_UNAVAILABLE
+      : e.message === 'limits' ? 'Эту сумму касса сейчас не принимает — попробуйте другую сумму или способ'
+      : 'Оплата сейчас недоступна — попробуйте позже';
+    toast(message, 'err');
+  }
 }
 /* пополнение скинами (SkinsMoney): сумма = стоимость отданных скинов × курс, зачисляет сервер по уведомлению */
 async function paySkins(promo, btn, prov = 'skins', trade = '') {
@@ -8745,7 +8754,7 @@ async function paySkins(promo, btn, prov = 'skins', trade = '') {
 }
 /* Окно пополнения: популярные способы RuKassa и отдельные разделы. */
 const PAY_TABS = [
-  { k: 'popular', t: 'Популярные', i: 'star', m: ['sbp', 'card', 'card_kzt', 'sbp_p2p', 'sbp_qr2', 'skinpay', 'clever'] },
+  { k: 'popular', t: 'Популярные', i: 'star', m: ['crypto', 'sbp', 'card', 'card_kzt', 'sbp_p2p', 'sbp_qr2', 'skinpay', 'clever'] },
   { k: 'cards', t: 'Карты', i: 'card', m: ['card', 'card_kzt', 'intl'] },
   { k: 'sbp', t: 'СБП', i: 'bolt', m: ['sbp', 'sbp_p2p', 'sbp_qr2'] },
   { k: 'wallets', t: 'Кошельки', i: 'wallet', m: ['yoomoney', 'payeer'] },
@@ -8762,6 +8771,7 @@ async function openDeposit(need = 0, promo = null) {
   const soon = x => isSk(x.k) ? !skOn(x.k) : x.soon; // скины работают отдельно от основной кассы
   const bonusPct = () => Math.max(st.depBonus || 0, refPct);
   const terms = k => S.methodTerms?.[k];
+  const unavailable = k => S.disabledMethods?.includes(k);
   const bounds = () => terms(method) || (method === 'crypto' && S.crypto ? S.crypto : S);
   const m = modal(`<div class="dpn">
     <header class="dpn-hd"><div class="dpn-hd-t"><small>Пополнение баланса</small><h2>Выберите способ оплаты</h2></div>
@@ -8797,17 +8807,18 @@ async function openDeposit(need = 0, promo = null) {
     const T = PAY_TABS.find(t => t.k === tab);
     $$('.dpn-rail [data-tab]', m).forEach(e => e.classList.toggle('on', e.dataset.tab === tab));
     const list = T.m.map(k => PAY_METHODS.find(x => x.k === k))
-      .filter(x => x && (!x.ruOnly || terms(x.k)) && (soon(x) || isSk(x.k) || !S.live || S.methods.includes(x.k)));
-    if (!list.some(x => x.k === method)) method = list[0] ? list[0].k : null;
+      .filter(x => x && (!x.ruOnly || terms(x.k)) && (unavailable(x.k) || soon(x) || isSk(x.k) || !S.live || S.methods.includes(x.k)));
+    if (!list.some(x => x.k === method && !unavailable(x.k))) method = list.find(x => !unavailable(x.k))?.k ?? null;
     const box = $('#dpnM', m);
     box.innerHTML = list.map(x => {
       const rule = terms(x.k);
+      const paused = unavailable(x.k);
       const title = rule && x.ruTitle ? x.ruTitle : x.t;
       const icon = x.img ? `<img src="${x.img}" alt="">` : ic[x.i];
-      const conditions = rule
+      const conditions = paused ? '<small>Недоступно</small>' : rule
         ? `<small class="dpn-limits">${fmt(rule.min)} – ${fmt(rule.max)} ₽</small>${Number.isFinite(rule.fee) ? `<small>Комиссия кассы ${rule.fee.toLocaleString('ru-RU')}%</small>` : ''}`
         : `<small>${x.s}</small>`;
-      return `<button class="dpn-m${x.k === method ? ' on' : ''}${soon(x) ? ' soon' : ''}" data-m="${x.k}"${rule ? ' data-ru="true"' : ''}>
+      return `<button class="dpn-m${x.k === method ? ' on' : ''}${paused || soon(x) ? ' soon' : ''}" data-m="${x.k}"${rule ? ' data-ru="true"' : ''}>
         ${x.tag ? `<span class="tagb${x.tag === 'HOT' ? ' hot' : ''}">${x.tag === 'HOT' ? ic.fire : ''}${x.tag}</span>` : ''}
         <span class="dpn-mi${x.img ? ' img' : ''}">${icon}</span>
         <span class="dpn-mt"><b>${title}</b>${conditions}</span>${rule ? '' : `<em>${soon(x) ? 'скоро' : 'RUB'}</em>`}
@@ -8815,7 +8826,12 @@ async function openDeposit(need = 0, promo = null) {
     }).join('')
       || '<p class="dpn-empty">Способы этой группы скоро появятся</p>';
     box.classList.remove('sw'); void box.offsetWidth; box.classList.add('sw');
-    $$('.dpn-m', m).forEach(e => e.onclick = () => { method = e.dataset.m; $$('.dpn-m', m).forEach(b => b.classList.toggle('on', b === e)); draw(); });
+    $$('.dpn-m', m).forEach(e => e.onclick = () => {
+      if (unavailable(e.dataset.m)) return toast(RUKASSA_UNAVAILABLE, 'err');
+      method = e.dataset.m;
+      $$('.dpn-m', m).forEach(b => b.classList.toggle('on', b === e));
+      draw();
+    });
   };
   const draw = (note = '') => {
     if (isSk(method) && skOn(method)) return drawSkins(note);

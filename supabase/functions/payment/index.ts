@@ -78,6 +78,7 @@ const primeApi = async (f: Record<string, string>) => {
 };
 
 // Тарифы и лимиты магазина RuKassa в рублях. Для обычного QR верхняя граница совпадает с общим лимитом сайта.
+const RUKASSA_DISABLED = true;
 const RUKASSA_METHODS: Record<string, { gateway: string; min: number; max: number; fee?: number }> = {
   sbp: { gateway: 'sbp_qr', min: 350, max: 1000000 },
   card: { gateway: 'card', min: 500, max: 300000, fee: 18.5 },
@@ -686,13 +687,14 @@ Deno.serve(async (req) => {
   const admin = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
   const rukassaOn = rukassaReady();
   const configuredProvider = env('PAY_PROVIDER');
-  // После подключения RuKassa новые счета СБП и карт идут через неё; brpay_hook продолжает принимать старые платежи.
-  const provider = configuredProvider === 'brpay' && rukassaOn ? 'rukassa' : configuredProvider;
+  // Старое значение brpay по-прежнему относится к замене на RuKassa. Уведомления обеих касс обрабатываются отдельно.
+  const provider = configuredProvider === 'brpay' && (rukassaOn || RUKASSA_DISABLED) ? 'rukassa' : configuredProvider;
   const supported = ['sbp', 'card', 'intl', 'crypto'];
   const ruSelected = provider === 'rukassa';
+  const ruDisabled = ruSelected && RUKASSA_DISABLED;
   const METHODS = ruSelected ? Object.keys(RUKASSA_METHODS)
     : (env('PAY_METHODS') || supported.join(',')).split(',').map(x => x.trim()).filter(x => supported.includes(x));
-  const P = ruSelected && !rukassaOn ? undefined : PROVIDERS[provider];
+  const P = ruSelected && (!rukassaOn || ruDisabled) ? undefined : PROVIDERS[provider];
   if (action === 'status') {
     let rate = 0; if (smOn()) { const { data } = await admin.from('site_cfg').select('v').eq('k', 'skins').maybeSingle(); rate = +(data?.v?.rate ?? 90) || 90; }
     if (!rate && slOn()) { const { data } = await admin.from('site_cfg').select('v').eq('k', 'skins').maybeSingle(); rate = +(data?.v?.rate ?? 90) || 90; }
@@ -702,9 +704,10 @@ Deno.serve(async (req) => {
     const co = coOn() ? await coinsoInfo() : null, methods = P ? [...METHODS] : [];
     if (co && !methods.includes('crypto')) methods.push('crypto');
     const cryptoCfg = co ? { min: coMin(co), max: coMax(co), coins: co.coins } : null;
-    const methodTerms = ruSelected && P ? Object.fromEntries(Object.entries(RUKASSA_METHODS).map(([method, { min, max, fee }]) => [method, { min, max, fee }])) : null;
-    return json({ live: !!P || !!co, methodTerms, fiatProvider: P ? provider : null, methods: methods.length ? methods : METHODS, skins: smOn(), skinslink: slOn(), skinsRate: rate, min, max: max >= min ? max : 1000000, crypto: cryptoCfg });
+    const methodTerms = ruSelected && (P || ruDisabled) ? Object.fromEntries(Object.entries(RUKASSA_METHODS).map(([method, { min, max, fee }]) => [method, { min, max, fee }])) : null;
+    return json({ live: !!P || !!co, methodTerms, disabledMethods: ruDisabled ? METHODS : [], fiatProvider: P ? provider : null, methods: methods.length ? methods : METHODS, skins: smOn(), skinslink: slOn(), skinsRate: rate, min, max: max >= min ? max : 1000000, crypto: cryptoCfg });
   }
+  if (action === 'create' && ruDisabled) return json({ error: 'rukassa disabled' }, 503);
   // крипта (Coinso) работает независимо от основной кассы
   if (action === 'coinso_create') return coOn() ? coinsoCreate(req, admin) : json({ error: 'crypto disabled' }, 503);
   if (action === 'coinso_check') return coOn() ? coinsoCheck(req, admin) : json({ error: 'crypto disabled' }, 503);
