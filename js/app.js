@@ -8240,7 +8240,7 @@ function mountFaq() {
    ДОКУМЕНТЫ: соглашение, конфиденциальность, оплата и возврат, реквизиты; подтверждение 18+
    Тексты — рабочие шаблоны, перед запуском их стоит показать юристу.
    ========================================================= */
-const LEGAL = { name: 'ИП Сенин Роман Сергеевич', short: 'ИП Сенин Р. С.', inn: '540362051527', ogrnip: '326547600108321', mail: 'rushcasesupport@gmail.com', site: 'RUSH CASE', date: '09.11.2026' };
+const LEGAL = { name: 'ИП Андреев Виталий Витальевич', short: 'ИП Андреев В. В.', inn: '545210831401', ogrnip: '324547600078326', mail: 'rushcasesupport@gmail.com', site: 'RUSH CASE', date: '09.11.2026' };
 const legalReq = () => `<div class="lg-req"><b>${LEGAL.name}</b><span>ИНН ${LEGAL.inn}, ОГРНИП ${LEGAL.ogrnip}</span><span>E-mail: <a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a></span></div>`;
 const LEGAL_DOCS = {
   terms: { t: 'Пользовательское соглашение', body: () => `
