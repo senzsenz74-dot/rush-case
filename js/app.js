@@ -3396,6 +3396,7 @@ function initLive() {
     while (liveSec < now + 1) { liveSec++; liveQ.push(...fakeDropsAt(liveSec)); }
     while (liveQ.length && liveQ[0].ts <= ms) pushLive(liveQ.shift());
   }, 100);
+  liveOnlineInit();
   liveSync();
 }
 // аватарка автора дропа: при первом наведении берём из публичной карточки игрока и запоминаем
@@ -3408,21 +3409,59 @@ function liveAvaLoad(e) {
   if (!liveAvas.has(uid)) liveAvas.set(uid, sb.rpc('player_card', { p_id: uid }).then(r => (r.data && r.data.ava) || null, () => null));
   liveAvas.get(uid).then(src => { const box = src && $('.ld-u .ava', el); if (!box) return; const i = new Image(); i.alt = ''; i.src = src; box.replaceChildren(i); });
 }
-// счётчик у иконки над лентой — сколько игроков зарегистрировано (supabase/players_count.sql, раз в 30 с; решение владельца 13.11);
-// пока функции на сервере нет — как раньше, устройства на сайте (Supabase Realtime Presence)
+// Симуляция над LIVE-лентой. Значение для каждого шага зависит от времени, поэтому переживает перезагрузку.
 function liveOnlineInit() {
-  if (!sb) return;
-  let reg = false;
-  const put = n => { const o = $('#liveOnline'); if (o) o.textContent = fmt(n); };
-  const pull = () => sb.rpc('players_count').then(r => { if (!r.error && r.data != null) { reg = true; put(+r.data); } }, () => {});
-  pull(); setInterval(pull, 30000);
-  const ch = sb.channel('site-online', { config: { presence: { key: SID } } });
-  ch.on('presence', { event: 'sync' }, () => { if (!reg) put(Object.keys(ch.presenceState()).length); })
-    .subscribe(s => { if (s === 'SUBSCRIBED') ch.track({}); });
+  const counter = $('#liveOnline');
+  if (!counter) return;
+  const stepMs = 3000, minute = 60000, hour = 60 * minute, day = 24 * hour;
+  const moscowOffset = 3 * hour, cycleStart = hour; // 01:00 МСК
+  const schedule = [[0, 1450], [15 * minute, 350], [12 * hour, 894], [day, 1450]];
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let shown = 0, frame = 0, timer = 0;
+
+  const put = value => {
+    if (shown === value) return;
+    shown = value;
+    counter.textContent = fmt(value);
+  };
+  const update = () => {
+    const step = Math.floor(Date.now() / stepMs);
+    const elapsed = (step * stepMs + moscowOffset - cycleStart) % day;
+    const next = schedule.findIndex(([at]) => at > elapsed);
+    const [startAt, startValue] = schedule[next - 1];
+    const [endAt, endValue] = schedule[next];
+    const baseline = startValue + (endValue - startValue) * (elapsed - startAt) / (endAt - startAt);
+    // При быстром ночном спаде меньше разброс, чтобы соседние значения отличались не больше чем на 10.
+    const spread = startValue > endValue ? 3 : 4;
+    const noise = Math.floor(mulberry(step)() * (2 * spread + 1)) - spread;
+    const target = elapsed === startAt ? startValue : clamp(Math.round(baseline) + noise,
+      Math.min(startValue, endValue) + 1, Math.max(startValue, endValue) - 1);
+
+    cancelAnimationFrame(frame);
+    const from = shown, distance = target - from;
+    if (!from || Math.abs(distance) > 10 || reducedMotion.matches || document.hidden) {
+      put(target);
+    } else if (distance) {
+      const started = performance.now(), duration = Math.abs(distance) * 55;
+      const animate = now => {
+        const progress = Math.min(1, (now - started) / duration);
+        put(from + Math.round(distance * progress));
+        if (progress < 1) frame = requestAnimationFrame(animate);
+      };
+      frame = requestAnimationFrame(animate);
+    }
+    timer = setTimeout(update, Math.max(1, (step + 1) * stepMs - Date.now()));
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    clearTimeout(timer);
+    update();
+  });
+  update();
 }
 // сверка часов с сервером + последние реальные дропы + подписка на новые
 async function liveSync() {
-  liveOnlineInit();
   if (!sb) return;
   try {
     const t0 = Date.now(), r = await fetch(SB_URL + '/rest/v1/live_drops?select=id&limit=1', { headers: { apikey: SB_KEY } }), d = Date.parse(r.headers.get('date'));
