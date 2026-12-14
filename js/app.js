@@ -3538,26 +3538,17 @@ const NEW_CASES = ['gift', 'snowflake', 'ginger', 'apple', 'elite', 'major', 'ru
 const DEF_BLOCK = {}, DEF_ORD = {};
 CASE_BLOCKS.forEach(b => b.ids.forEach((id, i) => { DEF_BLOCK[id] = b.id; DEF_ORD[id] = i; }));
 const caseBlockId = c => {
-  const id = c.block || DEF_BLOCK[c.id] || (c.special ? 'osobyi' : c.rc ? 'bonusrc' : 'pop');
-  if (id === 'osobyi' || CASE_BLOCKS.some(b => b.id === id)) return id;
+  const id = c.block || DEF_BLOCK[c.id] || (c.rc ? 'bonusrc' : 'pop');
+  if (CASE_BLOCKS.some(b => b.id === id)) return id;
   const b = CASE_BLOCKS.find(x => !!x.rc === !!c.rc) || CASE_BLOCKS[0]; return b && b.id; // раздел удалён — в первый подходящий
 };
 /* разделы страницы «Кейсы» (владелец 29.11): порядок и «показывать / скрыт» — из админки, окно «Разделы витрины».
    Кроме разделов с кейсами (CASE_BLOCKS) там два системных: «Новые кейсы» (кейсы с меткой «Новое») и «Особые кейсы» (большие карточки).
    Раздел «Про игроки» (IX_AUTH_BLOCK) на странице называется «Авторские кейсы». Всё хранится в site_cfg 'blocks', системные — { id, sys, t, off } */
-const SPECIAL_CASES = [{
-  id: 'osobo-krupny', name: 'ОСОБО КРУПНЫЙ', price: SPECIAL_CASE_PRICE, ui: 'cs2', img: 'assets/case-osobo-krupny.webp',
-  c2glb: 'case-osobo-krupny.glb', th: { a: '#d8ad67' },
-  c2p: { sun: 6.6, env: .41, exposure: .88, fill: .42, contrast: 1.17, saturate: 1.29, warmKey: .72, dust: 3 },
-}, {
-  id: 'osobo-krupny-white', name: 'ОСОБО КРУПНЫЙ — БЕЛЫЙ', price: SPECIAL_CASE_PRICE, ui: 'cs2', img: 'assets/case-osobo-krupny-white.webp',
-  c2glb: 'case-osobo-krupny-white.glb', th: { a: '#e8e8e8' },
-  c2p: { sun: 5.2, env: .48, exposure: .82, fill: .42, contrast: 1.08, saturate: 1.18, warmKey: .46, dust: 3 },
-}];
-const SEC_SYS = { new: 'Новые кейсы', spec: 'Особые кейсы', osobyi: 'ОСОБЫЙ КЕЙС' };
+const SEC_SYS = { new: 'Новые кейсы', spec: 'Особые кейсы' };
 // порядок, пока в админке не сохранили список с системными разделами (владелец 29.11): НОВЫЙ 2027, CS2 CASE, Особые,
 // «В гостях у бабушки», дальше остальные как были; «Новые кейсы» выключены — включит сам в админке
-const SEC_TOP = ['ny2027', 'bmw5dfjvu', 'osobyi', 'spec', 'babushka'], SEC_OFF = ['new'];
+const SEC_TOP = ['ny2027', 'bmw5dfjvu', 'spec', 'babushka'], SEC_OFF = ['new'];
 let SEC_SAVED = null; // [{ id, off }] из site_cfg 'blocks' (если там уже есть системные разделы)
 function secOrder() {
   const has = id => !!SEC_SYS[id] || CASE_BLOCKS.some(b => b.id === id), offOf = id => !!(CASE_BLOCKS.find(b => b.id === id) || {}).off;
@@ -3587,8 +3578,6 @@ const homeHits = () => CASES.filter(c => caseSeen(c) && !c.disabled && isHitCase
 const homeNew = () => CASES.filter(c => caseSeen(c) && !c.disabled && isNewCase(c) && !c.rc).sort((x, y) => (listIdx(NEW_CASES, x) - listIdx(NEW_CASES, y)) || x.price - y.price);
 /* правки кейсов из админ-панели: таблица site_cfg — 'case:<id>' (поля кейса) и 'blocks' (список разделов) */
 let caseCfg = {};
-let specialCasesReady = false;
-const specialCasePending = c => c.special && !specialCasesReady;
 const CASE_DEF = {}; // исходный кейс из кода — для сброса и сравнения
 function caseSetItems(c, list) { // [{ n, ch }] → предметы кейса, шансы нормируются
   const its = list.map(x => SK[x.n] && { s: SK[x.n], ch: +x.ch }).filter(x => x && x.ch > 0);
@@ -3599,11 +3588,6 @@ function caseSetItems(c, list) { // [{ n, ch }] → предметы кейса,
   c.rareChance = c.items.filter(s => s.r === 'rare').reduce((a, s) => a + s.ch, 0);
   c.show = c.items.slice(0, 3).map(s => s.name);
   return true;
-}
-for (const c of SPECIAL_CASES) {
-  Object.assign(c, { special: true, exact: true, rtp: .9, maxn: 1, c2snowSound: false });
-  caseSetItems(c, SPECIAL_CASE_DROPS[c.id].map(([n, ch]) => ({ n, ch })));
-  CASES.push(c);
 }
 function applyCaseCfg(c) {
   const v = caseCfg[c.id] || {};
@@ -3633,7 +3617,6 @@ async function loadCaseCfg() {
   if (!sb) return;
   const { data, error } = await sb.from('site_cfg').select('k, v');
   if (error || !data) return;
-  specialCasesReady = data.some(r => r.k === 'special_cases_ready' && r.v === true);
   caseCfg = {};
   data.forEach(r => { if (r.k.startsWith('case:')) caseCfg[r.k.slice(5)] = r.v || {}; });
   const nw = data.find(r => r.k === 'news'), nwWas = JSON.stringify(NEWS); // новости главного экрана (вкладка «Новости» в админке)
@@ -3648,7 +3631,7 @@ async function loadCaseCfg() {
   const ug = data.find(r => r.k === 'upg'); if (ug && ug.v && +ug.v.rtp >= .3 && +ug.v.rtp <= .98 && +ug.v.rtp !== UPG.rtp) { UPG.rtp = +ug.v.rtp; if ($('#upgQ') && !upg.busy) { drawUpg(); drawTargets(); } } // окупаемость апгрейда (админка → «Апгрейд»)
   const bl = data.find(r => r.k === 'blocks');
   if (bl && Array.isArray(bl.v) && bl.v.length) {
-    const real = bl.v.filter(b => b && !SEC_SYS[b.id]); // разделы с кейсами; «Новые» и «Особые» — системные, в CASE_BLOCKS их нет
+    const real = bl.v.filter(b => b && b.id !== 'osobyi' && !SEC_SYS[b.id]); // разделы с кейсами; «Новые» и «Особые» — системные, в CASE_BLOCKS их нет
     const fresh = CASE_BLOCKS.filter(b => b.fresh && !real.some(x => x.id === b.id)); // новые разделы из кода, которых нет в сохранённом списке, — первыми
     CASE_BLOCKS.splice(0, CASE_BLOCKS.length, ...fresh.map(b => ({ ...b, ids: [] })), ...real.map(b => ({ ...b, ids: [] })));
     // порядок из админки — главный (владелец 29.11: «всё, что делаю в админке, не применяется»). Раньше пометка fresh из кода всегда
@@ -4877,14 +4860,6 @@ function pageCases() {
     if (off) return;
     if (id === 'new') { if (P.fresh.length) { tabs.push(['new', 'Новые']); secs.push(ixSec('new', SEC_SYS.new, `<div class="ix-grid">${P.fresh.map((c, i) => ixTile(c, i)).join('')}</div>`)); } return; }
     if (id === 'spec') { if (P.spec.length) { tabs.push(['spec', 'Особые']); secs.push(ixSec('spec', SEC_SYS.spec, `<div class="ixs-grid">${ixSpecGrid(P.spec)}</div>`, { cls: 'ix-spec', pre: spBg })); } return; } // плашку SPECIAL убрали (владелец 29.11)
-    if (id === 'osobyi') {
-      const cases = blockCases({ id });
-      if (cases.length) {
-        tabs.push([id, SEC_SYS[id]]);
-        secs.push(ixSec(id, SEC_SYS[id], `<div class="ix-grid">${cases.map((c, i) => ixTile(c, i)).join('')}</div>`));
-      }
-      return;
-    }
     if (id === IX_AUTH_BLOCK) { // раздел «Про игроки»: кейсы про-игроков — «ПРОФИ», ниже «Авторские кейсы» (только созданные игроками; владелец 09.12)
       if (P.auth.length) { tabs.push(['pro', 'ПРОФИ']); secs.push(ixSec('pro', 'ПРОФИ', `<div class="ix-grid">${P.auth.map((c, i) => ixTile(c, i, { risk: true })).join('')}</div>`)); }
       tabs.push(['auth', 'Авторские']);
@@ -5323,7 +5298,7 @@ function ccIdle(c) {
   if (c.bcid) return bcIdle(c);
   const cost = c.price * caseN;
   let main;
-  if (c.disabled || specialCasePending(c)) main = `<button class="btn btn-primary btn-xl btn-cham" disabled>${ic.lock || ic.shield}Кейс временно закрыт</button>`;
+  if (c.disabled) main = `<button class="btn btn-primary btn-xl btn-cham" disabled>${ic.lock || ic.shield}Кейс временно закрыт</button>`;
   else if (!st.user) main = `<button class="btn btn-primary btn-xl btn-cham" data-act="login">${ic.login}Войти и открыть</button>`;
   else if (refGiftCase === c.id) main = `<button class="rf-gbtn" id="giftBtn">${ic.gift}Открыть бесплатно<small>подарок по приглашению</small></button>`;
   else if (freeN(c)) main = `<button class="rf-gbtn" id="freeBtn">${ic.gift}Открыть бесплатно (${freeN(c)})<small>подарок из кейса</small></button>`;
@@ -5377,7 +5352,6 @@ async function openCase(c, demo, ok, gift, free) { // ok — подтвержд�
   if (gift && (demo || refGiftCase !== c.id)) gift = false;
   if (free && (demo || !freeN(c))) free = false;
   if (free) caseN = 1;
-  if (!demo && specialCasePending(c)) return toast('Кейс временно закрыт', 'err');
   if (!demo && !gift && !free) {
     if (c.disabled) return toast('Кейс временно закрыт администрацией', 'err');
     if (!st.user) return openAuth('login');
@@ -5882,18 +5856,18 @@ function c2Mount(c) {
   }).catch(fail);
 }
 /* кнопка «Скрыть LIVE» на странице CS2 CASE: лента слева прячется, сцена шире; выбор помнится в браузере */
-function c2Contents(c, singleRow = false) {
+function c2Contents(c) {
   const items = c2Sorted(c);
   const visible = items.filter(s => s.r !== 'covert' && s.r !== 'rare');
   const covert = items.filter(s => s.r === 'covert');
   const rare = items.filter(s => s.r === 'rare');
   // Свыше 11 плашек — один ряд с прокруткой, чтобы панель не наезжала на кейс.
-  const many = singleRow || visible.length + Number(covert.length > 0) + Number(rare.length > 0) > 11;
+  const many = visible.length + Number(covert.length > 0) + Number(rare.length > 0) > 11;
   const cards = visible.map(s => `<div class="c2-it" title="${esc(s.name)}">${c2Tile(s)}<b>${esc(s.w)}</b><span>${esc(s.f)}</span></div>`).join('');
   const rareCard = rare.length ? `<div class="c2-it c2-rare">${c2Tile(rare[0])}<em>${rare.length} ${plural(rare.length, 'предмет', 'предмета', 'предметов')}</em><b>★ Редкий предмет</b><span>${c2RareKind(rare)}</span></div>` : '';
   return `<div class="c2-items"><div>
     <div class="c2-ptitle">Откройте и получите один из следующих предметов</div>
-    <div class="c2-grid${many ? ' c2-many' : ''}"${singleRow ? ' tabindex="0" aria-label="Содержимое кейса"' : ''}>${cards}${c2Secret(covert.length)}${rareCard}</div>
+    <div class="c2-grid${many ? ' c2-many' : ''}">${cards}${c2Secret(covert.length)}${rareCard}</div>
   </div></div>`;
 }
 function pageCaseCs2(c) {
@@ -5910,7 +5884,7 @@ function pageCaseCs2(c) {
       </div>
     </div>
     <div class="c2-panel">
-      ${c2Contents(c, c.special)}
+      ${c2Contents(c)}
       <div class="c2-cc" id="cc"></div>
     </div>
   </section>`;
@@ -5924,7 +5898,7 @@ function cs2Idle(c) {
   c2BgHold(false);
   c2Fact(false);
   let main;
-  if (c.disabled || specialCasePending(c)) main = `<button class="c2-btn" disabled>Кейс временно закрыт</button>`;
+  if (c.disabled) main = `<button class="c2-btn" disabled>Кейс временно закрыт</button>`;
   else if (!st.user) main = `<button class="c2-btn" data-act="login">Войти и открыть</button>`;
   else if (refGiftCase === c.id) main = `<button class="c2-btn rf-c2g" id="giftBtn">Открыть бесплатно<small>подарок</small></button>`;
   else if (freeN(c)) main = `<button class="c2-btn rf-c2g" id="freeBtn">Открыть бесплатно (${freeN(c)})<small>подарок из кейса</small></button>`;
@@ -8656,7 +8630,6 @@ addEventListener('focus', claimGrants);
 const caseRtp = c => c.items.reduce((a, s) => a + s.ch * s.p, 0) / c.price;
 const caseWin = c => c.items.reduce((a, s) => a + (s.p >= c.price ? s.ch : 0), 0);
 function applyLuck(c, luck) {
-  if (c.special) luck = 1;
   c.items.forEach(s => { if (s.ch0 == null) s.ch0 = s.ch; });
   let tot = 0; c.items.forEach(s => { s.ch = s.ch0 * (s.p >= c.price ? luck : 1); tot += s.ch; });
   c.items.forEach(s => { s.ch /= tot; });
