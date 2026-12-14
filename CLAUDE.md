@@ -1,6 +1,6 @@
 # RUSH CASE — карта проекта
 
-Сайт открытия кейсов CS2. Боевой адрес: https://rush-case.online. **С 02.11.2026 временно на GitHub Pages** (Beget лёг; DNS в REG.RU, файл CNAME в корне). Возврат на Beget — см. ЖУРНАЛ.md 02.11. Сборки нет: чистые HTML/CSS/JS + Supabase.
+Сайт открытия кейсов CS2. Боевой адрес: https://rush-case.online. **Публикация через GitHub Pages** (DNS в REG.RU, домен в файле CNAME). Сборки нет: чистые HTML/CSS/JS + Supabase.
 Владелец не программист — отвечать по-русски, простыми словами.
 
 ## Правила работы (обязательно)
@@ -14,7 +14,7 @@
   - `ЖУРНАЛ.md` — читать только верхнюю (свежую) запись; строки очень длинные, резать `cut -c1-300`.
 - **Каждая выкладка:** 1) SQL (если есть) — вставить в Supabase SQL Editor, **Run нажимает владелец**;
   2) поднять `?v=` у css/js в index.html: `sed -i -E "s#(\.(css|js))\?v=[0-9]+#\1?v=$(date +%Y%m%d%H%M)#g" index.html`;
-  3) запись в `ЖУРНАЛ.md` (новая сверху, раздел по дате); 4) commit + push в `main` = выкладка (GitHub Actions → FTP на Beget, 1–9 мин);
+  3) запись в `ЖУРНАЛ.md` (новая сверху, раздел по дате); 4) commit + push в `main` = выкладка через GitHub Pages;
   5) если менялись кейсы — открыть `#/admin` под админом (admSync зальёт кейсы на сервер).
 - **Цены — ночной робот (с 28.11):** `.github/workflows/market-sync.yml` каждую ночь в 4:30 МСК сам меняет цены и составы кейсов (js/skins.js, wears.js, extra.js, app.js, index.html), коммитит в `main` и обновляет сервер Supabase — **перед своим push делать `git pull --rebase`**. Вручную tools/market-sync.js не запускать; итог прогона — GitHub → Actions → «Ночная проверка цен» → Summary. Как устроено — шапки tools/market-sync.js, tools/market-bot.js, supabase/market_bot.sql.
 - Секреты в чат не присылать. Проверка с компьютера владельца: `curl --noproxy '*' ...` (в системе прокси 127.0.0.1:10809).
@@ -34,7 +34,7 @@
 | `supabase/*.sql` | серверные функции/таблицы по темам (schema, server, admin*, roles, market, payments, support*, *_case.sql…) |
 | `supabase/functions/` | Edge Functions: market, payment, steam-auth, support-bot (Telegram) |
 | `tools/` | market-sync.js (цены с market.csgo × 1.1 + замена «поплывших» скинов в кейсах, SQL для кейсов из админки → supabase/market_swap.sql; lis-sync.js устарел), market-names.js, rating-sheet.js, tac-calibrate.js, serve.js (локальный сервер) |
-| `.github/workflows/deploy.yml` | выкладка на Beget при push в main |
+| GitHub Pages | выкладка при push в `main` |
 | `ЖУРНАЛ.md` | дневник разработки (новые записи сверху) |
 | `ПЛАН_ТАКТИКА.md`, `ПЛАН_РОЛИ.md`, `КАССА.md`, `ПРОГРЕСС.md` | планы и состояние отдельных направлений |
 | `promo-video/` | промо-ролик (node, не выкладывается) |

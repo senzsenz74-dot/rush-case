@@ -61,8 +61,9 @@ async function sync() {
   const stored = await request('cases_srv', { select: 'id,price,rc,rate,maxn,sell_below,items', id: inList(ids) });
   for (const c of cases) {
     const row = stored.find(s => s.id === c.id);
+    const storedItems = new Map((row?.items || []).map(item => [item.n, item]));
     if (!row || +row.price !== c.price || row.rc || +row.rate !== c.rate || row.maxn !== c.maxn || row.sell_below !== null ||
-        row.items.length !== c.items.length || c.items.some((item, i) => row.items[i].n !== item.n || +row.items[i].ch !== item.ch || row.items[i].g)) {
+        storedItems.size !== c.items.length || c.items.some(item => { const saved = storedItems.get(item.n); return !saved || Math.abs(+saved.ch - item.ch) > 1e-12 || saved.g; })) {
       throw new Error(`Server has different opening parameters for ${c.id}`);
     }
   }

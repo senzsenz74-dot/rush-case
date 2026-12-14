@@ -3538,101 +3538,14 @@ const NEW_CASES = ['gift', 'snowflake', 'ginger', 'apple', 'elite', 'major', 'ru
 const DEF_BLOCK = {}, DEF_ORD = {};
 CASE_BLOCKS.forEach(b => b.ids.forEach((id, i) => { DEF_BLOCK[id] = b.id; DEF_ORD[id] = i; }));
 const caseBlockId = c => {
-  const id = c.block || DEF_BLOCK[c.id] || (c.rc ? 'bonusrc' : 'pop');
-  if (CASE_BLOCKS.some(b => b.id === id)) return id;
+  const id = c.block || DEF_BLOCK[c.id] || (c.special ? 'osobyi' : c.rc ? 'bonusrc' : 'pop');
+  if (id === 'osobyi' || CASE_BLOCKS.some(b => b.id === id)) return id;
   const b = CASE_BLOCKS.find(x => !!x.rc === !!c.rc) || CASE_BLOCKS[0]; return b && b.id; // раздел удалён — в первый подходящий
 };
 /* разделы страницы «Кейсы» (владелец 29.11): порядок и «показывать / скрыт» — из админки, окно «Разделы витрины».
    Кроме разделов с кейсами (CASE_BLOCKS) там два системных: «Новые кейсы» (кейсы с меткой «Новое») и «Особые кейсы» (большие карточки).
    Раздел «Про игроки» (IX_AUTH_BLOCK) на странице называется «Авторские кейсы». Всё хранится в site_cfg 'blocks', системные — { id, sys, t, off } */
-const SPECIAL_CASE_PRICE = 100000;
-const SPECIAL_CASE_DROPS = {
-  'osobo-krupny': [
-    ["Desert Eagle | Пламя (Немного поношенное)", 0.070268],
-    ["★ Karambit | Crimson Web (Minimal Wear)", 0.0558177],
-    ["★ Butterfly Knife | Crimson Web (Minimal Wear)", 0.0526328],
-    ["AK-47 | Золотая арабеска (Закалённое в боях)", 0.0521435],
-    ["StatTrak™ AWP | Lightning Strike (Factory New)", 0.0477864],
-    ["★ Driver Gloves | Imperial Plaid (Factory New)", 0.0453534],
-    ["AWP | Desert Hydra (Field-Tested)", 0.0387726],
-    ["★ StatTrak™ Karambit | Slaughter (Field-Tested)", 0.038419],
-    ["AWP | Desert Hydra (Well-Worn)", 0.0373188],
-    ["AK-47 | Огненный змей (Немного поношенное)", 0.0352318],
-    ["★ StatTrak™ Karambit | Marble Fade (Factory New)", 0.0332638],
-    ["AK-47 | Рентген (Немного поношенное)", 0.031406],
-    ["★ Butterfly Knife | Slaughter (Field-Tested)", 0.0305165],
-    ["M4A1-S | Добро пожаловать в джунгли (Немного поношенное)", 0.0296523],
-    ["Souvenir AK-47 | Gold Arabesque (Well-Worn)", 0.0292031],
-    ["AWP | Desert Hydra (Battle-Scarred)", 0.02873],
-    ["★ M9 Bayonet | Marble Fade (Minimal Wear)", 0.0278841],
-    ["★ Butterfly Knife | Slaughter (Minimal Wear)", 0.0249588],
-    ["★ Specialist Gloves | Foundation (Minimal Wear)", 0.0237619],
-    ["M4A4 | Poseidon (Minimal Wear)", 0.0235676],
-    ["StatTrak™ AWP | Oni Taiji (Factory New)", 0.0221833],
-    ["★ StatTrak™ Butterfly Knife | Tiger Tooth (Factory New)", 0.0211286],
-    ["★ M9 Bayonet | Autotronic (Factory New)", 0.0336127],
-    ["★ Karambit | Doppler (Factory New)", 0.0326188],
-    ["★ StatTrak™ Butterfly Knife | Marble Fade (Factory New)", 0.0277855],
-    ["StatTrak™ AK-47 | Vulcan (Factory New)", 0.0226593],
-    ["★ Karambit | Marble Fade (Minimal Wear)", 0.0218215],
-    ["★ StatTrak™ Butterfly Knife | Slaughter (Field-Tested)", 0.0201448],
-    ["★ Butterfly Knife | Slaughter (Factory New)", 0.0169334],
-    ["★ Specialist Gloves | Crimson Kimono (Well-Worn)", 0.0130669],
-    ["AWP | Принц (После полевых испытаний)", 0.0071987],
-    ["★ Sport Gloves | Ultra Violent (Minimal Wear)", 0.003067],
-    ["AK-47 | Огненный змей (Прямо с завода)", 0.0003733],
-    ["AWP | Медуза (Немного поношенное)", 0.0001181],
-    ["M4A4 | Вой (После полевых испытаний)", 0.0001],
-    ["★ Sport Gloves | Pandora's Box (Minimal Wear)", 0.0001],
-    ["AWP | Gungnir (Field-Tested)", 0.0001],
-    ["AWP | История о драконе (Немного поношенное)", 0.0001],
-    ["StatTrak™ M4A4 | Howl (Minimal Wear)", 0.0001],
-    ["AK-47 | Дикий лотос (Прямо с завода)", 0.0001]
-  ],
-  'osobo-krupny-white': [
-    ["★ Karambit | Marble Fade (Factory New)", 0.069827],
-    ["★ Talon Knife | Doppler (Minimal Wear)", 0.0675182],
-    ["★ Butterfly Knife | Autotronic (Minimal Wear)", 0.0639934],
-    ["★ Driver Gloves | Lunar Weave (Field-Tested)", 0.0590226],
-    ["★ Driver Gloves | Lunar Weave (Minimal Wear)", 0.0553075],
-    ["★ Butterfly Knife | Tiger Tooth (Factory New)", 0.0458724],
-    ["★ Specialist Gloves | Tiger Strike (Factory New)", 0.0409596],
-    ["Souvenir AK-47 | Gold Arabesque (Field-Tested)", 0.0387858],
-    ["★ Moto Gloves | Blood Pressure (Factory New)", 0.0365059],
-    ["StatTrak™ AK-47 | Case Hardened (Factory New)", 0.0338775],
-    ["★ M9 Bayonet | Lore (Factory New)", 0.0327112],
-    ["★ Specialist Gloves | Crimson Kimono (Battle-Scarred)", 0.0299717],
-    ["★ Karambit | Slaughter (Factory New)", 0.028909],
-    ["StatTrak™ AK-47 | Fuel Injector (Factory New)", 0.0275504],
-    ["★ Karambit | Autotronic (Minimal Wear)", 0.0269583],
-    ["★ StatTrak™ Karambit | Slaughter (Minimal Wear)", 0.0256502],
-    ["★ StatTrak™ Butterfly Knife | Damascus Steel (Factory New)", 0.0225327],
-    ["★ M9 Bayonet | Doppler (Minimal Wear)", 0.0203589],
-    ["★ Karambit | Lore (Factory New)", 0.0198318],
-    ["★ M9 Bayonet | Gamma Doppler (Factory New)", 0.0198247],
-    ["M4A4 | Poseidon (Field-Tested)", 0.0172601],
-    ["★ StatTrak™ Karambit | Autotronic (Minimal Wear)", 0.0167711],
-    ["★ Butterfly Knife | Marble Fade (Factory New)", 0.0494944],
-    ["★ Specialist Gloves | Pillow Punchers (Minimal Wear)", 0.0455066],
-    ["★ StatTrak™ Butterfly Knife | Autotronic (Factory New)", 0.0287293],
-    ["AUG | Akihabara Accept (Minimal Wear)", 0.0251708],
-    ["★ Karambit | Blue Steel (Factory New)", 0.0213983],
-    ["★ Sport Gloves | Omega (Factory New)", 0.0186132],
-    ["Glock-18 | Градиент (Прямо с завода)", 0.0058059],
-    ["★ Sport Gloves | Pandora's Box (Battle-Scarred)", 0.0015362],
-    ["★ Butterfly Knife | Lore (Factory New)", 0.0014003],
-    ["M4A4 | Poseidon (Factory New)", 0.0013333],
-    ["★ Butterfly Knife | Fade (Factory New)", 0.0003104],
-    ["AWP | Принц (Прямо с завода)", 0.0001013],
-    ["★ Sport Gloves | Hedge Maze (Field-Tested)", 0.0001],
-    ["AWP | История о драконе (Закалённое в боях)", 0.0001],
-    ["M4A4 | Вой (Прямо с завода)", 0.0001],
-    ["AK-47 | Дикий лотос (После полевых испытаний)", 0.0001],
-    ["AWP | История о драконе (Прямо с завода)", 0.0001],
-    ["AWP | Gungnir (Factory New)", 0.0001]
-  ],
-};
-const SPECIAL_CASE_PREVIEWS = [{
+const SPECIAL_CASES = [{
   id: 'osobo-krupny', name: 'ОСОБО КРУПНЫЙ', price: SPECIAL_CASE_PRICE, ui: 'cs2', img: 'assets/case-osobo-krupny.webp',
   c2glb: 'case-osobo-krupny.glb', th: { a: '#d8ad67' },
   c2p: { sun: 6.6, env: .41, exposure: .88, fill: .42, contrast: 1.17, saturate: 1.29, warmKey: .72, dust: 3 },
@@ -3641,7 +3554,6 @@ const SPECIAL_CASE_PREVIEWS = [{
   c2glb: 'case-osobo-krupny-white.glb', th: { a: '#e8e8e8' },
   c2p: { sun: 5.2, env: .48, exposure: .82, fill: .42, contrast: 1.08, saturate: 1.18, warmKey: .46, dust: 3 },
 }];
-const specialCasePreviewById = id => SPECIAL_CASE_PREVIEWS.find(c => c.id === id);
 const SEC_SYS = { new: 'Новые кейсы', spec: 'Особые кейсы', osobyi: 'ОСОБЫЙ КЕЙС' };
 // порядок, пока в админке не сохранили список с системными разделами (владелец 29.11): НОВЫЙ 2027, CS2 CASE, Особые,
 // «В гостях у бабушки», дальше остальные как были; «Новые кейсы» выключены — включит сам в админке
@@ -3675,6 +3587,8 @@ const homeHits = () => CASES.filter(c => caseSeen(c) && !c.disabled && isHitCase
 const homeNew = () => CASES.filter(c => caseSeen(c) && !c.disabled && isNewCase(c) && !c.rc).sort((x, y) => (listIdx(NEW_CASES, x) - listIdx(NEW_CASES, y)) || x.price - y.price);
 /* правки кейсов из админ-панели: таблица site_cfg — 'case:<id>' (поля кейса) и 'blocks' (список разделов) */
 let caseCfg = {};
+let specialCasesReady = false;
+const specialCasePending = c => c.special && !specialCasesReady;
 const CASE_DEF = {}; // исходный кейс из кода — для сброса и сравнения
 function caseSetItems(c, list) { // [{ n, ch }] → предметы кейса, шансы нормируются
   const its = list.map(x => SK[x.n] && { s: SK[x.n], ch: +x.ch }).filter(x => x && x.ch > 0);
@@ -3685,6 +3599,11 @@ function caseSetItems(c, list) { // [{ n, ch }] → предметы кейса,
   c.rareChance = c.items.filter(s => s.r === 'rare').reduce((a, s) => a + s.ch, 0);
   c.show = c.items.slice(0, 3).map(s => s.name);
   return true;
+}
+for (const c of SPECIAL_CASES) {
+  Object.assign(c, { special: true, exact: true, rtp: .9, maxn: 1, c2snowSound: false });
+  caseSetItems(c, SPECIAL_CASE_DROPS[c.id].map(([n, ch]) => ({ n, ch })));
+  CASES.push(c);
 }
 function applyCaseCfg(c) {
   const v = caseCfg[c.id] || {};
@@ -3714,6 +3633,7 @@ async function loadCaseCfg() {
   if (!sb) return;
   const { data, error } = await sb.from('site_cfg').select('k, v');
   if (error || !data) return;
+  specialCasesReady = data.some(r => r.k === 'special_cases_ready' && r.v === true);
   caseCfg = {};
   data.forEach(r => { if (r.k.startsWith('case:')) caseCfg[r.k.slice(5)] = r.v || {}; });
   const nw = data.find(r => r.k === 'news'), nwWas = JSON.stringify(NEWS); // новости главного экрана (вкладка «Новости» в админке)
@@ -4845,9 +4765,9 @@ function ixTile(c, i, o = {}) {
   const rk = o.author ? (Object.hasOwn(IX_RISK_COLOR, c.pop) && { level: c.pop, title: 'Популярность: ' + ({ High: 'открывают чаще всего', Medium: 'открывают средне', Low: 'открывают редко' })[c.pop] }) : o.risk && c.items?.length && ixRisk(c);
   const element = o.author ? 'button' : 'a';
   const action = o.author ? `type="button" data-author="${esc(c.id)}"` : `href="#/case/${esc(c.id)}"`;
-  return `<${element} class="ix${c.disabled ? ' ix-closed' : ''}${rk ? ' ix-rk' : ''}" ${action} style="--ca:${c.th.a};--i:${i}${rk ? `;--rk:${IX_RISK_COLOR[rk.level]}` : ''}" data-price="${c.price ?? ''}"${o.preview ? ' data-preview="1"' : ''}${c.rc ? ' data-rc="1"' : ''} data-q="${ixQ(c)}"><span class="ix-c">
+  return `<${element} class="ix${c.disabled ? ' ix-closed' : ''}${rk ? ' ix-rk' : ''}" ${action} style="--ca:${c.th.a};--i:${i}${rk ? `;--rk:${IX_RISK_COLOR[rk.level]}` : ''}" data-price="${c.price ?? ''}"${c.rc ? ' data-rc="1"' : ''} data-q="${ixQ(c)}"><span class="ix-c">
     <span class="ix-img">${caseArt(c)}<i class="ix-fx" aria-hidden="true"></i>${tag}${c2Old(c) ? c2OldTag() : ''}${rk ? `<i class="ix-risk" title="${rk.title}">${rk.level}</i>` : ''}${c.by ? ixBy(c.by) : ''}</span>
-    <span class="ix-info"><b class="ix-name">${esc(c.name)}</b><span class="ix-price">${o.preview ? '3D-превью' : c.price == null ? 'Открытие недоступно' : casePrice(c, c.price)}</span></span>${window.NY_ON ? NY_ICE : ''}</span></${element}>`;
+    <span class="ix-info"><b class="ix-name">${esc(c.name)}</b><span class="ix-price">${c.price == null ? 'Открытие недоступно' : casePrice(c, c.price)}</span></span>${window.NY_ON ? NY_ICE : ''}</span></${element}>`;
 }
 const ixShort = s => String(s.name || '').replace(/ \([^)]+\)$/, '');
 const ixBase = s => ixShort(s).replace('StatTrak™ ', '');            // без износа и StatTrak
@@ -4958,8 +4878,11 @@ function pageCases() {
     if (id === 'new') { if (P.fresh.length) { tabs.push(['new', 'Новые']); secs.push(ixSec('new', SEC_SYS.new, `<div class="ix-grid">${P.fresh.map((c, i) => ixTile(c, i)).join('')}</div>`)); } return; }
     if (id === 'spec') { if (P.spec.length) { tabs.push(['spec', 'Особые']); secs.push(ixSec('spec', SEC_SYS.spec, `<div class="ixs-grid">${ixSpecGrid(P.spec)}</div>`, { cls: 'ix-spec', pre: spBg })); } return; } // плашку SPECIAL убрали (владелец 29.11)
     if (id === 'osobyi') {
-      tabs.push([id, SEC_SYS[id]]);
-      secs.push(ixSec(id, SEC_SYS[id], `<div class="ix-grid">${SPECIAL_CASE_PREVIEWS.map((c, i) => ixTile(c, i, { preview: true })).join('')}</div>`));
+      const cases = blockCases({ id });
+      if (cases.length) {
+        tabs.push([id, SEC_SYS[id]]);
+        secs.push(ixSec(id, SEC_SYS[id], `<div class="ix-grid">${cases.map((c, i) => ixTile(c, i)).join('')}</div>`));
+      }
       return;
     }
     if (id === IX_AUTH_BLOCK) { // раздел «Про игроки»: кейсы про-игроков — «ПРОФИ», ниже «Авторские кейсы» (только созданные игроками; владелец 09.12)
@@ -5050,8 +4973,7 @@ function mountCases() {
     let shown = 0;
     cards().forEach(el => {
       const p = +el.dataset.price;
-      const matchesPrice = el.dataset.preview ? f === 'all' && !avail
-        : p >= a && p < b && (!avail || p <= (el.dataset.rc ? st.rcoin || 0 : st.balance));
+      const matchesPrice = p >= a && p < b && (!avail || p <= (el.dataset.rc ? st.rcoin || 0 : st.balance));
       const ok = matchesPrice && (!t || el.dataset.q.includes(t));
       el.classList.toggle('hidden', !ok); if (ok) shown++;
     });
@@ -5288,8 +5210,6 @@ const STRIP_LEN = 78, WIN_AT = 70;
 const itemCard = (s, extra = '') => `<div class="icard r-${s.r}">${extra}<img src="${imgUrl(s, 'm')}" alt="" loading="lazy"><div class="ic-w">${esc(s.w)}</div><div class="ic-f">${esc(s.f)}</div><div class="ic-p">${s.c === 'gift' ? `+${GIFT_K} открытия` : money(s.p)}</div></div>`;
 const rcard = (s, win) => `<div class="rcard r-${s.r}${win ? ' is-win' : ''}"><img src="${imgUrl(s, 'm')}" alt="" draggable="false"><div class="rc-w">${esc(s.w)}</div><div class="rc-f">${esc(s.f)}</div></div>`;
 function pageCase(id) {
-  const preview = specialCasePreviewById(id);
-  if (preview) return pageCasePreview(preview);
   if (id === 'build') { setTimeout(() => { location.hash = '#/build'; }); return ''; }
   if (/^b-/.test(id || '') && !caseById(id)) { setTimeout(() => { location.hash = st.user ? '#/profile' : '#/build'; }); return ''; }
   if (/^a-/.test(id || '') && !(id in AUTH_CASES)) { authorCaseLoad(id.slice(2)); return '<section class="container case-page"><p style="padding:140px 0;text-align:center;color:#9fb0bc">Загружаем авторский кейс…</p></section>'; }
@@ -5370,13 +5290,6 @@ function frameSmoke() {
   requestAnimationFrame(tick);
 }
 function mountCase(id) {
-  const preview = specialCasePreviewById(id);
-  if (preview) {
-    $('#c2Back').onclick = () => { try { sessionStorage.setItem('rc.backTo', id); } catch (e) { /* */ } };
-    c2Mount(preview);
-    c2GridWheel();
-    return;
-  }
   // «Все кейсы» — вернуться к карточке этого кейса в витрине (mountCases прокрутит к ней)
   const bk = $('.cp-head .back'); if (bk && id !== 'build') bk.onclick = () => { try { sessionStorage.setItem('rc.backTo', id); } catch (e) { /* */ } };
   Snd.warm(['lock', 'tick']);
@@ -5402,7 +5315,7 @@ function ccIdle(c) {
   const cc = $('#cc'); if (!cc) return;
   if (c2On(c)) return cs2Idle(c);
   const have = c.rc ? (st.rcoin || 0) : st.balance;
-  const cap = c.farm ? c.farm.maxN : 7, maxN = st.user ? clamp(Math.floor(have / c.price + 1e-9), 1, cap) : cap;
+  const cap = c.farm ? c.farm.maxN : c.maxn ?? 7, maxN = st.user ? clamp(Math.floor(have / c.price + 1e-9), 1, cap) : cap;
   // фарм-кейс: x20 x30 x50 x100 — всегда все (на выбранное не хватает — кнопка «Пополнить»); обычный — x1…x7, сколько хватает денег
   const counts = c.farm ? FARM_N.filter(n => n <= cap) : Array.from({ length: maxN }, (_, i) => i + 1);
   if (c.farm) { if (!counts.includes(caseN)) caseN = counts[0]; }
@@ -5410,7 +5323,7 @@ function ccIdle(c) {
   if (c.bcid) return bcIdle(c);
   const cost = c.price * caseN;
   let main;
-  if (c.disabled) main = `<button class="btn btn-primary btn-xl btn-cham" disabled>${ic.lock || ic.shield}Кейс временно закрыт</button>`;
+  if (c.disabled || specialCasePending(c)) main = `<button class="btn btn-primary btn-xl btn-cham" disabled>${ic.lock || ic.shield}Кейс временно закрыт</button>`;
   else if (!st.user) main = `<button class="btn btn-primary btn-xl btn-cham" data-act="login">${ic.login}Войти и открыть</button>`;
   else if (refGiftCase === c.id) main = `<button class="rf-gbtn" id="giftBtn">${ic.gift}Открыть бесплатно<small>подарок по приглашению</small></button>`;
   else if (freeN(c)) main = `<button class="rf-gbtn" id="freeBtn">${ic.gift}Открыть бесплатно (${freeN(c)})<small>подарок из кейса</small></button>`;
@@ -5464,6 +5377,7 @@ async function openCase(c, demo, ok, gift, free) { // ok — подтвержд�
   if (gift && (demo || refGiftCase !== c.id)) gift = false;
   if (free && (demo || !freeN(c))) free = false;
   if (free) caseN = 1;
+  if (!demo && specialCasePending(c)) return toast('Кейс временно закрыт', 'err');
   if (!demo && !gift && !free) {
     if (c.disabled) return toast('Кейс временно закрыт администрацией', 'err');
     if (!st.user) return openAuth('login');
@@ -5793,7 +5707,6 @@ function c2Mount(c) {
   if (c2s) c2s.kill();
   const S = c2s = { alive: true, ready: false, kill: () => { S.alive = false; } };
   const video = $('video', host), canvas = $('canvas', host);
-  const replay = $('#c2Replay', root), fallAudio = replay && $('audio', root);
   if (c && c.ui !== 'cs2') { // 3D-модели кейса пока нет: тот же видео-фон Mirage, что у BLAST, а вместо 3D — картинка кейса (.c2-case)
     root.classList.add('c2-ready', 'c2-pic'); // S.ready не ставим: падение/открытие ключом — только у 3D, здесь картинка вздрагивает
     video.addEventListener('canplay', () => { if (!S.alive || !host.isConnected) return; root.classList.add('c2-vid'); video.play().catch(() => {}); }, { once: true });
@@ -5954,11 +5867,10 @@ function c2Mount(c) {
     S.kill = () => {
       if (!S.alive && S.disposed) return; S.alive = false; S.disposed = true;
       ro.disconnect(); if (seg) seg.res();
-      if (fallAudio) fallAudio.pause();
       try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* */ }
       renderer.dispose(); renderer.forceContextLoss();
     };
-    if (window.NY_ON) c2NySnow(THREE, S, { scene, host, at: CASE_POS, floorY: FLOOR_Y, caseRoot: gl.scene.getObjectByName('CASE_ROOT'), setFrame, mats: caseMats, sound: !replay });
+    if (window.NY_ON) c2NySnow(THREE, S, { scene, host, at: CASE_POS, floorY: FLOOR_Y, caseRoot: gl.scene.getObjectByName('CASE_ROOT'), setFrame, mats: caseMats, sound: c.c2snowSound !== false });
     await vReady;
     if (!S.alive) return;
     clearTimeout(timer);
@@ -5966,20 +5878,7 @@ function c2Mount(c) {
     video.play().catch(() => {});
     root.classList.add('c2-ready', 'c2-3d');
     requestAnimationFrame(tick);
-    if (!replay) { S.play(C2D.DROP); c2FallSnd(); return; }
-    function previewFall() {
-      replay.disabled = true;
-      if (st.sound) setTimeout(() => {
-        if (!S.alive || !st.sound) return;
-        fallAudio.currentTime = 0;
-        fallAudio.volume = C2S.vol;
-        fallAudio.play().catch(() => {});
-      }, C2S.fallDelay * 1000);
-      S.play(C2D.DROP).then(() => { if (S.alive) replay.disabled = false; });
-    }
-    replay.onclick = previewFall;
-    replay.hidden = false;
-    previewFall();
+    S.play(C2D.DROP); c2FallSnd();
   }).catch(fail);
 }
 /* кнопка «Скрыть LIVE» на странице CS2 CASE: лента слева прячется, сцена шире; выбор помнится в браузере */
@@ -5997,26 +5896,6 @@ function c2Contents(c, singleRow = false) {
     <div class="c2-grid${many ? ' c2-many' : ''}"${singleRow ? ' tabindex="0" aria-label="Содержимое кейса"' : ''}>${cards}${c2Secret(covert.length)}${rareCard}</div>
   </div></div>`;
 }
-function pageCasePreview(c) {
-  const drops = SPECIAL_CASE_DROPS[c.id].map(([name]) => SK[name]);
-  return `<section class="case-page c2p c2-preview" style="--ca:${c.th.a}">
-    <i class="c2-bg" aria-hidden="true"></i>
-    <div class="c2-scene">
-      <div class="c2-stage" id="c2Stage" aria-hidden="true"><video muted loop playsinline preload="auto"></video><canvas></canvas></div>
-      <div class="c2-hd"><h1>${esc(c.name)}</h1><p>3D-превью</p></div>
-      <div class="c2-rl"><div class="c2-case">${caseArt(c, 'big')}</div></div>
-    </div>
-    <div class="c2-panel">
-      ${c2Contents({ items: drops }, true)}
-      <div class="c2-cc">
-        <a class="c2-btn c2-ghost" id="c2Back" href="#/cases">${ic.left}Все кейсы</a>
-        <button class="c2-btn c2-ghost" id="c2Replay" type="button" hidden>Повторить падение</button>
-        <audio src="${C2S.fall}" preload="auto" aria-hidden="true"></audio>
-        <span>Открытие пока недоступно</span>
-      </div>
-    </div>
-  </section>`;
-}
 function pageCaseCs2(c) {
   return `<section class="case-page c2p" style="--ca:${c.th.a}"><i class="c2-bg" aria-hidden="true"></i>
     <div class="c2-scene">
@@ -6031,7 +5910,7 @@ function pageCaseCs2(c) {
       </div>
     </div>
     <div class="c2-panel">
-      ${c2Contents(c)}
+      ${c2Contents(c, c.special)}
       <div class="c2-cc" id="cc"></div>
     </div>
   </section>`;
@@ -6045,7 +5924,7 @@ function cs2Idle(c) {
   c2BgHold(false);
   c2Fact(false);
   let main;
-  if (c.disabled) main = `<button class="c2-btn" disabled>Кейс временно закрыт</button>`;
+  if (c.disabled || specialCasePending(c)) main = `<button class="c2-btn" disabled>Кейс временно закрыт</button>`;
   else if (!st.user) main = `<button class="c2-btn" data-act="login">Войти и открыть</button>`;
   else if (refGiftCase === c.id) main = `<button class="c2-btn rf-c2g" id="giftBtn">Открыть бесплатно<small>подарок</small></button>`;
   else if (freeN(c)) main = `<button class="c2-btn rf-c2g" id="freeBtn">Открыть бесплатно (${freeN(c)})<small>подарок из кейса</small></button>`;
@@ -8777,6 +8656,7 @@ addEventListener('focus', claimGrants);
 const caseRtp = c => c.items.reduce((a, s) => a + s.ch * s.p, 0) / c.price;
 const caseWin = c => c.items.reduce((a, s) => a + (s.p >= c.price ? s.ch : 0), 0);
 function applyLuck(c, luck) {
+  if (c.special) luck = 1;
   c.items.forEach(s => { if (s.ch0 == null) s.ch0 = s.ch; });
   let tot = 0; c.items.forEach(s => { s.ch = s.ch0 * (s.p >= c.price ? luck : 1); tot += s.ch; });
   c.items.forEach(s => { s.ch /= tot; });
@@ -9608,7 +9488,7 @@ const admTabs = () => admOwner() ? ADM_TABS : ADM_TABS.filter(([k]) => admMe.per
 function admSyncData() {
   const cat = Object.keys(SK).map(k => [k, Math.round(SK[k].p * 100) / 100, SK[k].c || 'skin']).filter(x => x[1] > 0);
   // srvSync — кейс из админки с составом из кода (PITY_SETS): уходит в cases_srv, сервер берёт его раньше custom_cases
-  const cases = CASES.filter(c => !c.custom || c.srvSync).map(c => ({ id: c.id, price: c.price, rc: !!c.rc, rate: c.rc ? 0 : RCOIN_RATE(c), maxn: c.farm ? c.farm.maxN : 7, sell_below: c.farm ? c.farm.sellBelow : null, items: c.items.map(x => ({ n: x.name, ch: x.ch0 != null ? x.ch0 : x.ch, ...(c.pity && (x.r === 'covert' || x.r === 'rare') ? { g: x.r } : {}) })) })); // g — группа для гаранта (supabase/cs2_pity.sql)
+  const cases = CASES.filter(c => !c.custom || c.srvSync).map(c => ({ id: c.id, price: c.price, rc: !!c.rc, rate: c.rc ? 0 : RCOIN_RATE(c), maxn: c.farm ? c.farm.maxN : c.maxn ?? 7, sell_below: c.farm ? c.farm.sellBelow : null, items: c.items.map(x => ({ n: x.name, ch: x.ch0 != null ? x.ch0 : x.ch, ...(c.pity && (x.r === 'covert' || x.r === 'rare') ? { g: x.r } : {}) })) })); // g — группа для гаранта (supabase/cs2_pity.sql)
   const str = JSON.stringify(cases) + cat.length + cat.reduce((a, x) => a + x[1], 0).toFixed(2);
   let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
   const ver = (h >>> 0).toString(36);
@@ -13752,7 +13632,7 @@ function route() {
   const navKey = key === 'case' || key === 'build' ? 'cases' : key === 'tournament' ? 'tournaments' : key === 'u' ? 'top' : key;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));
   closeMenu();
-  const c = key === 'case' && (specialCasePreviewById(parts[1]) || caseById(parts[1]));
+  const c = key === 'case' && caseById(parts[1]);
   document.title = c ? `Кейс «${c.name}» — RUSH CASE` : ({ 'case-market': 'Биржа кейсов', 'my-cases': 'Мои кейсы', 'author-editor': 'Создать свой кейс', pickem: 'Пикем PGL Major Singapore 2026', krot: 'Русская рулетка', rrtop: 'Рейтинг «Русской рулетки»', invite: 'Пригласить друзей', cases: 'Все кейсы', top: 'Топ игроков', upgrade: 'Апгрейд', build: 'Собери сам', crash: 'Краш C4', contracts: 'Контракты', bonus: 'Бонусы', profile: 'Профиль', faq: 'FAQ', terms: 'Соглашение', privacy: 'Конфиденциальность', payment: 'Оплата и возврат', cookies: 'Политика cookie', '404': 'Страница не найдена', admin: 'Админ-панель', tournaments: 'Турниры', tournament: 'Турнир', join: 'Приглашение в команду', u: 'Игрок' }[key] || 'Открытие кейсов CS2') + ' — RUSH CASE';
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo({ top: 0, behavior: 'instant' }); });
