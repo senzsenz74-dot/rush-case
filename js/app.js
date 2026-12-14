@@ -3548,7 +3548,7 @@ const caseBlockId = c => {
 const OSOBO_KRUPNY = {
   id: 'osobo-krupny', name: 'ОСОБО КРУПНЫЙ', ui: 'cs2', img: 'assets/case-osobo-krupny.webp',
   c2glb: 'case-osobo-krupny.glb', th: { a: '#d8ad67' },
-  c2p: { sun: 7.6, env: .64, exposure: 1.15, fill: 1.4, dust: 3 },
+  c2p: { sun: 6.6, env: .41, exposure: .88, fill: .42, contrast: 1.17, saturate: 1.29, warmKey: .72, dust: 3 },
 };
 const SEC_SYS = { new: 'Новые кейсы', spec: 'Особые кейсы', osobyi: 'ОСОБЫЙ КЕЙС' };
 // порядок, пока в админке не сохранили список с системными разделами (владелец 29.11): НОВЫЙ 2027, CS2 CASE, Особые,
@@ -5734,6 +5734,13 @@ function c2Mount(c) {
     Object.assign(sun.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: .5, far: 20 });
     sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = .015; sun.shadow.radius = 4;
     scene.add(sun, sun.target, (window.NY_ON ? new THREE.HemisphereLight(0xd6e2f2, 0xdde4ee, P.fill) : new THREE.HemisphereLight(0xffb070, 0x8a5a30, P.fill))); // + отсвет стен: песочный тёплый; на Новый год — холодный от снега
+    if (P.warmKey) {
+      // Низкий тёплый источник даёт отражение на фасках и переднем знаке.
+      const key = new THREE.DirectionalLight(0xffcd86, P.warmKey);
+      key.position.copy(CASE_POS).add(BL(-.9, 3.5, -1.7));
+      key.target = sun.target;
+      scene.add(key);
+    }
     let dirty = true;
     const load = f => new Promise((res, rej) => new GLTFLoader().load(url(f), res, undefined, rej));
     // пол-«ловец теней»: только тень кейса (тени домов уже в видео)
