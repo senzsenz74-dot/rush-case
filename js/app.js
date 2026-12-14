@@ -3545,10 +3545,15 @@ const caseBlockId = c => {
 /* разделы страницы «Кейсы» (владелец 29.11): порядок и «показывать / скрыт» — из админки, окно «Разделы витрины».
    Кроме разделов с кейсами (CASE_BLOCKS) там два системных: «Новые кейсы» (кейсы с меткой «Новое») и «Особые кейсы» (большие карточки).
    Раздел «Про игроки» (IX_AUTH_BLOCK) на странице называется «Авторские кейсы». Всё хранится в site_cfg 'blocks', системные — { id, sys, t, off } */
-const SEC_SYS = { new: 'Новые кейсы', spec: 'Особые кейсы' };
+const OSOBO_KRUPNY = {
+  id: 'osobo-krupny', name: 'ОСОБО КРУПНЫЙ', ui: 'cs2', img: 'assets/case-osobo-krupny.webp',
+  c2glb: 'case-osobo-krupny.glb', th: { a: '#d8ad67' },
+  c2p: { sun: 7.6, env: .64, exposure: 1.15, fill: 1.4, dust: 3 },
+};
+const SEC_SYS = { new: 'Новые кейсы', spec: 'Особые кейсы', osobyi: 'ОСОБЫЙ КЕЙС' };
 // порядок, пока в админке не сохранили список с системными разделами (владелец 29.11): НОВЫЙ 2027, CS2 CASE, Особые,
 // «В гостях у бабушки», дальше остальные как были; «Новые кейсы» выключены — включит сам в админке
-const SEC_TOP = ['ny2027', 'bmw5dfjvu', 'spec', 'babushka'], SEC_OFF = ['new'];
+const SEC_TOP = ['ny2027', 'bmw5dfjvu', 'osobyi', 'spec', 'babushka'], SEC_OFF = ['new'];
 let SEC_SAVED = null; // [{ id, off }] из site_cfg 'blocks' (если там уже есть системные разделы)
 function secOrder() {
   const has = id => !!SEC_SYS[id] || CASE_BLOCKS.some(b => b.id === id), offOf = id => !!(CASE_BLOCKS.find(b => b.id === id) || {}).off;
@@ -4748,9 +4753,9 @@ function ixTile(c, i, o = {}) {
   const rk = o.author ? (Object.hasOwn(IX_RISK_COLOR, c.pop) && { level: c.pop, title: 'Популярность: ' + ({ High: 'открывают чаще всего', Medium: 'открывают средне', Low: 'открывают редко' })[c.pop] }) : o.risk && c.items?.length && ixRisk(c);
   const element = o.author ? 'button' : 'a';
   const action = o.author ? `type="button" data-author="${esc(c.id)}"` : `href="#/case/${esc(c.id)}"`;
-  return `<${element} class="ix${c.disabled ? ' ix-closed' : ''}${rk ? ' ix-rk' : ''}" ${action} style="--ca:${c.th.a};--i:${i}${rk ? `;--rk:${IX_RISK_COLOR[rk.level]}` : ''}" data-price="${c.price ?? ''}"${c.rc ? ' data-rc="1"' : ''} data-q="${ixQ(c)}"><span class="ix-c">
+  return `<${element} class="ix${c.disabled ? ' ix-closed' : ''}${rk ? ' ix-rk' : ''}" ${action} style="--ca:${c.th.a};--i:${i}${rk ? `;--rk:${IX_RISK_COLOR[rk.level]}` : ''}" data-price="${c.price ?? ''}"${o.preview ? ' data-preview="1"' : ''}${c.rc ? ' data-rc="1"' : ''} data-q="${ixQ(c)}"><span class="ix-c">
     <span class="ix-img">${caseArt(c)}<i class="ix-fx" aria-hidden="true"></i>${tag}${c2Old(c) ? c2OldTag() : ''}${rk ? `<i class="ix-risk" title="${rk.title}">${rk.level}</i>` : ''}${c.by ? ixBy(c.by) : ''}</span>
-    <span class="ix-info"><b class="ix-name">${esc(c.name)}</b><span class="ix-price">${c.price == null ? 'Открытие недоступно' : casePrice(c, c.price)}</span></span>${window.NY_ON ? NY_ICE : ''}</span></${element}>`;
+    <span class="ix-info"><b class="ix-name">${esc(c.name)}</b><span class="ix-price">${o.preview ? '3D-превью' : c.price == null ? 'Открытие недоступно' : casePrice(c, c.price)}</span></span>${window.NY_ON ? NY_ICE : ''}</span></${element}>`;
 }
 const ixShort = s => String(s.name || '').replace(/ \([^)]+\)$/, '');
 const ixBase = s => ixShort(s).replace('StatTrak™ ', '');            // без износа и StatTrak
@@ -4860,6 +4865,11 @@ function pageCases() {
     if (off) return;
     if (id === 'new') { if (P.fresh.length) { tabs.push(['new', 'Новые']); secs.push(ixSec('new', SEC_SYS.new, `<div class="ix-grid">${P.fresh.map((c, i) => ixTile(c, i)).join('')}</div>`)); } return; }
     if (id === 'spec') { if (P.spec.length) { tabs.push(['spec', 'Особые']); secs.push(ixSec('spec', SEC_SYS.spec, `<div class="ixs-grid">${ixSpecGrid(P.spec)}</div>`, { cls: 'ix-spec', pre: spBg })); } return; } // плашку SPECIAL убрали (владелец 29.11)
+    if (id === 'osobyi') {
+      tabs.push([id, SEC_SYS[id]]);
+      secs.push(ixSec(id, SEC_SYS[id], `<div class="ix-grid">${ixTile(OSOBO_KRUPNY, 0, { preview: true })}</div>`));
+      return;
+    }
     if (id === IX_AUTH_BLOCK) { // раздел «Про игроки»: кейсы про-игроков — «ПРОФИ», ниже «Авторские кейсы» (только созданные игроками; владелец 09.12)
       if (P.auth.length) { tabs.push(['pro', 'ПРОФИ']); secs.push(ixSec('pro', 'ПРОФИ', `<div class="ix-grid">${P.auth.map((c, i) => ixTile(c, i, { risk: true })).join('')}</div>`)); }
       tabs.push(['auth', 'Авторские']);
@@ -4948,7 +4958,9 @@ function mountCases() {
     let shown = 0;
     cards().forEach(el => {
       const p = +el.dataset.price;
-      const ok = p >= a && p < b && (!t || el.dataset.q.includes(t)) && (!avail || p <= (el.dataset.rc ? st.rcoin || 0 : st.balance));
+      const matchesPrice = el.dataset.preview ? f === 'all' && !avail
+        : p >= a && p < b && (!avail || p <= (el.dataset.rc ? st.rcoin || 0 : st.balance));
+      const ok = matchesPrice && (!t || el.dataset.q.includes(t));
       el.classList.toggle('hidden', !ok); if (ok) shown++;
     });
     secs.forEach(s => {
@@ -5184,6 +5196,7 @@ const STRIP_LEN = 78, WIN_AT = 70;
 const itemCard = (s, extra = '') => `<div class="icard r-${s.r}">${extra}<img src="${imgUrl(s, 'm')}" alt="" loading="lazy"><div class="ic-w">${esc(s.w)}</div><div class="ic-f">${esc(s.f)}</div><div class="ic-p">${s.c === 'gift' ? `+${GIFT_K} открытия` : money(s.p)}</div></div>`;
 const rcard = (s, win) => `<div class="rcard r-${s.r}${win ? ' is-win' : ''}"><img src="${imgUrl(s, 'm')}" alt="" draggable="false"><div class="rc-w">${esc(s.w)}</div><div class="rc-f">${esc(s.f)}</div></div>`;
 function pageCase(id) {
+  if (id === OSOBO_KRUPNY.id) return pageCasePreview(OSOBO_KRUPNY);
   if (id === 'build') { setTimeout(() => { location.hash = '#/build'; }); return ''; }
   if (/^b-/.test(id || '') && !caseById(id)) { setTimeout(() => { location.hash = st.user ? '#/profile' : '#/build'; }); return ''; }
   if (/^a-/.test(id || '') && !(id in AUTH_CASES)) { authorCaseLoad(id.slice(2)); return '<section class="container case-page"><p style="padding:140px 0;text-align:center;color:#9fb0bc">Загружаем авторский кейс…</p></section>'; }
@@ -5264,6 +5277,11 @@ function frameSmoke() {
   requestAnimationFrame(tick);
 }
 function mountCase(id) {
+  if (id === OSOBO_KRUPNY.id) {
+    $('#c2Back').onclick = () => { try { sessionStorage.setItem('rc.backTo', id); } catch (e) { /* */ } };
+    c2Mount(OSOBO_KRUPNY);
+    return;
+  }
   // «Все кейсы» — вернуться к карточке этого кейса в витрине (mountCases прокрутит к ней)
   const bk = $('.cp-head .back'); if (bk && id !== 'build') bk.onclick = () => { try { sessionStorage.setItem('rc.backTo', id); } catch (e) { /* */ } };
   Snd.warm(['lock', 'tick']);
@@ -5848,6 +5866,20 @@ function c2Mount(c) {
   }).catch(fail);
 }
 /* кнопка «Скрыть LIVE» на странице CS2 CASE: лента слева прячется, сцена шире; выбор помнится в браузере */
+function pageCasePreview(c) {
+  return `<section class="case-page c2p c2-preview" style="--ca:${c.th.a}">
+    <i class="c2-bg" aria-hidden="true"></i>
+    <div class="c2-scene">
+      <div class="c2-stage" id="c2Stage" aria-hidden="true"><video muted loop playsinline preload="auto"></video><canvas></canvas></div>
+      <div class="c2-hd"><h1>${esc(c.name)}</h1><p>3D-превью</p></div>
+      <div class="c2-rl"><div class="c2-case">${caseArt(c, 'big')}</div></div>
+    </div>
+    <div class="c2-panel"><div class="c2-cc">
+      <a class="c2-btn c2-ghost" id="c2Back" href="#/cases">${ic.left}Все кейсы</a>
+      <span>Открытие пока недоступно</span>
+    </div></div>
+  </section>`;
+}
 function pageCaseCs2(c) {
   const its = c2Sorted(c), reg = its.filter(s => s.r !== 'rare'), rare = its.filter(s => s.r === 'rare');
   // плиток больше 11 — один ряд с прокруткой вбок, чтобы панель не наезжала на кейс (владелец 11.11)
@@ -13588,7 +13620,7 @@ function route() {
   const navKey = key === 'case' || key === 'build' ? 'cases' : key === 'tournament' ? 'tournaments' : key === 'u' ? 'top' : key;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));
   closeMenu();
-  const c = key === 'case' && caseById(parts[1]);
+  const c = key === 'case' && (parts[1] === OSOBO_KRUPNY.id ? OSOBO_KRUPNY : caseById(parts[1]));
   document.title = c ? `Кейс «${c.name}» — RUSH CASE` : ({ 'case-market': 'Биржа кейсов', 'my-cases': 'Мои кейсы', 'author-editor': 'Создать свой кейс', pickem: 'Пикем PGL Major Singapore 2026', krot: 'Русская рулетка', rrtop: 'Рейтинг «Русской рулетки»', invite: 'Пригласить друзей', cases: 'Все кейсы', top: 'Топ игроков', upgrade: 'Апгрейд', build: 'Собери сам', crash: 'Краш C4', contracts: 'Контракты', bonus: 'Бонусы', profile: 'Профиль', faq: 'FAQ', terms: 'Соглашение', privacy: 'Конфиденциальность', payment: 'Оплата и возврат', cookies: 'Политика cookie', '404': 'Страница не найдена', admin: 'Админ-панель', tournaments: 'Турниры', tournament: 'Турнир', join: 'Приглашение в команду', u: 'Игрок' }[key] || 'Открытие кейсов CS2') + ' — RUSH CASE';
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo({ top: 0, behavior: 'instant' }); });
