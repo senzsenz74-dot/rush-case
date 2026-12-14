@@ -3545,12 +3545,99 @@ const caseBlockId = c => {
 /* разделы страницы «Кейсы» (владелец 29.11): порядок и «показывать / скрыт» — из админки, окно «Разделы витрины».
    Кроме разделов с кейсами (CASE_BLOCKS) там два системных: «Новые кейсы» (кейсы с меткой «Новое») и «Особые кейсы» (большие карточки).
    Раздел «Про игроки» (IX_AUTH_BLOCK) на странице называется «Авторские кейсы». Всё хранится в site_cfg 'blocks', системные — { id, sys, t, off } */
+const SPECIAL_CASE_PRICE = 100000;
+const SPECIAL_CASE_DROPS = {
+  'osobo-krupny': [
+    ["Desert Eagle | Пламя (Немного поношенное)", 0.070268],
+    ["★ Karambit | Crimson Web (Minimal Wear)", 0.0558177],
+    ["★ Butterfly Knife | Crimson Web (Minimal Wear)", 0.0526328],
+    ["AK-47 | Золотая арабеска (Закалённое в боях)", 0.0521435],
+    ["StatTrak™ AWP | Lightning Strike (Factory New)", 0.0477864],
+    ["★ Driver Gloves | Imperial Plaid (Factory New)", 0.0453534],
+    ["AWP | Desert Hydra (Field-Tested)", 0.0387726],
+    ["★ StatTrak™ Karambit | Slaughter (Field-Tested)", 0.038419],
+    ["AWP | Desert Hydra (Well-Worn)", 0.0373188],
+    ["AK-47 | Огненный змей (Немного поношенное)", 0.0352318],
+    ["★ StatTrak™ Karambit | Marble Fade (Factory New)", 0.0332638],
+    ["AK-47 | Рентген (Немного поношенное)", 0.031406],
+    ["★ Butterfly Knife | Slaughter (Field-Tested)", 0.0305165],
+    ["M4A1-S | Добро пожаловать в джунгли (Немного поношенное)", 0.0296523],
+    ["Souvenir AK-47 | Gold Arabesque (Well-Worn)", 0.0292031],
+    ["AWP | Desert Hydra (Battle-Scarred)", 0.02873],
+    ["★ M9 Bayonet | Marble Fade (Minimal Wear)", 0.0278841],
+    ["★ Butterfly Knife | Slaughter (Minimal Wear)", 0.0249588],
+    ["★ Specialist Gloves | Foundation (Minimal Wear)", 0.0237619],
+    ["M4A4 | Poseidon (Minimal Wear)", 0.0235676],
+    ["StatTrak™ AWP | Oni Taiji (Factory New)", 0.0221833],
+    ["★ StatTrak™ Butterfly Knife | Tiger Tooth (Factory New)", 0.0211286],
+    ["★ M9 Bayonet | Autotronic (Factory New)", 0.0336127],
+    ["★ Karambit | Doppler (Factory New)", 0.0326188],
+    ["★ StatTrak™ Butterfly Knife | Marble Fade (Factory New)", 0.0277855],
+    ["StatTrak™ AK-47 | Vulcan (Factory New)", 0.0226593],
+    ["★ Karambit | Marble Fade (Minimal Wear)", 0.0218215],
+    ["★ StatTrak™ Butterfly Knife | Slaughter (Field-Tested)", 0.0201448],
+    ["★ Butterfly Knife | Slaughter (Factory New)", 0.0169334],
+    ["★ Specialist Gloves | Crimson Kimono (Well-Worn)", 0.0130669],
+    ["AWP | Принц (После полевых испытаний)", 0.0071987],
+    ["★ Sport Gloves | Ultra Violent (Minimal Wear)", 0.003067],
+    ["AK-47 | Огненный змей (Прямо с завода)", 0.0003733],
+    ["AWP | Медуза (Немного поношенное)", 0.0001181],
+    ["M4A4 | Вой (После полевых испытаний)", 0.0001],
+    ["★ Sport Gloves | Pandora's Box (Minimal Wear)", 0.0001],
+    ["AWP | Gungnir (Field-Tested)", 0.0001],
+    ["AWP | История о драконе (Немного поношенное)", 0.0001],
+    ["StatTrak™ M4A4 | Howl (Minimal Wear)", 0.0001],
+    ["AK-47 | Дикий лотос (Прямо с завода)", 0.0001]
+  ],
+  'osobo-krupny-white': [
+    ["★ Karambit | Marble Fade (Factory New)", 0.069827],
+    ["★ Talon Knife | Doppler (Minimal Wear)", 0.0675182],
+    ["★ Butterfly Knife | Autotronic (Minimal Wear)", 0.0639934],
+    ["★ Driver Gloves | Lunar Weave (Field-Tested)", 0.0590226],
+    ["★ Driver Gloves | Lunar Weave (Minimal Wear)", 0.0553075],
+    ["★ Butterfly Knife | Tiger Tooth (Factory New)", 0.0458724],
+    ["★ Specialist Gloves | Tiger Strike (Factory New)", 0.0409596],
+    ["Souvenir AK-47 | Gold Arabesque (Field-Tested)", 0.0387858],
+    ["★ Moto Gloves | Blood Pressure (Factory New)", 0.0365059],
+    ["StatTrak™ AK-47 | Case Hardened (Factory New)", 0.0338775],
+    ["★ M9 Bayonet | Lore (Factory New)", 0.0327112],
+    ["★ Specialist Gloves | Crimson Kimono (Battle-Scarred)", 0.0299717],
+    ["★ Karambit | Slaughter (Factory New)", 0.028909],
+    ["StatTrak™ AK-47 | Fuel Injector (Factory New)", 0.0275504],
+    ["★ Karambit | Autotronic (Minimal Wear)", 0.0269583],
+    ["★ StatTrak™ Karambit | Slaughter (Minimal Wear)", 0.0256502],
+    ["★ StatTrak™ Butterfly Knife | Damascus Steel (Factory New)", 0.0225327],
+    ["★ M9 Bayonet | Doppler (Minimal Wear)", 0.0203589],
+    ["★ Karambit | Lore (Factory New)", 0.0198318],
+    ["★ M9 Bayonet | Gamma Doppler (Factory New)", 0.0198247],
+    ["M4A4 | Poseidon (Field-Tested)", 0.0172601],
+    ["★ StatTrak™ Karambit | Autotronic (Minimal Wear)", 0.0167711],
+    ["★ Butterfly Knife | Marble Fade (Factory New)", 0.0494944],
+    ["★ Specialist Gloves | Pillow Punchers (Minimal Wear)", 0.0455066],
+    ["★ StatTrak™ Butterfly Knife | Autotronic (Factory New)", 0.0287293],
+    ["AUG | Akihabara Accept (Minimal Wear)", 0.0251708],
+    ["★ Karambit | Blue Steel (Factory New)", 0.0213983],
+    ["★ Sport Gloves | Omega (Factory New)", 0.0186132],
+    ["Glock-18 | Градиент (Прямо с завода)", 0.0058059],
+    ["★ Sport Gloves | Pandora's Box (Battle-Scarred)", 0.0015362],
+    ["★ Butterfly Knife | Lore (Factory New)", 0.0014003],
+    ["M4A4 | Poseidon (Factory New)", 0.0013333],
+    ["★ Butterfly Knife | Fade (Factory New)", 0.0003104],
+    ["AWP | Принц (Прямо с завода)", 0.0001013],
+    ["★ Sport Gloves | Hedge Maze (Field-Tested)", 0.0001],
+    ["AWP | История о драконе (Закалённое в боях)", 0.0001],
+    ["M4A4 | Вой (Прямо с завода)", 0.0001],
+    ["AK-47 | Дикий лотос (После полевых испытаний)", 0.0001],
+    ["AWP | История о драконе (Прямо с завода)", 0.0001],
+    ["AWP | Gungnir (Factory New)", 0.0001]
+  ],
+};
 const SPECIAL_CASE_PREVIEWS = [{
-  id: 'osobo-krupny', name: 'ОСОБО КРУПНЫЙ', ui: 'cs2', img: 'assets/case-osobo-krupny.webp',
+  id: 'osobo-krupny', name: 'ОСОБО КРУПНЫЙ', price: SPECIAL_CASE_PRICE, ui: 'cs2', img: 'assets/case-osobo-krupny.webp',
   c2glb: 'case-osobo-krupny.glb', th: { a: '#d8ad67' },
   c2p: { sun: 6.6, env: .41, exposure: .88, fill: .42, contrast: 1.17, saturate: 1.29, warmKey: .72, dust: 3 },
 }, {
-  id: 'osobo-krupny-white', name: 'ОСОБО КРУПНЫЙ — БЕЛЫЙ', ui: 'cs2', img: 'assets/case-osobo-krupny-white.webp',
+  id: 'osobo-krupny-white', name: 'ОСОБО КРУПНЫЙ — БЕЛЫЙ', price: SPECIAL_CASE_PRICE, ui: 'cs2', img: 'assets/case-osobo-krupny-white.webp',
   c2glb: 'case-osobo-krupny-white.glb', th: { a: '#e8e8e8' },
   c2p: { sun: 5.2, env: .48, exposure: .82, fill: .42, contrast: 1.08, saturate: 1.18, warmKey: .46, dust: 3 },
 }];
@@ -5287,6 +5374,7 @@ function mountCase(id) {
   if (preview) {
     $('#c2Back').onclick = () => { try { sessionStorage.setItem('rc.backTo', id); } catch (e) { /* */ } };
     c2Mount(preview);
+    c2GridWheel();
     return;
   }
   // «Все кейсы» — вернуться к карточке этого кейса в витрине (mountCases прокрутит к ней)
@@ -5895,7 +5983,22 @@ function c2Mount(c) {
   }).catch(fail);
 }
 /* кнопка «Скрыть LIVE» на странице CS2 CASE: лента слева прячется, сцена шире; выбор помнится в браузере */
+function c2Contents(c, singleRow = false) {
+  const items = c2Sorted(c);
+  const visible = items.filter(s => s.r !== 'covert' && s.r !== 'rare');
+  const covert = items.filter(s => s.r === 'covert');
+  const rare = items.filter(s => s.r === 'rare');
+  // Свыше 11 плашек — один ряд с прокруткой, чтобы панель не наезжала на кейс.
+  const many = singleRow || visible.length + Number(covert.length > 0) + Number(rare.length > 0) > 11;
+  const cards = visible.map(s => `<div class="c2-it" title="${esc(s.name)}">${c2Tile(s)}<b>${esc(s.w)}</b><span>${esc(s.f)}</span></div>`).join('');
+  const rareCard = rare.length ? `<div class="c2-it c2-rare">${c2Tile(rare[0])}<em>${rare.length} ${plural(rare.length, 'предмет', 'предмета', 'предметов')}</em><b>★ Редкий предмет</b><span>${c2RareKind(rare)}</span></div>` : '';
+  return `<div class="c2-items"><div>
+    <div class="c2-ptitle">Откройте и получите один из следующих предметов</div>
+    <div class="c2-grid${many ? ' c2-many' : ''}"${singleRow ? ' tabindex="0" aria-label="Содержимое кейса"' : ''}>${cards}${c2Secret(covert.length)}${rareCard}</div>
+  </div></div>`;
+}
 function pageCasePreview(c) {
+  const drops = SPECIAL_CASE_DROPS[c.id].map(([name]) => SK[name]);
   return `<section class="case-page c2p c2-preview" style="--ca:${c.th.a}">
     <i class="c2-bg" aria-hidden="true"></i>
     <div class="c2-scene">
@@ -5903,18 +6006,18 @@ function pageCasePreview(c) {
       <div class="c2-hd"><h1>${esc(c.name)}</h1><p>3D-превью</p></div>
       <div class="c2-rl"><div class="c2-case">${caseArt(c, 'big')}</div></div>
     </div>
-    <div class="c2-panel"><div class="c2-cc">
-      <a class="c2-btn c2-ghost" id="c2Back" href="#/cases">${ic.left}Все кейсы</a>
-      <button class="c2-btn c2-ghost" id="c2Replay" type="button" hidden>Повторить падение</button>
-      <audio src="${C2S.fall}" preload="auto" aria-hidden="true"></audio>
-      <span>Открытие пока недоступно</span>
-    </div></div>
+    <div class="c2-panel">
+      ${c2Contents({ items: drops }, true)}
+      <div class="c2-cc">
+        <a class="c2-btn c2-ghost" id="c2Back" href="#/cases">${ic.left}Все кейсы</a>
+        <button class="c2-btn c2-ghost" id="c2Replay" type="button" hidden>Повторить падение</button>
+        <audio src="${C2S.fall}" preload="auto" aria-hidden="true"></audio>
+        <span>Открытие пока недоступно</span>
+      </div>
+    </div>
   </section>`;
 }
 function pageCaseCs2(c) {
-  const its = c2Sorted(c), reg = its.filter(s => s.r !== 'rare'), rare = its.filter(s => s.r === 'rare');
-  // плиток больше 11 — один ряд с прокруткой вбок, чтобы панель не наезжала на кейс (владелец 11.11)
-  const many = reg.filter(s => s.r !== 'covert').length + (reg.some(s => s.r === 'covert') ? 1 : 0) + (rare.length ? 1 : 0) > 11;
   return `<section class="case-page c2p" style="--ca:${c.th.a}"><i class="c2-bg" aria-hidden="true"></i>
     <div class="c2-scene">
       <div class="c2-stage" id="c2Stage" aria-hidden="true"><video muted loop playsinline preload="auto"></video><canvas></canvas></div>
@@ -5928,9 +6031,7 @@ function pageCaseCs2(c) {
       </div>
     </div>
     <div class="c2-panel">
-      <div class="c2-items"><div>
-      <div class="c2-ptitle">Откройте и получите один из следующих предметов</div>
-      <div class="c2-grid${many ? ' c2-many' : ''}">${reg.filter(s => s.r !== 'covert').map(s => `<div class="c2-it" title="${esc(s.name)}">${c2Tile(s)}<b>${esc(s.w)}</b><span>${esc(s.f)}</span></div>`).join('')}${c2Secret(reg.filter(s => s.r === 'covert').length)}${rare.length ? `<div class="c2-it c2-rare">${c2Tile(rare[0])}<em>${rare.length} ${plural(rare.length, 'предмет', 'предмета', 'предметов')}</em><b>★ Редкий предмет</b><span>${c2RareKind(rare)}</span></div>` : ''}</div></div></div>
+      ${c2Contents(c)}
       <div class="c2-cc" id="cc"></div>
     </div>
   </section>`;
