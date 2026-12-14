@@ -3807,6 +3807,10 @@ function pageMain() {
   // справа от первой новости — значок «?»: при наведении (или нажатии) стеклянная подложка с реквизитами продавца (подвала на главной нет);
   // в самом низу — мелкая приписка про Valve
   return `<section class="mn"><div class="nw-col" id="nwCol">${newsCol()}</div><div class="mn-lamps" id="mnLamps" aria-hidden="true"><i class="mnl mnl-a"><b class="mnl-d"></b><b class="mnl-g"></b></i><i class="mnl mnl-b"><b class="mnl-d"></b><b class="mnl-g"></b></i></div><div class="mn-agent" id="mnAgent" aria-hidden="true"></div><a class="mni" id="mnInvite" href="#/invite"><i>${INVITE_SVG}</i><span>Пригласить друзей</span></a><div class="mnk" id="mnKrot"><i class="ix-tag ix-new mnk-new">New</i><img src="${MNA.dir}rr-logo.webp?v=${MNA.v}" alt="Русская рулетка — RUSH CASE" decoding="async"><a class="mnk-go" href="#/roulette">${krotOpen() ? 'Играть' : 'Скоро'}</a>${krotOpen() ? '<div class="mnk-fly"><div class="mnk-fbox" role="menu"><button class="mnk-fi mnk-qp" type="button" role="menuitem">Быстрая игра</button><button class="mnk-fi mnk-lb" type="button" role="menuitem">Лобби</button><a class="mnk-fi" href="#/roulette/learn" role="menuitem">Обучение</a><a class="mnk-fi" href="#/rrtop" role="menuitem">Рейтинг</a></div></div>' : ''}</div><div class="mnr" id="mnRank" hidden></div>
+    <div class="mn-wd-banner" id="mnWdBanner" role="alert" hidden>
+      <h2>АККАУНТ ЗАБЛОКИРОВАН</h2>
+      <p>Вывод скинов с вашего профиля временно заблокирован. Если это ошибка, пожалуйста, обратитесь в поддержку.</p>
+    </div>
     <div class="mn-info"><button class="mn-q" id="mnQ" aria-label="Реквизиты продавца" aria-expanded="false"><i></i></button>
       <div class="mn-req" role="tooltip"><small>Продавец</small><b>${LEGAL.name}</b><span>ИНН ${LEGAL.inn}</span><span>ОГРНИП ${LEGAL.ogrnip}</span>
         <span>E-mail: <a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a></span>
@@ -3884,7 +3888,25 @@ async function mnRank() {   // очки за всё время — сумма rr
   if (!tutDoneSet().has('rr') && rows.some(r => r.games > 0)) tutMark('rr');   // уже играл до обучения — оно не нужно
   mnRankDraw(rows.reduce((s, r) => s + (r.pts || 0), 0), !tutDoneSet().has('rr'));
 }
+let mnWdPending;
+async function mnCheckWithdrawalBlock() {
+  const banner = $('#mnWdBanner'), uid = st.user?.sb && st.user.id;
+  if (!banner || !uid || document.hidden || mnWdPending?.banner === banner) return;
+  const request = { banner };
+  mnWdPending = request;
+  try {
+    const gate = await wdGate();
+    if (gate && mnWdPending === request && banner.isConnected && st.user?.id === uid) {
+      banner.hidden = gate.note == null;
+    }
+  } finally {
+    if (mnWdPending === request) mnWdPending = null;
+  }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) mnCheckWithdrawalBlock(); });
 function mountMain() {
+  mnCheckWithdrawalBlock();
+  every(mnCheckWithdrawalBlock, 30000);
   nwFeed(); nwPromos(); mnCfgUi(); mnRank(); nwDropSync(); nwVids();
   Snd.preloadSet({ k: MNK_SND }); const kgo = $('.mnk-go'); if (kgo) kgo.addEventListener('click', () => Snd.playCtl(MNK_SND, .2).then(t => { if (!t) Snd.file(MNK_SND, .2); })); // если звук ещё не скачался — обычным плеером (при выключенном звуке молчит)
   mnLampsPos(); later(mnLampsPos, 700); if (!mnLampsPos.on) { mnLampsPos.on = 1; addEventListener('resize', mnLampsPos); $('#app').addEventListener('animationend', e => { if (e.target.id === 'app') mnLampsPos(); }); } // второй раз — после «въезда» страницы
@@ -4239,7 +4261,7 @@ function mnAgent() {
     const hit = document.createElement('div'); hit.className = 'mna-hit'; hit.setAttribute('aria-label', 'Агент — нажмите, чтобы станцевать, или поверните мышкой');
     const nw = $('#nwCol'), mn = host.parentElement;
     // карточка КРОТ идёт за агентом (выход, переминание), но не за поворотом мышью: сдвиг таза от позы покоя, повёрнутый вместе с агентом
-    const kr = $('#mnKrot'), rk = $('#mnRank'), kv = new THREE.Vector3(), YA = new THREE.Vector3(0, 1, 0), kg = { w: 1, h: 1, l: 0, b: 0 }; let kLast = '';
+    const kr = $('#mnKrot'), rk = $('#mnRank'), wb = $('#mnWdBanner'), kv = new THREE.Vector3(), YA = new THREE.Vector3(0, 1, 0), kg = { w: 1, h: 1, l: 0, b: 0 }; let kLast = '';
     const kp = (x, z, y = 0.1) => { kv.set(x, y, z).project(camera); return [(kv.x + 1) / 2 * kg.w, (1 - kv.y) / 2 * kg.h]; };
     const placeCard = () => {
       if (!kr) return; let dx = 0, dz = 0;
@@ -4248,6 +4270,7 @@ function mnAgent() {
       const st = (kg.l + (xa + xb) / 2).toFixed(1) + '|' + (kg.b - ya).toFixed(1) + '|' + (xb - xa).toFixed(1) + '|' + (kg.b - yh).toFixed(1); if (st === kLast) return; kLast = st;
       const [L, B, W, H] = st.split('|'); Object.assign(kr.style, { left: L + 'px', bottom: B + 'px', width: W + 'px' });
       if (rk) Object.assign(rk.style, { left: L + 'px', bottom: H + 'px', width: W + 'px' });
+      if (wb) wb.style.setProperty('--mn-wd-x', L + 'px');
     };
     const fit = () => {
       if (nw && mn) host.style.left = Math.max(0, nw.getBoundingClientRect().right - mn.getBoundingClientRect().left) + 'px';
@@ -8161,10 +8184,9 @@ function pfWdWin() {
 const WDL_IC = sv('<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>');
 let wdBusy = false;
 async function wdGate() {
-  if (!sb || !st.user || !st.user.sb) return { ok: true };
+  if (!sb || !st.user?.sb) return null;
   const { data, error } = await sb.rpc('wd_gate');
-  if (error || !data) return { ok: true }; // функции ещё нет на сервере — решит сам вывод
-  return data;
+  return error ? null : data;
 }
 // окно как пропуск пикема (pkBuyWin, одобрено владельцем 23.11): без рамки, скин парит над затемнённым сайтом, на нём замок,
 // ниже скруглённое стекло с пунктами и зелёной кнопкой; скин вылетает снизу, замок защёлкивается, затем стекло и пункты (.m-wdl)
@@ -8194,7 +8216,7 @@ async function withdraw(id, btn) {
   const it = st.inv.find(x => x.id === id); if (!it || it.st !== 'own' || wdBusy) return;
   wdBusy = true; if (btn) btn.disabled = true;
   try {
-    const g = await wdGate();
+    const g = await wdGate() || { ok: true }; // если проверка недоступна, решение принимает сам вывод
     if (g.note) return withdrawalBlock.showReason(modal, closeModal, g.note);
     if (!g.ok) return wdLockWin(it, g);
     if (!st.trade) { toast('Сначала укажите трейд-ссылку Steam', 'err'); return pfSettings('trade'); }
@@ -8705,6 +8727,11 @@ function sbInit() {
     else { if (st.user) { Object.assign(st, freshProfile(), { user: null }); save(); renderUser(); route(); } if (!stTok) refWelcome(); authDone(); } // гость по реферальной ссылке — «Вас пригласил…»
   });
   sb.auth.onAuthStateChange((ev, session) => {
+    if (ev === 'SIGNED_OUT') {
+      mnWdPending = null;
+      const banner = $('#mnWdBanner');
+      if (banner) banner.hidden = true;
+    }
     // ссылка «новый пароль» из письма — только для команды (#/staff); игрока по почте не впускаем
     if (ev === 'PASSWORD_RECOVERY' && session) stfAllowed(session).then(ok => { if (ok) return openNewPass(); Object.assign(st, freshProfile(), { user: null }); save(); renderUser(); route(); toast(STF_NO, 'err'); });
     if (ev === 'SIGNED_IN' && session && !stfBusy && (!st.user || !st.user.sb)) sbLoadProfile(session); // вход по ссылке из письма
