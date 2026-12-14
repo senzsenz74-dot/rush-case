@@ -1,0 +1,29 @@
+name: Синхронизация особых кейсов
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/special-cases.yml
+      - js/special-cases.js
+      - tools/sync-special-cases.cjs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: special-cases
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Проверить и сохранить оба кейса на сервере
+        env:
+          RC_BOT_KEY: ${{ secrets.RC_BOT_KEY }}
+        run: node tools/sync-special-cases.cjs

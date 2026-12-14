@@ -1,11 +1,9 @@
-# Выкладка сайта на Beget (rush-case.online) при каждом push в main.
+# Ручная выкладка на Beget. Публикация push в main выполняется через GitHub Pages.
 # Доступ FTP — в секретах репозитория (Settings → Secrets and variables → Actions):
 #   BEGET_FTP_HOST, BEGET_FTP_USER, BEGET_FTP_PASS
 # FTP-аккаунт в Beget привязан к папке rush-case.ru/public_html — файлы кладутся в её корень.
 name: Выкладка на Beget
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 concurrency: beget-deploy
 jobs:
