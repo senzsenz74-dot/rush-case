@@ -3545,11 +3545,16 @@ const caseBlockId = c => {
 /* разделы страницы «Кейсы» (владелец 29.11): порядок и «показывать / скрыт» — из админки, окно «Разделы витрины».
    Кроме разделов с кейсами (CASE_BLOCKS) там два системных: «Новые кейсы» (кейсы с меткой «Новое») и «Особые кейсы» (большие карточки).
    Раздел «Про игроки» (IX_AUTH_BLOCK) на странице называется «Авторские кейсы». Всё хранится в site_cfg 'blocks', системные — { id, sys, t, off } */
-const OSOBO_KRUPNY = {
+const SPECIAL_CASE_PREVIEWS = [{
   id: 'osobo-krupny', name: 'ОСОБО КРУПНЫЙ', ui: 'cs2', img: 'assets/case-osobo-krupny.webp',
   c2glb: 'case-osobo-krupny.glb', th: { a: '#d8ad67' },
   c2p: { sun: 6.6, env: .41, exposure: .88, fill: .42, contrast: 1.17, saturate: 1.29, warmKey: .72, dust: 3 },
-};
+}, {
+  id: 'osobo-krupny-white', name: 'ОСОБО КРУПНЫЙ — БЕЛЫЙ', ui: 'cs2', img: 'assets/case-osobo-krupny-white.webp',
+  c2glb: 'case-osobo-krupny-white.glb', th: { a: '#e8e8e8' },
+  c2p: { sun: 5.2, env: .48, exposure: .82, fill: .42, contrast: 1.08, saturate: 1.18, warmKey: .46, dust: 3 },
+}];
+const specialCasePreviewById = id => SPECIAL_CASE_PREVIEWS.find(c => c.id === id);
 const SEC_SYS = { new: 'Новые кейсы', spec: 'Особые кейсы', osobyi: 'ОСОБЫЙ КЕЙС' };
 // порядок, пока в админке не сохранили список с системными разделами (владелец 29.11): НОВЫЙ 2027, CS2 CASE, Особые,
 // «В гостях у бабушки», дальше остальные как были; «Новые кейсы» выключены — включит сам в админке
@@ -4867,7 +4872,7 @@ function pageCases() {
     if (id === 'spec') { if (P.spec.length) { tabs.push(['spec', 'Особые']); secs.push(ixSec('spec', SEC_SYS.spec, `<div class="ixs-grid">${ixSpecGrid(P.spec)}</div>`, { cls: 'ix-spec', pre: spBg })); } return; } // плашку SPECIAL убрали (владелец 29.11)
     if (id === 'osobyi') {
       tabs.push([id, SEC_SYS[id]]);
-      secs.push(ixSec(id, SEC_SYS[id], `<div class="ix-grid">${ixTile(OSOBO_KRUPNY, 0, { preview: true })}</div>`));
+      secs.push(ixSec(id, SEC_SYS[id], `<div class="ix-grid">${SPECIAL_CASE_PREVIEWS.map((c, i) => ixTile(c, i, { preview: true })).join('')}</div>`));
       return;
     }
     if (id === IX_AUTH_BLOCK) { // раздел «Про игроки»: кейсы про-игроков — «ПРОФИ», ниже «Авторские кейсы» (только созданные игроками; владелец 09.12)
@@ -5196,7 +5201,8 @@ const STRIP_LEN = 78, WIN_AT = 70;
 const itemCard = (s, extra = '') => `<div class="icard r-${s.r}">${extra}<img src="${imgUrl(s, 'm')}" alt="" loading="lazy"><div class="ic-w">${esc(s.w)}</div><div class="ic-f">${esc(s.f)}</div><div class="ic-p">${s.c === 'gift' ? `+${GIFT_K} открытия` : money(s.p)}</div></div>`;
 const rcard = (s, win) => `<div class="rcard r-${s.r}${win ? ' is-win' : ''}"><img src="${imgUrl(s, 'm')}" alt="" draggable="false"><div class="rc-w">${esc(s.w)}</div><div class="rc-f">${esc(s.f)}</div></div>`;
 function pageCase(id) {
-  if (id === OSOBO_KRUPNY.id) return pageCasePreview(OSOBO_KRUPNY);
+  const preview = specialCasePreviewById(id);
+  if (preview) return pageCasePreview(preview);
   if (id === 'build') { setTimeout(() => { location.hash = '#/build'; }); return ''; }
   if (/^b-/.test(id || '') && !caseById(id)) { setTimeout(() => { location.hash = st.user ? '#/profile' : '#/build'; }); return ''; }
   if (/^a-/.test(id || '') && !(id in AUTH_CASES)) { authorCaseLoad(id.slice(2)); return '<section class="container case-page"><p style="padding:140px 0;text-align:center;color:#9fb0bc">Загружаем авторский кейс…</p></section>'; }
@@ -5277,9 +5283,10 @@ function frameSmoke() {
   requestAnimationFrame(tick);
 }
 function mountCase(id) {
-  if (id === OSOBO_KRUPNY.id) {
+  const preview = specialCasePreviewById(id);
+  if (preview) {
     $('#c2Back').onclick = () => { try { sessionStorage.setItem('rc.backTo', id); } catch (e) { /* */ } };
-    c2Mount(OSOBO_KRUPNY);
+    c2Mount(preview);
     return;
   }
   // «Все кейсы» — вернуться к карточке этого кейса в витрине (mountCases прокрутит к ней)
@@ -5570,7 +5577,7 @@ const c2Lib = () => C2D.lib || (C2D.lib = Promise.all([
    в снег вокруг кейса, комья разлетаются и остаются на земле (+ пыль удара белая, см. dust). Момент удара — кадр, где низ
    кейса опускается ниже верха сугроба (считается по анимации кейса, у каждой модели свой). Снег — assets/ny/snow.webp (Poly Haven snow_02, CC0). */
 const C2NY_HIT = 'assets/ny/snow-hit.wav?v=1'; // удар о сугроб: хруст и шорох снега (tools/snow-hit-sound.js)
-function c2NySnow(THREE, S, { scene, host, at, floorY, caseRoot, setFrame, mats }) {
+function c2NySnow(THREE, S, { scene, host, at, floorY, caseRoot, setFrame, mats, sound }) {
   const H = .28, RX = .8, RZ = .65, FLAT = .18, WIDE = 1.35;
   const tex = new THREE.TextureLoader().load('assets/ny/snow.webp?v=1', () => { S.nyDirty = true; });
   tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(1.6, 1.6);
@@ -5657,9 +5664,9 @@ function c2NySnow(THREE, S, { scene, host, at, floorY, caseRoot, setFrame, mats 
     }
   };
   reset();
-  Snd.preloadSet({ ny: C2NY_HIT });
+  if (sound) Snd.preloadSet({ ny: C2NY_HIT });
   S.nyF = f => { // звук снега (поверх обычного падения) — только когда кейс долетел сам, а не при прыжке на кадр покоя
-    if (f < hitF) { if (t0) reset(); } else if (!t0) { const live = f < hitF + 2; burst(performance.now(), live); if (live) Snd.playCtl(C2NY_HIT, C2S.vol * 1.1); }
+    if (f < hitF) { if (t0) reset(); } else if (!t0) { const live = f < hitF + 2; burst(performance.now(), live); if (live && sound) Snd.playCtl(C2NY_HIT, C2S.vol * 1.1); }
   };
   S.nyT = now => {
     let busy = S.nyDirty; S.nyDirty = false;
@@ -5863,7 +5870,7 @@ function c2Mount(c) {
       try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* */ }
       renderer.dispose(); renderer.forceContextLoss();
     };
-    if (window.NY_ON) c2NySnow(THREE, S, { scene, host, at: CASE_POS, floorY: FLOOR_Y, caseRoot: gl.scene.getObjectByName('CASE_ROOT'), setFrame, mats: caseMats });
+    if (window.NY_ON) c2NySnow(THREE, S, { scene, host, at: CASE_POS, floorY: FLOOR_Y, caseRoot: gl.scene.getObjectByName('CASE_ROOT'), setFrame, mats: caseMats, sound: !replay });
     await vReady;
     if (!S.alive) return;
     clearTimeout(timer);
@@ -13644,7 +13651,7 @@ function route() {
   const navKey = key === 'case' || key === 'build' ? 'cases' : key === 'tournament' ? 'tournaments' : key === 'u' ? 'top' : key;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));
   closeMenu();
-  const c = key === 'case' && (parts[1] === OSOBO_KRUPNY.id ? OSOBO_KRUPNY : caseById(parts[1]));
+  const c = key === 'case' && (specialCasePreviewById(parts[1]) || caseById(parts[1]));
   document.title = c ? `Кейс «${c.name}» — RUSH CASE` : ({ 'case-market': 'Биржа кейсов', 'my-cases': 'Мои кейсы', 'author-editor': 'Создать свой кейс', pickem: 'Пикем PGL Major Singapore 2026', krot: 'Русская рулетка', rrtop: 'Рейтинг «Русской рулетки»', invite: 'Пригласить друзей', cases: 'Все кейсы', top: 'Топ игроков', upgrade: 'Апгрейд', build: 'Собери сам', crash: 'Краш C4', contracts: 'Контракты', bonus: 'Бонусы', profile: 'Профиль', faq: 'FAQ', terms: 'Соглашение', privacy: 'Конфиденциальность', payment: 'Оплата и возврат', cookies: 'Политика cookie', '404': 'Страница не найдена', admin: 'Админ-панель', tournaments: 'Турниры', tournament: 'Турнир', join: 'Приглашение в команду', u: 'Игрок' }[key] || 'Открытие кейсов CS2') + ' — RUSH CASE';
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo({ top: 0, behavior: 'instant' }); });
