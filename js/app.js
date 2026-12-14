@@ -5698,6 +5698,7 @@ function c2Mount(c) {
   if (c2s) c2s.kill();
   const S = c2s = { alive: true, ready: false, kill: () => { S.alive = false; } };
   const video = $('video', host), canvas = $('canvas', host);
+  const replay = $('#c2Replay', root), fallAudio = replay && $('audio', root);
   if (c && c.ui !== 'cs2') { // 3D-модели кейса пока нет: тот же видео-фон Mirage, что у BLAST, а вместо 3D — картинка кейса (.c2-case)
     root.classList.add('c2-ready', 'c2-pic'); // S.ready не ставим: падение/открытие ключом — только у 3D, здесь картинка вздрагивает
     video.addEventListener('canplay', () => { if (!S.alive || !host.isConnected) return; root.classList.add('c2-vid'); video.play().catch(() => {}); }, { once: true });
@@ -5858,6 +5859,7 @@ function c2Mount(c) {
     S.kill = () => {
       if (!S.alive && S.disposed) return; S.alive = false; S.disposed = true;
       ro.disconnect(); if (seg) seg.res();
+      if (fallAudio) fallAudio.pause();
       try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* */ }
       renderer.dispose(); renderer.forceContextLoss();
     };
@@ -5869,7 +5871,20 @@ function c2Mount(c) {
     video.play().catch(() => {});
     root.classList.add('c2-ready', 'c2-3d');
     requestAnimationFrame(tick);
-    S.play(C2D.DROP); c2FallSnd(); // кейс падает
+    if (!replay) { S.play(C2D.DROP); c2FallSnd(); return; }
+    function previewFall() {
+      replay.disabled = true;
+      if (st.sound) setTimeout(() => {
+        if (!S.alive || !st.sound) return;
+        fallAudio.currentTime = 0;
+        fallAudio.volume = C2S.vol;
+        fallAudio.play().catch(() => {});
+      }, C2S.fallDelay * 1000);
+      S.play(C2D.DROP).then(() => { if (S.alive) replay.disabled = false; });
+    }
+    replay.onclick = previewFall;
+    replay.hidden = false;
+    previewFall();
   }).catch(fail);
 }
 /* кнопка «Скрыть LIVE» на странице CS2 CASE: лента слева прячется, сцена шире; выбор помнится в браузере */
@@ -5883,6 +5898,8 @@ function pageCasePreview(c) {
     </div>
     <div class="c2-panel"><div class="c2-cc">
       <a class="c2-btn c2-ghost" id="c2Back" href="#/cases">${ic.left}Все кейсы</a>
+      <button class="c2-btn c2-ghost" id="c2Replay" type="button" hidden>Повторить падение</button>
+      <audio src="${C2S.fall}" preload="auto" aria-hidden="true"></audio>
       <span>Открытие пока недоступно</span>
     </div></div>
   </section>`;

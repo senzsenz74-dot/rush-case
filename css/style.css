@@ -4763,6 +4763,7 @@ body.pg-c2 #app{padding-bottom:0}
 .c2p:not(.c2-ready) .c2-case{opacity:0}
 .c2-preview:not(.c2-3d) .c2-case{opacity:1;height:min(56%,440px);aspect-ratio:1.3018}
 .c2-preview .c2-cc{justify-content:space-between}
+.c2-preview #c2Replay[hidden]{display:none}
 .c2-preview .c2-cc>span{font-size:13px;color:#c7ccd6}
 @media(max-height:650px){.c2p.c2-preview{min-height:320px}}
 /* во время лупы фон плавно затемняется (размытие огромного слоя с видео тяжело для видеокарты) */
