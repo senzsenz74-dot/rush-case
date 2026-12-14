@@ -4261,7 +4261,7 @@ function mnAgent() {
     const hit = document.createElement('div'); hit.className = 'mna-hit'; hit.setAttribute('aria-label', 'Агент — нажмите, чтобы станцевать, или поверните мышкой');
     const nw = $('#nwCol'), mn = host.parentElement;
     // карточка КРОТ идёт за агентом (выход, переминание), но не за поворотом мышью: сдвиг таза от позы покоя, повёрнутый вместе с агентом
-    const kr = $('#mnKrot'), rk = $('#mnRank'), wb = $('#mnWdBanner'), kv = new THREE.Vector3(), YA = new THREE.Vector3(0, 1, 0), kg = { w: 1, h: 1, l: 0, b: 0 }; let kLast = '';
+    const kr = $('#mnKrot'), rk = $('#mnRank'), kv = new THREE.Vector3(), YA = new THREE.Vector3(0, 1, 0), kg = { w: 1, h: 1, l: 0, b: 0 }; let kLast = '';
     const kp = (x, z, y = 0.1) => { kv.set(x, y, z).project(camera); return [(kv.x + 1) / 2 * kg.w, (1 - kv.y) / 2 * kg.h]; };
     const placeCard = () => {
       if (!kr) return; let dx = 0, dz = 0;
@@ -4270,7 +4270,6 @@ function mnAgent() {
       const st = (kg.l + (xa + xb) / 2).toFixed(1) + '|' + (kg.b - ya).toFixed(1) + '|' + (xb - xa).toFixed(1) + '|' + (kg.b - yh).toFixed(1); if (st === kLast) return; kLast = st;
       const [L, B, W, H] = st.split('|'); Object.assign(kr.style, { left: L + 'px', bottom: B + 'px', width: W + 'px' });
       if (rk) Object.assign(rk.style, { left: L + 'px', bottom: H + 'px', width: W + 'px' });
-      if (wb) wb.style.setProperty('--mn-wd-x', L + 'px');
     };
     const fit = () => {
       if (nw && mn) host.style.left = Math.max(0, nw.getBoundingClientRect().right - mn.getBoundingClientRect().left) + 'px';
