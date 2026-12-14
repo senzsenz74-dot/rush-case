@@ -9546,15 +9546,14 @@ let admData = null;
 // подпись: часы — по вашему времени, дни — дата сервера (UTC)
 const admLbl = (t_, hours) => { const d = new Date(t_); return hours ? `${pad(d.getHours())}:00` : `${pad(d.getUTCDate())}.${pad(d.getUTCMonth() + 1)}`; };
 const admFull = (t_, hours) => { const d = new Date(t_); return hours ? `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:00` : `${pad(d.getUTCDate())}.${pad(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`; };
-/* онлайн для сотрудника — без денег (admin_online) */
-async function admStaffOnline(box) {
-  box.innerHTML = '<div class="ax-load"><span class="spinner"></span>Считаем…</div>';
+/* Вкладка «Онлайн» загружает только свои показатели (admin_online). */
+async function admOnlineFetch() {
   const [f, t] = admRangeDates(), hours = (t - f) / 36e5 <= 48;
   const { data, error } = await sb.rpc('admin_online', { p_from: f.toISOString(), p_to: t.toISOString(), p_bucket: hours ? 'hour' : 'day' });
-  if (!box.isConnected) return;
-  if (error) return (box.innerHTML = admErr(error));
+  if (error?.code === 'PGRST202' || error?.code === '42883') return admFetch(true); // старые установки без отдельной функции
+  if (error) throw error;
   const rows = (data.series || []).map(r => ({ t: r.t, lbl: admLbl(r.t, hours), full: admFull(r.t, hours), peak: +r.peak, avg: +r.avg, visitors: +r.visitors, players: +r.players, reg: +r.reg }));
-  axOnline(box, { hours, rows, T: data.total || {}, snap: { online: data.online } });
+  return { f, t, hours, rows, T: data.total || {}, snap: { online: data.online } };
 }
 function admFetch(force) {
   const [f, t] = admRangeDates(), key = `${+f}-${+t}`;
@@ -9635,13 +9634,13 @@ function axBars(rows, val, o = {}) {
         <span class="ax-x">${i % step ? '' : r.lbl}</span>
         <div class="ax-tip"><b>${r.full}</b>${(o.tip ? o.tip(r) : [[o.name || 'Значение', f(v)]]).map(([a, b]) => `<span>${a}<i>${b}</i></span>`).join('')}${o.day ? `<em>${v < 0 ? 'Нажмите — разобрать убыток' : 'Нажмите — весь день'}</em>` : ''}</div></div>`; }).join('')}</div></div>`;
 }
-/* линии (онлайн): рисуются слева направо */
+/* Линии онлайна видны сразу, в том числе при тихом обновлении. */
 function axLine(rows, series) {
   if (!rows.length) return '<div class="ax-empty">Нет данных за период</div>';
   const mx = Math.max(1, ...rows.flatMap(r => series.map(([k]) => +r[k]))), n = rows.length, X = i => n === 1 ? 500 : i / (n - 1) * 1000, Y = v => 200 - v / mx * 190;
   const step = Math.max(1, Math.ceil(n / 14));
   return `<div class="ax-line"><div class="ax-y"><span style="top:5%">${fmt(mx)}</span><span style="top:100%">0</span></div>
-    <div class="ax-plot"><svg viewBox="0 0 1000 200" preserveAspectRatio="none">${series.map(([k, c]) => `<polyline pathLength="1" class="ax-pl" style="stroke:${c}" points="${rows.map((r, i) => X(i).toFixed(1) + ',' + Y(+r[k]).toFixed(1)).join(' ')}"/>`).join('')}</svg>
+    <div class="ax-plot"><svg viewBox="0 0 1000 200" preserveAspectRatio="none">${series.map(([k, c]) => `<polyline class="ax-pl" style="stroke:${c}" points="${rows.map((r, i) => X(i).toFixed(1) + ',' + Y(+r[k]).toFixed(1)).join(' ')}"/>`).join('')}</svg>
       <div class="ax-hov">${rows.map((r, i) => `<div class="ax-col" tabindex="0"><span class="ax-x">${i % step ? '' : r.lbl}</span><div class="ax-tip"><b>${r.full}</b>${series.map(([k, c, l]) => `<span><s style="background:${c}"></s>${l}<i>${String(r[k]).replace('.', ',')}</i></span>`).join('')}</div></div>`).join('')}</div></div></div>
     <div class="ax-leg">${series.map(([, c, l]) => `<span><s style="background:${c}"></s>${l}</span>`).join('')}</div>`;
 }
@@ -9669,10 +9668,15 @@ function admPeriodBar() {
   $('#axRe', box).onclick = () => { admData = null; admDraw(); };
   if ($('#axXls', box)) $('#axXls', box).onclick = e => admXls(e.currentTarget);
 }
-async function admTabData(box, render) {
+async function admTabData(box, render, fetchData = admFetch) {
   box.innerHTML = '<div class="ax-load"><span class="spinner"></span>Считаем…</div>';
-  let D; try { D = await admFetch(); } catch (e) { return (box.innerHTML = admErr(e) + '<div class="ax-empty">Нужны supabase/stats.sql, admin2.sql, admin_bets.sql, stats_cases.sql.</div>'); }
-  if (!$('#admBody') || box !== $('#admBody')) return;
+  const loading = box.firstElementChild;
+  let D;
+  try { D = await fetchData(); } catch (e) {
+    if (loading.isConnected) box.innerHTML = admErr(e) + '<div class="ax-empty">Нужны supabase/stats.sql, admin2.sql, admin_bets.sql, stats_cases.sql.</div>';
+    return;
+  }
+  if (!loading.isConnected) return;
   render(box, D); admLive.sig = admSig(admTab, D);
   $$('.ax-col[data-day]', box).forEach(c => c.onclick = () => admDayView(c.dataset.day));
 }
@@ -10517,7 +10521,7 @@ function admDraw() {
   if (admTab === 'pickem') return admPickem(box); // пикем — раздел ПИКЕМ в начале файла
   if (admTab === 'build') return admBuild(box);
   if (admTab === 'tower') return admTower(box);
-  admTabData(box, R[admTab] || axDash);
+  admTabData(box, R[admTab] || axDash, admTab === 'online' ? admOnlineFetch : admFetch);
 }
 /* ---------- админка онлайн: лента событий (Supabase Realtime, supabase/admin_live.sql) + тихий пересчёт цифр раз в 15 с ----------
    лента — только владельцу (там деньги); цифры открытой вкладки пересчитываются, пока админка открыта и видна: без спиннера и анимаций,
@@ -10534,26 +10538,41 @@ async function admNames(uids) {
 }
 const admWinP = r => (SK[r.n] && SK[r.n].p) || 0;
 const ADM_EV = {
-  dep: r => ({ k: 'dep', id: 'p' + r.id, ts: r.paid_at || r.created_at, uid: r.uid, html: `<b class="pos">+${money(+r.credited || +r.amount)}</b> пополнение${r.provider ? ' · ' + esc(r.provider) : ''}` }),
+  dep: r => ({ k: 'dep', id: 'p' + r.id, ts: r.paid_at, uid: r.uid, html: `<b class="pos">+${money(+r.credited || +r.amount)}</b> пополнение${r.provider ? ' · ' + esc(r.provider) : ''}` }),
   wd: r => { const tx = (WD_ADM[r.status] || [r.status])[0], s = SK[r.n];
-    return { k: r.status === 'fail' ? 'fail' : 'wd', id: 'w' + r.id + r.status, ts: r.status === 'new' || r.status === 'wait' ? r.created_at : r.updated_at || r.created_at, uid: r.uid,
+    const finished = r.status === 'done' || r.status === 'fail';
+    return { k: r.status === 'fail' ? 'fail' : 'wd', id: 'w' + r.id + r.status, ts: finished ? r.done_at || r.updated_at : r.created_at, uid: r.uid,
       html: `вывод <b>${esc(s ? s.name : r.n)}</b> ${money(+r.price)} · ${esc(tx)}` }; },
   win: r => ({ k: 'win', id: 'd' + r.id, ts: r.ts, uid: r.uid, name: r.name,
     html: `выиграл <b>${esc(SK[r.n] ? SK[r.n].name : r.n)}</b> ${money(admWinP(r))}${r.t === 'upg' ? ' · апгрейд' : r.t === 'con' ? ' · контракт' : r.t === 'crash' ? ' · краш' : ''}` }),
-  sup: r => ({ k: 'sup', id: 's' + r.id, ts: r.opened_at || new Date().toISOString(), uid: null, html: '<b>новое обращение</b> в поддержку' })
+  sup: r => ({ k: 'sup', id: 's' + r.id, ts: r.opened_at, uid: null, html: '<b>новое обращение</b> в поддержку' })
 };
 function admFeedAdd(evs, fresh) {
   let add = 0;
-  for (const e of evs) { if (admLive.seen.has(e.id)) continue; admLive.seen.add(e.id); e.fresh = fresh; e.at = Date.now(); admLive.feed.push(e); add++; }
+  for (const e of evs) {
+    if (admLive.seen.has(e.id)) continue;
+    admLive.seen.add(e.id);
+    const time = Date.parse(e.ts);
+    e.time = Number.isFinite(time) ? time : null;
+    e.fresh = fresh;
+    e.at = Date.now();
+    admLive.feed.push(e);
+    add++;
+  }
   if (!add) return 0;
-  admLive.feed.sort((a, b) => +new Date(b.ts) - +new Date(a.ts)); admLive.feed.length = Math.min(admLive.feed.length, 40);
+  admLive.feed.sort((a, b) => (b.time ?? 0) - (a.time ?? 0)); admLive.feed.length = Math.min(admLive.feed.length, 40);
   admFeedDraw(); return add;
 }
 function admFeedDraw() {
   const box = $('#axFeed'); if (!box) return;
-  const tm = v => { const d = new Date(v); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const time = e => {
+    if (e.time === null) return '<span class="axf-time">—</span>';
+    const d = new Date(e.time), day = `${pad(d.getDate())}.${pad(d.getMonth() + 1)}`;
+    const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return `<time class="axf-time" datetime="${d.toISOString()}" title="${day}.${d.getFullYear()} ${hm}:${pad(d.getSeconds())}">${hm}<small>${day}</small></time>`;
+  };
   const who = e => { const p = admLive.names[e.uid]; return e.uid ? (p ? plink(p.pid, esc(p.name || '?')) : esc(e.name || 'игрок')) + ' · ' : ''; };
-  const list = admLive.feed.filter(e => !e.fraud || admOwner()).map(e => `<div class="axf-i axf-${e.k}${e.fresh && Date.now() - e.at < 5000 ? ' new' : ''}"><time>${tm(e.ts)}</time><span>${who(e)}${e.html}</span></div>`).join('');
+  const list = admLive.feed.filter(e => !e.fraud || admOwner()).map(e => `<div class="axf-i axf-${e.k}${e.fresh && Date.now() - e.at < 5000 ? ' new' : ''}">${time(e)}<span>${who(e)}${e.html}</span></div>`).join('');
   const sc = $('.axf-l', box), x = sc ? sc.scrollLeft : 0, y = sc ? sc.scrollTop : 0;
   box.innerHTML = `<div class="axf-h"><i class="axf-dot${admLive.on ? ' on' : ''}" title="${admLive.on ? 'онлайн: события приходят сами' : 'подключаемся…'}"></i><b>Сейчас на сайте</b>
     <button class="ax-btn ax-sm" id="axSnd" title="Звук на пополнение и вывод">${admLive.snd ? '🔔 Звук' : '🔕 Без звука'}</button></div>
@@ -10595,8 +10614,8 @@ async function admLiveInit() {
     const since = new Date(Date.now() - 864e5).toISOString();
     const [p, w, d] = await Promise.all([
       sb.from('payments').select('id, uid, amount, credited, method, provider, status, created_at, paid_at').eq('status', 'paid').gte('paid_at', since).order('paid_at', { ascending: false }).limit(15),
-      sb.from('withdrawals').select('id, uid, n, price, status, created_at, updated_at').gte('created_at', since).order('id', { ascending: false }).limit(15),
-      sb.from('live_drops').select('*').gte('ts', since).order('id', { ascending: false }).limit(300)]);
+      sb.from('withdrawals').select('id, uid, n, price, status, created_at, updated_at, done_at').gte('created_at', since).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(15),
+      sb.from('live_drops').select('*').gte('ts', since).order('ts', { ascending: false }).order('id', { ascending: false }).limit(300)]);
     const evs = [...(p.data || []).map(ADM_EV.dep), ...(w.data || []).map(ADM_EV.wd), ...(d.data || []).filter(r => admWinP(r) >= ADM_WIN).slice(0, 15).map(ADM_EV.win)];
     await admNames(evs.map(e => e.uid)).catch(() => {});
     admFeedAdd(evs, false);
@@ -10619,9 +10638,9 @@ async function admSoft() {
   const box = $('#admBody'), a = document.activeElement;
   if (!box || !sb || admLive.busy || document.hidden || !ADM_SOFT.includes(admTab)) return;
   if (box.dataset.dirty || (a && box.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
-  if (box.querySelector('.ax-col:hover, .ax-col:focus') || $('#modal-root .modal-ov')) return;
+  if (box.querySelector(admTab === 'online' ? '.ax-col:focus' : '.ax-col:hover, .ax-col:focus') || $('#modal-root .modal-ov')) return;
   admLive.busy = true;
-  const tab = admTab, y = window.scrollY, xs = $$('.ax-tw', box).map(e => e.scrollLeft);
+  const tab = admTab, range = admRange, y = window.scrollY, xs = $$('.ax-tw', box).map(e => e.scrollLeft);
   const back = () => { $$('.ax-tw', box).forEach((e, i) => { if (xs[i]) e.scrollLeft = xs[i]; }); if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y); };
   try {
     if (tab === 'out') {
@@ -10629,8 +10648,8 @@ async function admSoft() {
       if (admTab !== tab || box !== $('#admBody')) return;
       box.classList.add('ax-quiet'); await axOut(box, D, true); back(); return;
     }
-    const D = await admFetch(true);
-    if (admTab !== tab || box !== $('#admBody') || box.dataset.dirty || !box.querySelector('.ax-kpis, .ax-card')) return;
+    const D = tab === 'online' ? await admOnlineFetch() : await admFetch(true);
+    if (admTab !== tab || admRange !== range || box !== $('#admBody') || box.dataset.dirty || !box.querySelector('.ax-kpis, .ax-card')) return;
     const sig = admSig(tab, D);
     if (sig === admLive.sig) return; // ничего не поменялось — не перерисовываем
     admLive.sig = sig;
@@ -10651,7 +10670,7 @@ function admAuPoll() {
     if (!fresh.length) return;
     toast(fresh.length === 1 ? `Новая заявка на авторский кейс: <b>«${esc(fresh[0].title || 'Без названия')}»</b>` : `Новых заявок на авторские кейсы: <b>${fresh.length}</b>`, 'info');
     if (admLive.snd) Snd.wkClaim();
-    admFeedAdd(fresh.map(r => ({ k: 'sup', id: 'au' + r.id + ':' + r.revision, ts: r.submitted || new Date().toISOString(), uid: null, html: `<b>заявка на кейс</b> «${esc(r.title || 'Без названия')}» · ${esc(r.author || 'игрок')}` })), true);
+    admFeedAdd(fresh.map(r => ({ k: 'sup', id: 'au' + r.id + ':' + r.revision, ts: r.submitted, uid: null, html: `<b>заявка на кейс</b> «${esc(r.title || 'Без названия')}» · ${esc(r.author || 'игрок')}` })), true);
     admFeedDraw();
     if (admTab === 'shop') { const q = $('.au-queue'); if (q) authorUI().then(ui => ui.queue(q)); }
   }).catch(() => {});
