@@ -1,0 +1,11 @@
+# GitHub Pages публикует только файлы, необходимые сайту.
+exclude:
+  - supabase
+  - tools
+  - blender
+  - blender-coin
+  - promo-banners
+  - promo-video
+  - drop3d-test.html
+  - "*.md"
+  - "*.xlsx"

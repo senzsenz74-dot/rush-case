@@ -3169,7 +3169,7 @@ function renderFooter() {
     <div class="ft-col"><h4>Поддержка</h4><a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a><a href="https://t.me/rushcasse" target="_blank" rel="noopener">Telegram-канал</a>
       <div class="pay"><span>СБП</span><span>МИР</span><span>VISA</span><span>MC</span></div></div>
   </div>
-  <div class="container ft-bottom"><span class="age">18+</span><p class="ft-legal">© ${new Date().getFullYear()} RUSH CASE. ${LEGAL.name}, ИНН ${LEGAL.inn}, ОГРНИП ${LEGAL.ogrnip}. Сайт не аффилирован с Valve Corporation. Counter-Strike 2 и Steam — товарные знаки Valve Corporation. Все изображения предметов принадлежат их правообладателям.</p><p class="ft-req"><a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a></p></div>`;
+  <div class="container ft-bottom"><span class="age">18+</span><p class="ft-legal">© ${new Date().getFullYear()} RUSH CASE. Сайт не аффилирован с Valve Corporation. Counter-Strike 2 и Steam — товарные знаки Valve Corporation. Все изображения предметов принадлежат их правообладателям.</p><p class="ft-req"><a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a></p></div>`;
 }
 
 /* ---------- СТРИК (владелец 29.11): сколько дней подряд игрок открывает кейсы — значок-молния, 7 уровней ----------
@@ -3804,15 +3804,15 @@ function nwDropSync() {
   tick();
 }
 function pageMain() {
-  // справа от первой новости — значок «?»: при наведении (или нажатии) стеклянная подложка с реквизитами продавца (подвала на главной нет);
+  // справа от первой новости — значок «?»: при наведении (или нажатии) стеклянная подложка со ссылками на документы и контактами (подвала на главной нет);
   // в самом низу — мелкая приписка про Valve
   return `<section class="mn"><div class="nw-col" id="nwCol">${newsCol()}</div><div class="mn-lamps" id="mnLamps" aria-hidden="true"><i class="mnl mnl-a"><b class="mnl-d"></b><b class="mnl-g"></b></i><i class="mnl mnl-b"><b class="mnl-d"></b><b class="mnl-g"></b></i></div><div class="mn-agent" id="mnAgent" aria-hidden="true"></div><a class="mni" id="mnInvite" href="#/invite"><i>${INVITE_SVG}</i><span>Пригласить друзей</span></a><div class="mnk" id="mnKrot"><i class="ix-tag ix-new mnk-new">New</i><img src="${MNA.dir}rr-logo.webp?v=${MNA.v}" alt="Русская рулетка — RUSH CASE" decoding="async"><a class="mnk-go" href="#/roulette">${krotOpen() ? 'Играть' : 'Скоро'}</a>${krotOpen() ? '<div class="mnk-fly"><div class="mnk-fbox" role="menu"><button class="mnk-fi mnk-qp" type="button" role="menuitem">Быстрая игра</button><button class="mnk-fi mnk-lb" type="button" role="menuitem">Лобби</button><a class="mnk-fi" href="#/roulette/learn" role="menuitem">Обучение</a><a class="mnk-fi" href="#/rrtop" role="menuitem">Рейтинг</a></div></div>' : ''}</div><div class="mnr" id="mnRank" hidden></div>
     <div class="mn-wd-banner" id="mnWdBanner" role="alert" hidden>
       <h2>АККАУНТ ЗАБЛОКИРОВАН</h2>
       <p>Вывод скинов с вашего профиля временно заблокирован. Если это ошибка, пожалуйста, обратитесь в поддержку.</p>
     </div>
-    <div class="mn-info"><button class="mn-q" id="mnQ" aria-label="Реквизиты продавца" aria-expanded="false"><i></i></button>
-      <div class="mn-req" role="tooltip"><small>Продавец</small><b>${LEGAL.name}</b><span>ИНН ${LEGAL.inn}</span><span>ОГРНИП ${LEGAL.ogrnip}</span>
+    <div class="mn-info"><button class="mn-q" id="mnQ" aria-label="Документы и контакты" aria-expanded="false"><i></i></button>
+      <div class="mn-req" role="tooltip"><small>Документы и контакты</small>
         <span>E-mail: <a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a></span>
         <nav><a href="#/terms">Пользовательское соглашение</a><a href="#/privacy">Политика конфиденциальности</a><a href="#/payment">Оплата и возврат</a><a href="#/cookies">Политика cookie</a></nav></div></div>
     <p class="mn-legal"><span class="mn-18">18+</span> © ${new Date().getFullYear()} RUSH CASE. Сайт не связан с Valve Corporation и не одобрен ею. Counter-Strike 2 и Steam — товарные знаки Valve Corporation, изображения предметов принадлежат правообладателям. Все совпадения случайны.</p>
@@ -8258,15 +8258,15 @@ function mountFaq() {
   supBotLoad().then(bot => { const t = $('#supTgBtn'); if (t && bot) { t.href = `https://t.me/${bot}`; t.hidden = false; } });
 }
 /* =========================================================
-   ДОКУМЕНТЫ: соглашение, конфиденциальность, оплата и возврат, реквизиты; подтверждение 18+
+   ДОКУМЕНТЫ: соглашение, конфиденциальность, оплата и возврат, cookie; подтверждение 18+
    Тексты — рабочие шаблоны, перед запуском их стоит показать юристу.
    ========================================================= */
-const LEGAL = { name: 'ИП Андреев Виталий Витальевич', short: 'ИП Андреев В. В.', inn: '545210831401', ogrnip: '324547600078326', mail: 'rushcasesupport@gmail.com', site: 'RUSH CASE', date: '09.11.2026' };
-const legalReq = () => `<div class="lg-req"><b>${LEGAL.name}</b><span>ИНН ${LEGAL.inn}, ОГРНИП ${LEGAL.ogrnip}</span><span>E-mail: <a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a></span></div>`;
+const LEGAL = { mail: 'rushcasesupport@gmail.com', site: 'RUSH CASE', date: '09.11.2026' };
+const legalContact = () => `<div class="lg-req"><span>E-mail: <a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a></span></div>`;
 const LEGAL_DOCS = {
   terms: { t: 'Пользовательское соглашение', body: () => `
     <h3>1. Общие положения</h3>
-    <p>Настоящее соглашение (далее — Соглашение) регулирует отношения между ${LEGAL.name} (далее — Администрация) и пользователем сайта ${LEGAL.site} (далее — Сайт, Пользователь). Регистрируясь на Сайте или используя его, Пользователь подтверждает, что ознакомился с Соглашением и принимает его полностью.</p>
+    <p>Настоящее соглашение (далее — Соглашение) регулирует отношения между администрацией сайта ${LEGAL.site} (далее — Администрация, Сайт) и пользователем (далее — Пользователь). Регистрируясь на Сайте или используя его, Пользователь подтверждает, что ознакомился с Соглашением и принимает его полностью.</p>
     <p>Сайт предназначен только для лиц, достигших 18 лет. Регистрируясь, Пользователь подтверждает свой возраст.</p>
     <h3>2. Предмет соглашения</h3>
     <p>Администрация предоставляет Пользователю развлекательный сервис: открытие виртуальных кейсов, апгрейды и контракты с внутриигровыми предметами Counter-Strike 2, турниры, бонусы. Внутриигровые предметы являются цифровыми объектами, права на которые принадлежат Valve Corporation; Сайт не аффилирован с Valve Corporation.</p>
@@ -8286,9 +8286,9 @@ const LEGAL_DOCS = {
     <p>Сервис носит развлекательный характер и не является способом заработка. Администрация не отвечает за перебои в работе Steam и сторонних сервисов, а также за действия Пользователя, повлёкшие потерю доступа к аккаунту.</p>
     <h3>7. Изменение условий</h3>
     <p>Администрация вправе изменять Соглашение. Новая редакция действует с момента публикации на Сайте.</p>
-    <h3>8. Контакты</h3>${legalReq()}` },
+    <h3>8. Контакты</h3>${legalContact()}` },
   privacy: { t: 'Политика конфиденциальности', body: () => `
-    <h3>1. Оператор</h3><p>Оператор персональных данных — ${LEGAL.name}. Политика действует в отношении данных, которые Сайт получает от Пользователя.</p>
+    <h3>1. Область действия</h3><p>Политика применяется к данным, которые сайт ${LEGAL.site} получает от Пользователя.</p>
     <h3>2. Какие данные мы обрабатываем</h3>
     <ul><li>Steam ID, ник и аватар Steam (при входе через Steam) либо адрес e-mail (при регистрации по почте);</li>
       <li>трейд-ссылку Steam, историю операций, инвентарь, баланс;</li>
@@ -8299,7 +8299,7 @@ const LEGAL_DOCS = {
     <h3>5. Хранение и защита</h3><p>Данные хранятся, пока существует аккаунт, и удаляются по запросу Пользователя, кроме сведений, которые нужно хранить по закону. Доступ к данным защищён.</p>
     <h3>6. Права Пользователя</h3><p>Пользователь может запросить сведения о своих данных, их исправление или удаление, написав на <a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a>.</p>
     <h3>7. Cookies</h3><p>Сайт использует локальное хранилище браузера и cookies для входа и настроек. Их можно отключить в браузере, но часть функций перестанет работать. Подробно — в <a href="#/cookies">Политике cookie</a>.</p>
-    <h3>8. Контакты</h3>${legalReq()}` },
+    <h3>8. Контакты</h3>${legalContact()}` },
   payment: { t: 'Оплата и возврат', body: () => `
     <h3>1. Пополнение баланса</h3>
     <ul><li>Баланс пополняется банковскими картами и через Систему быстрых платежей (СБП). Минимальная сумма — 500 ₽.</li>
@@ -8314,7 +8314,7 @@ const LEGAL_DOCS = {
       <li>Не возвращаются: бонусы, начисления по промокодам, R-COIN, средства от продажи предметов и выигрыши.</li></ul>
     <h3>4. Ошибочные платежи</h3><p>Если платёж прошёл, а баланс не зачислился в течение часа, напишите в поддержку с данными платежа — мы проверим и зачислим или вернём средства.</p>
     <h3>5. Отказ в обслуживании</h3><p>При подозрении на мошенничество, использование чужой карты или нарушение Соглашения Администрация вправе приостановить операции до выяснения обстоятельств.</p>
-    <h3>6. Контакты</h3>${legalReq()}` },
+    <h3>6. Контакты</h3>${legalContact()}` },
   cookies: { t: 'Политика cookie', date: '15.11.2026', body: () => `
     <h3>1. Что такое cookie</h3>
     <p>Cookie — небольшие файлы, которые сайт сохраняет в браузере Пользователя. Вместе с ними Сайт использует локальное хранилище браузера (localStorage) — оно работает так же и в этой Политике тоже называется cookie.</p>
@@ -8334,7 +8334,7 @@ const LEGAL_DOCS = {
       <li>Удалить или запретить cookie можно в настройках браузера, но тогда придётся входить заново, а часть функций перестанет работать.</li></ul>
     <p><button type="button" class="dc-btn" data-act="cookie">Изменить выбор</button></p>
     <h3>6. Контакты</h3>
-    <p>Вопросы о cookie и персональных данных — на <a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a>. Как мы обрабатываем данные — в <a href="#/privacy">Политике конфиденциальности</a>.</p>${legalReq()}` },
+    <p>Вопросы о cookie и персональных данных — на <a href="mailto:${LEGAL.mail}">${LEGAL.mail}</a>. Как мы обрабатываем данные — в <a href="#/privacy">Политике конфиденциальности</a>.</p>${legalContact()}` },
 };
 /* страницы документов — как окно «Правила» BLAST (новый стиль CS2, владелец 15.11): стеклянная панель, шапка с голубой линией,
    слева документы (у открытого голубая полоска) и разделы текущего документа, справа текст. Разделы режутся из LEGAL_DOCS по <h3> */
