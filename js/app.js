@@ -2769,9 +2769,9 @@ const BoltFx = {
   },
   step(c, now) {
     const st = c._st || (c._st = { next: now + 600 + Math.random() * 2000, strike: null });
+    if (!st.strike && (now < st.next || c.closest(".io-off"))) return;
     const box = c.parentElement, eyes = $$('.dk-eye', box);
     if (!st.strike) {
-      if (now < st.next) return;
       // новый удар: размеры canvas, точки глаз, 2–4 вспышки
       const r = c.getBoundingClientRect(), dpr = Math.min(1.5, devicePixelRatio || 1);
       if (!r.width) { st.next = now + 1000; return; }
@@ -2808,15 +2808,45 @@ const BoltFx = {
   },
 };
 const ChainFx = {
-  v: null, raf: 0,
+  v: null, raf: 0, nodes: new Set(),
   start() {
-    if (this.raf) return;
+    // Собираем холсты при создании карточек, а не при каждом кадре.
+    if (!this.observer && window.IntersectionObserver) {
+      this.observer = new IntersectionObserver(entries => {
+        for (const e of entries) if (this.nodes.has(e.target)) e.target._near = e.isIntersecting;
+      }, { rootMargin: '200px' });
+    }
+    for (const c of $$('canvas.gx-chain')) {
+      if (this.nodes.has(c)) continue;
+      this.nodes.add(c);
+      c._near = !this.observer;
+      if (this.observer) this.observer.observe(c);
+    }
+    if (this.raf || !this.nodes.size) return;
     if (!this.v) { const v = this.v = document.createElement('video'); v.src = 'assets/case-gold-chain.webm'; v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto'; }
+    const v = this.v;
+    let frameId, version = 1;
+    const advance = () => { version++; frameId = v.requestVideoFrameCallback(advance); };
+    if (v.requestVideoFrameCallback && v.cancelVideoFrameCallback) frameId = v.requestVideoFrameCallback(advance);
     const tick = () => {
-      const cs = $$('canvas.gx-chain');
-      if (!cs.length) { this.raf = 0; this.v.pause(); return; }
-      if (this.v.paused) this.v.play().catch(() => {});
-      if (this.v.readyState >= 2) cs.forEach(c => this.draw(c));
+      let pixels;
+      for (const c of this.nodes) {
+        if (!c.isConnected) {
+          if (this.observer) this.observer.unobserve(c);
+          this.nodes.delete(c);
+          continue;
+        }
+        if (!c._near || v.readyState < 2 || (frameId != null && c._frame === version)) continue;
+        // Все gx-chain имеют размер 600 × 333. Прозрачность вычисляем один раз на кадр.
+        if (!pixels) pixels = this.draw(c);
+        else c.getContext('2d').putImageData(pixels, 0, 0);
+        c._frame = version;
+      }
+      if (!this.nodes.size) {
+        if (frameId != null) v.cancelVideoFrameCallback(frameId);
+        this.raf = 0; v.pause(); return;
+      }
+      if (v.paused) v.play().catch(() => {});
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
@@ -2831,6 +2861,7 @@ const ChainFx = {
       p[i + 3] = a;
     }
     x.putImageData(d, 0, 0);
+    return d;
   },
 };
 /* сияние статуэтки: пульсирующий свет, вращающиеся лучи и искры (координаты — % от картинки кейса) */
@@ -2996,6 +3027,14 @@ function texFx(host, src, o) {
   v.defaultPlaybackRate = v.playbackRate = o.rate;
   v.innerHTML = `<source src="${src}.webm" type="video/webm"><source src="${src}.mp4" type="video/mp4">`;
   const g = cv.getContext('2d'), tmp = document.createElement('canvas'), tg = tmp.getContext('2d', { willReadFrequently: true });
+  // Время воспроизведения меняется и между кадрами. Читаем пиксели только
+  // при смене кадра, но продолжаем сглаживание с прежним шагом.
+  let dirty = true, frameId, stopped = false;
+  function onFrame() {
+    if (stopped) return;
+    dirty = true;
+    frameId = v.requestVideoFrameCallback(onFrame);
+  }
   let last = -1, tgt = null, cur = null, im = null, W = 0, H = 0, prev = 0;
   // кадр видео → цель: яркость минус «серое», под размер блока
   const frame = () => {
@@ -3017,22 +3056,40 @@ function texFx(host, src, o) {
     if (!cur) cur = Float32Array.from(tgt);
   };
   const tick = now => {
-    if (!cv.isConnected || GFX.low) { v.pause(); v.innerHTML = ''; v.load(); cv.remove(); return; } // блок перерисовали или включили экономную графику — холст не нужен
+    if (!cv.isConnected || GFX.low) {
+      stopped = true;
+      if (frameId != null) v.cancelVideoFrameCallback(frameId);
+      v.pause(); v.innerHTML = ''; v.load(); cv.remove(); return;
+    } // блок перерисовали или включили экономную графику — холст не нужен
     requestAnimationFrame(tick);
-    if (v.readyState < 2 || !host.offsetWidth || now - prev < 31) return; // не чаще 30 раз в секунду (22.11: фактура медленная — на глаз как 60, процессору вдвое легче)
+    if (now - prev < 31 || v.readyState < 2 || !host.offsetWidth) return; // не чаще 30 раз в секунду (22.11: фактура медленная — на глаз как 60, процессору вдвое легче)
     const dt = prev ? Math.min(100, now - prev) : 16; prev = now;
     const w = Math.max(1, Math.round(host.offsetWidth * o.q)), h = Math.max(1, Math.round(host.offsetHeight * o.q));
-    if (w !== W || h !== H) { W = cv.width = tmp.width = w; H = cv.height = tmp.height = h; tgt = new Float32Array(W * H); cur = null; im = g.createImageData(W, H); last = -1; }
-    if (v.currentTime !== last) { last = v.currentTime; frame(); }
+    if (w !== W || h !== H) { W = cv.width = tmp.width = w; H = cv.height = tmp.height = h; tgt = new Float32Array(W * H); cur = null; im = g.createImageData(W, H); last = -1; dirty = true;
+      if (!o.down) im.data.fill(255);
+    }
+    if (dirty || (frameId == null && v.currentTime !== last)) {
+      dirty = false; last = v.currentTime; frame();
+    }
     // картинка плавно подтягивается к новому кадру видео — без рывков и вспышек
     const k = 1 - Math.exp(-dt / o.soft), d = im.data;
-    for (let j = 0, i = 0; j < cur.length; j++, i += 4) {
+    // У светлой фактуры RGB всегда белый, меняется только альфа.
+    if (!o.down) {
+      for (let j = 0, i = 3; j < cur.length; j++, i += 4) {
+        const L = cur[j] += (tgt[j] - cur[j]) * k;
+        d[i] = L * o.up * 255;
+      }
+    } else for (let j = 0, i = 0; j < cur.length; j++, i += 4) {
       const L = cur[j] += (tgt[j] - cur[j]) * k;
       if (L > 0) { d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = L * o.up * 255; } else { d[i] = d[i + 1] = d[i + 2] = 0; d[i + 3] = -L * o.down * 255; }
     }
     g.putImageData(im, 0, 0);
   };
-  v.play().then(() => { v.playbackRate = o.rate; requestAnimationFrame(tick); }, () => cv.remove());
+  v.play().then(() => {
+    v.playbackRate = o.rate;
+    if (v.requestVideoFrameCallback && v.cancelVideoFrameCallback) frameId = v.requestVideoFrameCallback(onFrame);
+    requestAnimationFrame(tick);
+  }, () => cv.remove());
 }
 const hdFx = () => { if (UA_DESK.matches && !GFX.low && !matchMedia('(prefers-reduced-motion: reduce)').matches) TEX_FX.forEach(([s, src, o]) => texFx($(s), src, o)); };
 function renderUser() {
@@ -3296,15 +3353,61 @@ const liveHtml = d => {
 const liveOk = d => liveFilter === 'all' || SK[d.n].p >= 1000;
 const LIVE_HOVER = matchMedia('(hover: hover)').matches;
 let liveStale = false; // пока курсор над лентой, пришли новые дропы
-function renderLive() { liveStale = false; $('#liveTrack').innerHTML = liveBuf.filter(liveOk).slice(0, 40).map(liveHtml).join(''); }
+// История остаётся в liveBuf. За границей полосы оставляем запас на одновременный влёт карточек.
+// Искры запасных строк не видны из-за overflow ленты. Не запускаем их до приближения к краю.
+const liveEffects = window.IntersectionObserver ? new IntersectionObserver(entries => {
+  for (const e of entries) e.target.classList.toggle('io-off', !e.isIntersecting);
+}, { root: $('#liveTrack'), rootMargin: '32px' }) : null;
+function liveWatchEffects(tr) {
+  if (!liveEffects) return;
+  liveEffects.disconnect();
+  tr.querySelectorAll('.ld .strk').forEach(el => liveEffects.observe(el));
+}
+function liveTrim(tr) {
+  while (tr.childElementCount > liveLimit) {
+    const badge = tr.lastElementChild.querySelector('.strk');
+    if (badge && liveEffects) liveEffects.unobserve(badge);
+    tr.lastElementChild.remove();
+  }
+}
+let liveLimit = 14; // до первого измерения
+function liveExtend(tr) {
+  const more = liveBuf.filter(liveOk).slice(tr.childElementCount, liveLimit);
+  if (more.length) {
+    tr.insertAdjacentHTML('beforeend', more.map(liveHtml).join(''));
+    liveWatchEffects(tr);
+  }
+}
+function renderLive() {
+  if (document.hidden) { liveStale = true; return; }
+  liveStale = false;
+  const tr = $('#liveTrack');
+  tr.innerHTML = liveBuf.filter(liveOk).slice(0, liveLimit).map(liveHtml).join('');
+  liveWatchEffects(tr);
+}
+function liveResize() {
+  const tr = $('#liveTrack');
+  const card = tr.querySelector('.ld:not(.enter)') || tr.lastElementChild;
+  if (!card || tr.contains(document.activeElement)) return;
+  const axis = UA_DESK.matches ? 'height' : 'width';
+  const size = card.getBoundingClientRect()[axis], span = tr.getBoundingClientRect()[axis];
+  if (!size || !span) return;
+  const limit = Math.min(40, Math.ceil(span / size) + 4);
+  if (liveLimit === limit) return;
+  liveLimit = limit;
+  if (limit > tr.childElementCount) liveExtend(tr);
+  liveTrim(tr);
+}
 function pushLive(d) {
   liveBuf.unshift(d); if (liveBuf.length > 120) liveBuf.pop();
   if (!liveOk(d)) return;
   const tr = $('#liveTrack');
-  if (LIVE_HOVER && tr.matches(':hover')) { liveStale = true; return; } // пока курсор над лентой, строки стоят: видно профиль игрока
+  if (document.hidden || (LIVE_HOVER && tr.matches(':hover'))) { liveStale = true; return; }
   tr.insertAdjacentHTML('afterbegin', liveHtml(d));
   tr.firstElementChild.classList.add('enter');
-  while (tr.children.length > 40) tr.lastElementChild.remove();
+  const badge = tr.firstElementChild.querySelector('.strk');
+  if (badge && liveEffects) liveEffects.observe(badge);
+  liveTrim(tr);
 }
 /* Лента одинаковая у всех: «фоновые» дропы не случайны, а вычисляются из номера секунды (общий генератор с зерном) —
    каждый браузер получает ту же последовательность; часы сверяются с сервером. Дропы реальных игроков — из базы (live_drops) в реальном времени. */
@@ -3374,7 +3477,13 @@ function liveFill() {
   for (let sec = now - 1; sec > now - 400 && liveBuf.length < 60; sec--) { const a = fakeDropsAt(sec); for (let i = a.length - 1; i >= 0; i--) liveBuf.push(a[i]); }
   liveSec = now - 1;
 }
-const liveSeen = new Set(); // id реальных дропов, уже показанных
+const liveSeen = new Set();
+function liveRemember(id) {
+  if (liveSeen.has(id)) return false;
+  liveSeen.add(id);
+  if (liveSeen.size > 2048) liveSeen.delete(liveSeen.values().next().value);
+  return true;
+}
 function liveRealRow(r) { return { uid: r.uid, n: r.n, t: r.t === 'case' ? undefined : r.t, c: r.c, x: +r.x || 0, u: r.name, ts: Date.parse(r.ts) - liveOff, mine: !!(st.user && r.uid === st.user.id), id: r.id, sk: +r.sk || 0 }; }
 // настройки кейсов пришли с сервера — пересчитать фоновые дропы под открытые кейсы (дропы реальных игроков остаются)
 function liveRebase() {
@@ -3390,12 +3499,39 @@ function initLive() {
   $('#liveTrack').addEventListener('mouseover', liveAvaLoad);
   $('#liveTrack').addEventListener('mouseleave', () => { if (liveStale) renderLive(); });
   $$('[data-live]').forEach(b => b.onclick = () => { liveFilter = b.dataset.live; $$('[data-live]').forEach(x => x.classList.toggle('on', x === b)); renderLive(); });
-  setInterval(() => {
+  const track = $('#liveTrack');
+  liveResize();
+  if (window.ResizeObserver) new ResizeObserver(liveResize).observe(track);
+  else window.addEventListener('resize', liveResize);
+  track.addEventListener('focusout', () => requestAnimationFrame(liveResize));
+  // При навигации с клавиатуры доступны все прежние 40 ссылок.
+  track.addEventListener('focusin', e => {
+    if (liveLimit === 40 || !e.target.matches(':focus-visible')) return;
+    liveLimit = 40;
+    liveExtend(track);
+  });
+  // Ждём время следующего дропа. В фоновой вкладке не обновляем DOM.
+  let timer;
+  function tick() {
+    clearTimeout(timer);
+    if (document.hidden) return;
     const ms = liveNow(), now = Math.floor(ms / 1000);
-    if (now - liveSec > 30) { liveSec = now - 30; liveQ.length = 0; } // вкладка спала — старое не догоняем
+    if (now - liveSec > 30) { liveSec = now - 30; liveQ.length = 0; }
     while (liveSec < now + 1) { liveSec++; liveQ.push(...fakeDropsAt(liveSec)); }
-    while (liveQ.length && liveQ[0].ts <= ms) pushLive(liveQ.shift());
-  }, 100);
+    if ((liveStale && (!LIVE_HOVER || !track.matches(':hover'))) || (liveQ.length && liveQ[0].ts < ms - 1000)) {
+      // После сна объединяем фоновые события с реальными по времени, без серии анимаций.
+      while (liveQ.length && liveQ[0].ts <= ms) liveBuf.push(liveQ.shift());
+      liveBuf.sort((a, b) => b.ts - a.ts);
+      liveBuf.length = Math.min(liveBuf.length, 120);
+      liveStale = true;
+      if (!LIVE_HOVER || !track.matches(':hover')) renderLive();
+    } else {
+      while (liveQ.length && liveQ[0].ts <= ms) pushLive(liveQ.shift());
+    }
+    timer = setTimeout(tick, Math.max(1, Math.min(1000, liveQ.length ? liveQ[0].ts - ms : 1000)));
+  }
+  document.addEventListener('visibilitychange', () => { tick(); if (!document.hidden) liveResize(); });
+  tick();
   liveOnlineInit();
   liveSync();
 }
@@ -3406,6 +3542,7 @@ function liveAvaLoad(e) {
   if (!el || el.dataset.avaDone || !sb) return;
   el.dataset.avaDone = '1';
   const uid = el.dataset.uid;
+  if (!liveAvas.has(uid) && liveAvas.size >= 256) liveAvas.delete(liveAvas.keys().next().value);
   if (!liveAvas.has(uid)) liveAvas.set(uid, sb.rpc('player_card', { p_id: uid }).then(r => (r.data && r.data.ava) || null, () => null));
   liveAvas.get(uid).then(src => { const box = src && $('.ld-u .ava', el); if (!box) return; const i = new Image(); i.alt = ''; i.src = src; box.replaceChildren(i); });
 }
@@ -3468,11 +3605,11 @@ async function liveSync() {
     if (d) { const off = d + (Date.now() - t0) / 2 - Date.now(); if (Math.abs(off) > 1500) { liveOff = off; liveBuf.length = 0; liveFill(); } }
   } catch (e) { /* без сверки */ }
   const { data } = await sb.from('live_drops').select('*').gt('ts', new Date(liveNow() - 15 * 60000).toISOString()).order('id', { ascending: false }).limit(40);
-  (data || []).forEach(r => { liveSeen.add(r.id); liveBuf.push(liveRealRow(r)); });
+  (data || []).forEach(r => { liveRemember(r.id); liveBuf.push(liveRealRow(r)); });
   liveBuf.sort((x, y) => (y.ts || 0) - (x.ts || 0)); liveBuf.length = Math.min(liveBuf.length, 120);
   renderLive();
   sb.channel('live-drops').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'live_drops' }, p => {
-    const r = p.new; if (!r || liveSeen.has(r.id)) return; liveSeen.add(r.id);
+    const r = p.new; if (!r || !liveRemember(r.id)) return;
     if (st.user && r.uid === st.user.id) return; // свой дроп уже показан
     pushLive(liveRealRow(r));
   }).subscribe();
@@ -4641,7 +4778,7 @@ async function gaStrWin() {
     if (b.dataset.t === 'hist' && !hp.dataset.ok) gaStrHist(hp, 0);
   });
   if (G) {
-    const t = setInterval(() => { const e = $('#gsLeft', m); if (!e) return clearInterval(t); e.textContent = gaLeft(G.end - Date.now() - off); }, 1000);
+    const t = setInterval(() => { const e = $('#gsLeft', m); if (!e || !e.isConnected) return clearInterval(t); e.textContent = gaLeft(G.end - Date.now() - off); }, 1000);
     const c = $('#gsCancel', m); if (c) c.onclick = async () => {
       c.disabled = true; const r = await srv('ga_str_cancel', { p_id: G.id });
       if (r) { closeModal(); toast('Розыгрыш отменён — скин вернулся в инвентарь'); GA = null; } else c.disabled = false;
@@ -13556,7 +13693,7 @@ const ROUTES = {
 // анимации за экраном — на паузу (покачивание кейсов, светлячки, искры баннера): браузеру меньше работы при прокрутке.
 // Наблюдатель сбрасывается при каждой смене страницы (route) и заново смотрит за новыми элементами
 var ioPause = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle('io-off', !e.isIntersecting)), { rootMargin: '200px 0px' }) : null;
-function ioScan() { if (ioPause) $$('.case-card, .hero3, .rl-stage').forEach(el => ioPause.observe(el)); }
+function ioScan() { if (ioPause) $$('.case-card, .hero3, .rl-stage, .ft-brand .logo, .fq-on i').forEach(el => ioPause.observe(el)); }
 function route() {
   if (ioPause) ioPause.disconnect();
   clearTimers(); spinning = false; spinId++; crStop(); mnaStop(); if (window.KROT) window.KROT.stop(); // «Крот»: при уходе — без 3D, таймеров и каналов // краш: при уходе — тишина и без нагрузки

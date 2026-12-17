@@ -3745,7 +3745,7 @@ button.hs-hot{background:none;border:0;padding:0;cursor:pointer;font:inherit;col
 .filterbar{position:relative;z-index:30} /* выпадающий список «Ещё» — поверх карточек */
 
 /* анимации вне экрана — на паузе (класс ставит IntersectionObserver в route): кейсы, светлячки, искры баннера */
-.io-off,.io-off *{animation-play-state:paused!important}
+.io-off,.io-off *,.io-off::before,.io-off::after,.io-off *::before,.io-off *::after{animation-play-state:paused!important}
 /* три бонуса справа от баннера — единый стиль: тёмная карточка, значок в золотом квадрате, подпись, золотое число, одна кнопка */
 .bxs{gap:12px}
 .bx{position:relative;display:flex;align-items:center;gap:14px;min-height:0;padding:14px 16px;border-radius:18px;overflow:hidden;
